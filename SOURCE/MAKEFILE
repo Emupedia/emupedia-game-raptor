@@ -25,8 +25,13 @@ AFLAGS  = -mx -ml
 .EXTENSIONS: .exe .rex .lib .obj .wbj .asm .c .for
 
 .BEFORE
-	@set INCLUDE=.;$(%watcom)\h;..\apodmx;..\gfx;
-	@set LIB=..\apodmx;..\gfx;..\audiolib\AL_109;
+!ifeq use_apodmx 1
+	@set INCLUDE=.;$(%watcom)\h;..\..\apodmx;..\gfx\apodmx_f;..\gfx;
+	@set LIB=..\..\apodmx;..\gfx;..\..\audiolib\AL_109;
+!else
+	@set INCLUDE=.;$(%watcom)\h;..\..\dmx\fromrap;..\gfx;..\..\dmx\dmx34af3\inc;
+	@set LIB=..\..\dmx\dmx34af3\lib;..\gfx;
+!endif
 	@set DOS4G=QUIET                      
 
 !include objdef.mif
@@ -49,8 +54,12 @@ temp.lnk : objdef.mif makefile
 	%append $^@ OPT MAP=test.map
 	%append $^@ OPT STACK=8192
 	%append $^@ OPT CASEEXACT
+!ifeq use_apodmx 1
 	%append $^@ LIBRARY APODMX.lib
-        %append $^@ LIBRARY AL_109.lib 
+	%append $^@ LIBRARY AL_109.lib
+!else
+	%append $^@ LIBRARY DMX.lib
+!endif
 	%append $^@ LIBRARY GFX.LIB 
 	%append $^@ LIB NOEMU387.LIB 
 	%append $^@ SYSTEM dos4g
