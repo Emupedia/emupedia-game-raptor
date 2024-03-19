@@ -25,7 +25,11 @@ AFLAGS  = -mx -ml
 .EXTENSIONS: .exe .rex .lib .obj .wbj .asm .c .for
 
 .BEFORE
-	@set INCLUDE=..\apodmx;.;$(%watcom)\h;
+!ifeq use_apodmx 1
+	@set INCLUDE=..\..\apodmx;apodmx_f;.;$(%watcom)\h;
+!else
+	@set INCLUDE=..\..\dmx\fromrap;.;$(%watcom)\h;
+!endif
 	@set LIB=$(%watcom)\lib386;$(%lib)
 	@set DOS4G=QUIET
 
@@ -45,6 +49,18 @@ gfx.lib : $(objs)
 temp.lnk : objdef.mif makefile
 	%create $^@
 	for %i in ($(objs)) do %append $^@ -+%i
+
+!ifeq use_apodmx 1
+EXTRADIR=apodmx_f
+!else
+EXTRADIR=..\..\dmx\fromrap
+!endif
+
+dpmiapi.obj : $(EXTRADIR)\dpmiapi.c
+	$(CC) $[* $(CFLAGS)
+
+tsmapi.obj : $(EXTRADIR)\tsmapi.c
+	$(CC) $[* $(CFLAGS)
 
 .c.obj :
 	$(CC) $^& $(CFLAGS)
