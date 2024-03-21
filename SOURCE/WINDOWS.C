@@ -696,8 +696,10 @@ VOID
          {
             case OKREG_TRAIN:
                rval = DIFF_0;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
                WIN_Msg ("TRAIN MODE plays 4 of 9 levels!");
 //               WIN_Msg ("TRAIN MODE only goes to level 4!");
+#endif
                goto askdiff_exit;
 
             case OKREG_EASY:
@@ -1401,7 +1403,11 @@ VOID
    {
       secret = TRUE;
       secret1 = TRUE;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      secret2 = FALSE;
+#else
       secret2 = TRUE;
+#endif
       secret3 = TRUE;
       SWD_SetFieldItem ( window, COMP_LITE1, LIGHTON_PIC );
       SWD_SetFieldItem ( window, COMP_LITE2, LIGHTOFF_PIC );
@@ -1604,7 +1610,11 @@ VOID
   
    if ( secret )
    {
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      if ( secret1 == TRUE && secret2 == FALSE && secret3 == TRUE )
+#else
       if ( secret1 == TRUE && secret2 == TRUE && secret3 == TRUE )
+#endif
       {
          cur_diff |= EB_SECRET_1;
          cur_diff |= EB_SECRET_2;
@@ -1756,15 +1766,19 @@ VOID
       {
          if ( ( plr.diff [ cur_game ] == DIFF_0 ) && !plr.fintrain )
          {
+#if (APPVER_RAPREV >= AV_RR_RAP11)
             OBJS_Init();
             plr.sweapon = EMPTY;
+#endif
             plr.fintrain = TRUE;
             plr.score = 0;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
             OBJS_Add ( S_FORWARD_GUNS );
             OBJS_Add ( S_ENERGY );
             OBJS_Add ( S_ENERGY );
             OBJS_Add ( S_ENERGY );
             plr.score = 10000;
+#endif
 
             if ( plr.diff [ cur_game ] < DIFF_3 )
                plr.diff [ cur_game ]++;
@@ -1957,7 +1971,12 @@ VOID
    BYTE     cz1    = ltable[0];
    INT      cur_opt = 0;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   GLB_FreeAll();
+   SND_CacheIFX();
+#else
    KBD_Clear();
+#endif
 
    PTR_DrawCursor ( FALSE );
 
@@ -1966,6 +1985,9 @@ VOID
    if ( demo_flag == DEMO_RECORD )
       return;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   KBD_Clear();
+#endif
    window = SWD_InitMasterWindow ( MAIN_SWD );
 
    if ( ingameflag )
@@ -1985,18 +2007,27 @@ VOID
       SWD_SetFieldItem ( window, MAIN_0000, RAPLOG2_PIC );
 
 #endif
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    PTR_DrawCursor ( FALSE );
+#endif
    SWD_ShowAllWindows();
    GFX_DisplayUpdate();
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   SND_CacheIFX();
+#endif
   
    if ( ingameflag )
       SND_PlaySong ( RINTRO_MUS, TRUE, TRUE );
    else
       SND_PlaySong ( MAINMENU_MUS, TRUE, TRUE );
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   GFX_FadeIn ( palette, 8 );
+#else
    GFX_FadeIn ( palette, 10 );
   
    SND_CacheIFX();
+#endif
 
    SWD_SetWindowPtr ( window );
    PTR_DrawCursor ( TRUE );
@@ -2024,7 +2055,9 @@ VOID
          SWD_SetFieldItem ( window, MAIN_RETURN, MENU7_PIC );
       else
          SWD_SetFieldItem ( window, MAIN_RETURN, EMPTY );
+#if (APPVER_RAPREV >= AV_RR_RAP11)
       PTR_DrawCursor ( FALSE );
+#endif
       SND_PlaySong ( MAINMENU_MUS, TRUE, TRUE );
       GFX_FadeOut ( 0, 0, 0, 2 );
       SWD_ShowAllWindows();
@@ -2032,8 +2065,12 @@ VOID
       GFX_FadeIn ( palette, 16 );
       WIN_DemoDelay(TRUE);
       GLB_FreeAll();
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      SND_CacheFX();
+#else
       SND_CacheIFX();
       PTR_DrawCursor ( TRUE );
+#endif
    }
 
    if ( KBD_Key ( SC_X ) && KBD_Key ( SC_ALT ) )

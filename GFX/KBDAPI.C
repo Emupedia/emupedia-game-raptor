@@ -108,7 +108,7 @@ KBD_ReadScan(void)
       }
    }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    _chain_intr ( oldkeyboardisr );
 #else
 //   _chain_intr ( oldkeyboardisr );

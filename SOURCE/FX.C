@@ -108,7 +108,7 @@ VOID
    // MONKEY 1 EFFECT ======================
    lib         = &fxitems [ FX_MON1 ];
    lib->item   = GLB_GetItemID ("MON1_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -119,7 +119,7 @@ VOID
    // MONKEY 2 EFFECT ======================
    lib         = &fxitems [ FX_MON2 ];
    lib->item   = GLB_GetItemID ("MON2_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -130,7 +130,7 @@ VOID
    // MONKEY 3 EFFECT ======================
    lib         = &fxitems [ FX_MON3 ];
    lib->item   = GLB_GetItemID ("MON3_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -141,7 +141,7 @@ VOID
    // MONKEY 4 EFFECT ======================
    lib         = &fxitems [ FX_MON4 ];
    lib->item   = GLB_GetItemID ("MON4_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -152,7 +152,7 @@ VOID
    // MONKEY 5 EFFECT ======================
    lib         = &fxitems [ FX_MON5 ];
    lib->item   = GLB_GetItemID ("MON5_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -163,7 +163,7 @@ VOID
    // MONKEY 6 EFFECT ======================
    lib         = &fxitems [ FX_MON6 ];
    lib->item   = GLB_GetItemID ("MON6_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -174,7 +174,7 @@ VOID
    // DAVE =================================
    lib         = &fxitems [ FX_DAVE ];
    lib->item   = GLB_GetItemID ("DAVE_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -185,7 +185,7 @@ VOID
    // THEME SONG ======================
    lib         = &fxitems [ FX_THEME ];
    lib->item   = GLB_GetItemID ("THEME_FX");
-   lib->pri    = 0;
+   lib->pri    = APPVER_PRI(10,0);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -196,7 +196,7 @@ VOID
    // AIR EXPLOSION ======================
    lib         = &fxitems [ FX_AIREXPLO ];
    lib->item   = GLB_GetItemID ("EXPLO_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(10,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -207,7 +207,7 @@ VOID
    // AIR EXPLOSION 2 ( BOSS ) ============
    lib         = &fxitems [ FX_AIREXPLO2 ];
    lib->item   = GLB_GetItemID ("EXPLO2_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(11,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -218,7 +218,7 @@ VOID
    // PICK UP BONUS ======================
    lib         = &fxitems [ FX_BONUS ];
    lib->item   = GLB_GetItemID ("BONUS_FX");
-   lib->pri    = 0;
+   lib->pri    = APPVER_PRI(30,0);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -229,7 +229,7 @@ VOID
    // SHIP LOSES SOMTHING CRASH ==========
    lib         = &fxitems [ FX_CRASH ];
    lib->item   = GLB_GetItemID ("CRASH_FX");
-   lib->pri    = 0;
+   lib->pri    = APPVER_PRI(20,0);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -240,7 +240,7 @@ VOID
    // DOOR OPENING =======================
    lib         = &fxitems [ FX_DOOR ];
    lib->item   = GLB_GetItemID ("DOOR_FX");
-   lib->pri    = 0;
+   lib->pri    = APPVER_PRI(20,0);
    lib->pitch  = 120;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -251,7 +251,7 @@ VOID
    // FLY BY SOUND =======================
    lib         = &fxitems [ FX_FLYBY ];
    lib->item   = GLB_GetItemID ("FLYBY_FX");
-   lib->pri    = 0;
+   lib->pri    = APPVER_PRI(20,0);
    lib->pitch  = 120;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -262,7 +262,7 @@ VOID
    // ENERGY GRAB ========================
    lib         = &fxitems [ FX_EGRAB ];
    lib->item   = GLB_GetItemID ("EGRAB_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(3,2);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -273,7 +273,7 @@ VOID
    // GROUND EXPLOSION ===================
    lib         = &fxitems [ FX_GEXPLO ];
    lib->item   = GLB_GetItemID ("GEXPLO_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(9,2);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -284,7 +284,7 @@ VOID
    // NORM GUN ===========================
    lib         = &fxitems [ FX_GUN ];
    lib->item   = GLB_GetItemID ("GUN_FX");
-   lib->pri    = 10;
+   lib->pri    = APPVER_PRI(1,10);
    lib->pitch  = 125;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -295,7 +295,7 @@ VOID
    // JET SOUND ==========================
    lib         = &fxitems [ FX_JETSND ];
    lib->item   = GLB_GetItemID ("JETSND_FX");
-   lib->pri    = 4;
+   lib->pri    = APPVER_PRI(6,4);
    lib->pitch  = 120;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -317,7 +317,7 @@ VOID
    // ====================================
    lib         = &fxitems [ FX_MISSLE ];
    lib->item   = GLB_GetItemID ("MISSLE_FX");
-   lib->pri    = 3;
+   lib->pri    = APPVER_PRI(2,3);
    lib->pitch  = 120;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -328,7 +328,7 @@ VOID
    // ====================================
    lib         = &fxitems [ FX_SWEP ];
    lib->item   = GLB_GetItemID ("SWEP_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(10,1);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -339,7 +339,7 @@ VOID
    // ====================================
    lib         = &fxitems [ FX_TURRET ];
    lib->item   = GLB_GetItemID ("TURRET_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(9,1);
    lib->pitch  = 128;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -350,7 +350,7 @@ VOID
    // ====================================
    lib         = &fxitems [ FX_WARNING ];
    lib->item   = GLB_GetItemID ("WARN_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(10,2);
    lib->pitch  = 128;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -361,7 +361,7 @@ VOID
    // ====================================
    lib         = &fxitems [ FX_BOSS1 ];
    lib->item   = GLB_GetItemID ("BOSS_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(3,1);
    lib->pitch  = 127;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -372,7 +372,7 @@ VOID
    // INSIDE JET SOUND ==========================
    lib         = &fxitems [ FX_IJETSND ];
    lib->item   = GLB_GetItemID ("JETSND_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(5,1);
    lib->pitch  = 235;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -383,7 +383,7 @@ VOID
    // ENEMY JET SOUND ==========================
    lib         = &fxitems [ FX_EJETSND ];
    lib->item   = GLB_GetItemID ("JETSND_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(5,1);
    lib->pitch  = 65;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -394,7 +394,7 @@ VOID
    // INTRO E HIT ===========================
    lib         = &fxitems [ FX_INTROHIT ];
    lib->item   = GLB_GetItemID ("GUN_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(6,1);
    lib->pitch  = 215;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -405,7 +405,7 @@ VOID
    // INTRO GUN ===========================
    lib         = &fxitems [ FX_INTROGUN ];
    lib->item   = GLB_GetItemID ("GUN_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(6,1);
    lib->pitch  = 110;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -416,7 +416,7 @@ VOID
    // ENEMY SHOT ==========================
    lib         = &fxitems [ FX_ENEMYSHOT ];
    lib->item   = GLB_GetItemID ("ESHOT_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(3,1);
    lib->pitch  = 100;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -427,7 +427,7 @@ VOID
    // ENEMY LASER ==========================
    lib         = &fxitems [ FX_ENEMYLASER ];
    lib->item   = GLB_GetItemID ("LASER_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(9,1);
    lib->pitch  = 70;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -438,7 +438,7 @@ VOID
    // ENEMY MISSLE =========================
    lib         = &fxitems [ FX_ENEMYMISSLE ];
    lib->item   = GLB_GetItemID ("MISSLE_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(3,2);
    lib->pitch  = 140;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -449,7 +449,7 @@ VOID
    // ENEMY SHOT ==========================
    lib         = &fxitems [ FX_ENEMYPLASMA ];
    lib->item   = GLB_GetItemID ("ESHOT_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(4,2);
    lib->pitch  = 127;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -460,7 +460,7 @@ VOID
    // SHIELD HIT =========================
    lib         = &fxitems [ FX_SHIT ];
    lib->item   = GLB_GetItemID ("HIT_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(9,1);
    lib->pitch  = 132;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -471,7 +471,7 @@ VOID
    // SHIP HIT =========================
    lib         = &fxitems [ FX_HIT ];
    lib->item   = GLB_GetItemID ("GUN_FX");
-   lib->pri    = 1;
+   lib->pri    = APPVER_PRI(9,1);
    lib->pitch  = 214;
    lib->rpflag = TRUE;
    lib->sid    = EMPTY;
@@ -482,7 +482,7 @@ VOID
    // NO_SHOOT ==========================
    lib         = &fxitems [ FX_NOSHOOT ];
    lib->item   = GLB_GetItemID ("ESHOT_FX");
-   lib->pri    = 2;
+   lib->pri    = APPVER_PRI(1,2);
    lib->pitch  = 254;
    lib->rpflag = FALSE;
    lib->sid    = EMPTY;
@@ -691,7 +691,11 @@ INT   xpos                 // INPUT : 127=center
       if ( curfld->sid == EMPTY ) continue;
 
       if ( !SFX_Playing ( curfld->sid ) && type != loop )
+#if (APPVER_RAPREV < AV_RR_RAP11)
+         SFX_StopPatch ( curfld->sid );
+#else
          SND_StopPatch ( loop );
+#endif
       else
          numsnds++;
    }
@@ -716,7 +720,11 @@ INT   xpos                 // INPUT : 127=center
 
       volume = (curfld->vol * fx_volume) / 127;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      curfld->sid = SFX_PlayPatch ( patch, xpos,  curfld->pitch + rnd, volume, curfld->pri );
+#else
       curfld->sid = SFX_PlayPatch ( patch, curfld->pitch + rnd, xpos, volume, 0, curfld->pri );
+#endif
    }
 
    return;
@@ -755,7 +763,11 @@ INT   y                    // INPUT : y sprite center
       if ( curfld->sid == EMPTY ) continue;
 
       if ( !SFX_Playing ( curfld->sid ) )
+#if (APPVER_RAPREV < AV_RR_RAP11)
+         SFX_StopPatch ( curfld->sid );
+#else
          SND_StopPatch ( loop );
+#endif
       else
          numsnds++;
    }
@@ -766,7 +778,11 @@ INT   y                    // INPUT : y sprite center
    dx = x - player_cx;
    dy = y - player_cy;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   xpos = 127 + dx / 3;
+#else
    xpos = 127 + dx;
+#endif
 
    if ( xpos < 1 )
       xpos = 1;
@@ -799,7 +815,11 @@ INT   y                    // INPUT : y sprite center
    volume = ( volume * curfld->vol ) / 127;
 
    patch = GLB_LockItem ( curfld->item );
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   curfld->sid = SFX_PlayPatch ( patch, xpos, curfld->pitch + rnd, volume, curfld->pri );
+#else
    curfld->sid = SFX_PlayPatch ( patch, curfld->pitch + rnd, xpos, volume, 0, curfld->pri );
+#endif
 }
 
 
@@ -855,6 +875,7 @@ BOOL  fadeflag             // INPUT : Fade Song Out
          MUS_PlaySong ( cur_song_id, 127 );
    }
 }
+#if (APPVER_RAPREV >= AV_RR_RAP11)
 
 /***************************************************************************
 SND_IsSongPlaying () - Is current song playing
@@ -873,6 +894,7 @@ VOID
 
    return ( FALSE );
 }
+#endif
 
 /***************************************************************************
 SND_FadeOutSong () - Fades current song out and stops playing music
@@ -907,8 +929,13 @@ VOID
    volatile INT initmcard;
    volatile INT initdcard;
    volatile INT cardtype;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    volatile INT midiport;
+#endif
    INT port;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   INT midiport;
+#endif
    INT irq;
    INT dma;
    INT channels;
@@ -1003,7 +1030,9 @@ VOID
       default:
       case M_NONE:
          initdcard = 0;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
          snd_type = SND_NONE;
+#endif
          break;
 
       case M_PC:
@@ -1048,7 +1077,9 @@ VOID
       case M_PAS:
          if ( !MV_Detect() )
          {
+#if (APPVER_RAPREV >= AV_RR_RAP11)
             snd_type = SND_DIGITAL;
+#endif
             dig_flag = TRUE;
             initdcard = AHW_MEDIA_VISION;
          }
@@ -1114,7 +1145,11 @@ VOID
    {
       num_dig = channels;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      if ( cardtype == M_GUS && num_dig < 4 )
+#else
       if ( cardtype == M_GUS && num_dig < 2 )
+#endif
          gus_flag = TRUE;
 
       WAV_PlayMode ( channels, 11025 );

@@ -236,7 +236,9 @@ VOID
    INT    loop;
    BYTE   color;
    INT    port = 0x3c8;
-#if (APPVER_RAPREV < AV_RR_RAP12)
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   CHAR  *  msg = " RAPTOR: Call Of The Shadows V1.0                        (c)1994 Cygnus Studios";
+#elif (APPVER_RAPREV < AV_RR_RAP12)
    CHAR  *  msg = " RAPTOR: Call Of The Shadows V1.1                        (c)1994 Cygnus Studios";
 #else
    CHAR  *  msg = " RAPTOR: Call Of The Shadows V1.2                        (c)1994 Cygnus Studios";
@@ -295,8 +297,13 @@ INT   errcode
    GLB_FreeAll();
 
    IPT_DeInit();
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    DMX_DeInit();
+#endif
    TSM_Remove();
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   DMX_DeInit();
+#endif
 
    GFX_EndSystem();
 
@@ -1330,7 +1337,11 @@ VOID
 
    // == GET lowmem =============================
    while (_dpmi_dosalloc ( getmem, &segment ) && getmem > 2 )
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      getmem -= 2;
+#else
       getmem--;
+#endif
 
    lowmem = ( ( getmem - 1 ) * 16 );
 
@@ -1406,6 +1417,7 @@ VOID
 
    return ( rval );
 }
+#if (APPVER_RAPREV >= AV_RR_RAP11)
 
 VOID
 JoyHack (
@@ -1436,6 +1448,7 @@ VOID
          break;
    }
 }
+#endif // APPVER_RAPREV >= AV_RR_RAP11
 
 VOID
 main ( INT argc, CHAR * argv[] )
@@ -1450,7 +1463,9 @@ main ( INT argc, CHAR * argv[] )
    DWORD    item;
    CHAR   * var1    = getenv("S_HOST");
    BOOL     ptrflag = FALSE;
+# if (APPVER_RAPREV >= AV_RR_RAP11)
    BYTE   * tptr;
+# endif
 #else
    volatile INT      loop;
    volatile INT      numfiles;
@@ -1465,10 +1480,12 @@ main ( INT argc, CHAR * argv[] )
 
    godmode = FALSE;
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    if ( strcmpi ( argv[1], "joycal" ) == 0 )
    {
       JoyHack();
    }
+#endif
 
    printf ("main() = %u\n", main );
 
@@ -1484,7 +1501,9 @@ main ( INT argc, CHAR * argv[] )
       exit(0);
    }
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    godmode = FALSE;
+#endif
 
    if ( strcmp ( ( CHAR *)var1, gdmodestr ) == 0 )
    {
@@ -1555,31 +1574,58 @@ main ( INT argc, CHAR * argv[] )
    bday [0].month = 5;     // Scott
    bday [0].day   = 16;
    bday [0].year  = 1994;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [0].name  = "Scott H.";
+#else
    bday [0].name  = "Scott Host";
+#endif
 
    bday [1].month = 2;     // Dave
    bday [1].day   = 27;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [1].year  = 1995;
+#else
    bday [1].year  = 1996;
+#endif
    bday [1].name  = "Dave T.";
 
    bday [2].month = 10;     // JIM
    bday [2].day   = 2;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [2].year  = 1994;
+#else
    bday [2].year  = 1995;
+#endif
    bday [2].name  = "Jim M.";
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [3].month = 10;    // TIM
+   bday [3].day   = 30;
+   bday [3].year  = 1994;
+   bday [3].name  = "Tim N.";
+#else
    bday [3].month = 3;     // BOBBY P.
    bday [3].day   = 12;
    bday [3].year  = 1995;
    bday [3].name  = "Bobby P.";
+#endif
 
    bday [4].month = 8;     // RICH
    bday [4].day   = 28;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [4].year  = 1994;
+#else
    bday [4].year  = 1995;
+#endif
    bday [4].name  = "Rich F.";
 
    bday [5].month = 4;     // Paul
    bday [5].day   = 24;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   bday [5].year  = 1995;
+#else
    bday [5].year  = 1996;
+#endif
    bday [5].name  = "Paul R.";
 
    RAP_Bday();
@@ -1615,6 +1661,16 @@ main ( INT argc, CHAR * argv[] )
    SWD_Install ( FALSE );
 
    IPT_LoadPrefs();
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   if ( control == I_JOYSTICK )
+   {
+      printf("Calibrating Joystick ...");
+   }
+
+   IPT_CalJoy();
+   IPT_CalJoy();
+   IPT_Init();
+#endif
 
    switch ( control )
    {
@@ -1645,6 +1701,13 @@ main ( INT argc, CHAR * argv[] )
          usekb_flag = FALSE;
          break;
    }
+#if (APPVER_RAPREV < AV_RR_RAP11)
+
+   if ( control == I_JOYSTICK )
+   {
+      printf("DONE ...\n");
+   }
+#endif
 
    #ifdef REG_VERSION
       printf("Registered EXE!\n");
@@ -1668,13 +1731,20 @@ main ( INT argc, CHAR * argv[] )
 
    if ( reg_flag )
    {
+#if (APPVER_RAPREV < AV_RR_RAP11)
+      palette = GLB_GetItem ( ATENTION_TXT );
+      printf ( "%s\n", palette );
+#else
       tptr = GLB_GetItem ( ATENTION_TXT );
       printf ( "%s\n", tptr );
+#endif
       GLB_FreeItem ( ATENTION_TXT );
    }
 
    SND_InitSound();
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    IPT_Init();
+#endif
    GLB_FreeAll();
    RAP_InitMem();
 
@@ -1682,6 +1752,9 @@ main ( INT argc, CHAR * argv[] )
    {
       if ( !reg_flag )
       {
+#if (APPVER_RAPREV < AV_RR_RAP11)
+         printf ( "\n.\n" );
+#endif
          fflush ( stdout );
       }
       else
@@ -1695,9 +1768,14 @@ main ( INT argc, CHAR * argv[] )
 
    printf ("Loading Graphics\n");
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   palette = GLB_LockItem ( PALETTE_DAT );
+   memset ( palette, 0, 3 );
+#else
    tptr     = GLB_LockItem ( PALETTE_DAT );
    memset ( tptr, 0, 3 );
    palette  = (BYTE *)tptr;
+#endif
    SHADOW_Init();
    FLAME_Init();
 

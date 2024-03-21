@@ -41,6 +41,9 @@ PRIVATE INT tsm_id;
 
 extern  INT joy_x;
 extern  INT joy_y;
+#if (APPVER_RAPREV < AV_RR_RAP11)
+PRIVATE INT joy_sx, joy_sy;
+#endif
 
 PUBLIC   INT      demo_mode   = DEMO_OFF;
 PRIVATE  RECORD   playback [ MAX_DEMO + 1 ];
@@ -397,10 +400,12 @@ IPT_GetJoyStick (
 VOID
 )
 {
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    extern INT joy_sx, joy_sy;
    extern INT joy_limit_xh, joy_limit_xl;
    extern INT joy_limit_yh, joy_limit_yl;
 
+#endif
    _disable();
    PTR_ReadJoyStick();
    _enable();
@@ -408,7 +413,11 @@ VOID
    xm = joy_x - joy_sx;
    ym = joy_y - joy_sy;
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   if ( abs(xm) > 25 )
+#else
    if ( xm < joy_limit_xl || xm > joy_limit_xh )
+#endif
    {
       if ( xm < 0 )
       {
@@ -433,7 +442,11 @@ VOID
          g_addx /= 2;
    }
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   if ( abs(ym) > 25 )
+#else
    if ( ym < joy_limit_yl || ym > joy_limit_yh )
+#endif
    {
       if ( ym < 0 )
       {
@@ -578,6 +591,7 @@ VOID
    if ( PTR_B3 )
       buttons [ m_lookup [ 2 ] ] = TRUE;
 }
+#if (APPVER_RAPREV >= AV_RR_RAP11)
 
 PRIVATE VOID
 WaitJoyButton (
@@ -616,6 +630,7 @@ VOID
          break;
    } 
 }
+#endif // APPVER_RAPREV >= AV_RR_RAP11
 
 /***************************************************************************
 IPT_CalJoy() - Calibrates Joystick ( joystick must be centered )
@@ -625,6 +640,7 @@ IPT_CalJoy (
 VOID
 )
 {
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    extern BOOL godmode;
    extern INT joy_sx, joy_sy;
    extern INT joy_limit_xh, joy_limit_xl;
@@ -645,11 +661,13 @@ VOID
    fflush ( stdout );
    WaitJoyButton();
    PTR_ReadJoyStick();
+#endif
    _disable();
    PTR_ReadJoyStick();
    _enable();
    joy_sx = joy_x;
    joy_sy = joy_y;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
 
    printf ("PUSH the Joystick in the UPPER LEFT and press a button\n");
    fflush ( stdout );
@@ -691,6 +709,7 @@ VOID
 
    printf ("\n");
    fflush ( stdout );
+#endif // APPVER_RAPREV >= AV_RR_RAP11
 }
 
 /***************************************************************************

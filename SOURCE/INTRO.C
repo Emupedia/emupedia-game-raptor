@@ -714,8 +714,8 @@ INT game
    if ( game < 1 )
       WIN_Order();
 }
-
 #if (APPVER_RAPREV >= AV_RR_RAP12)
+
 /***************************************************************************
 INTRO_Taiwan (
  ***************************************************************************/
@@ -753,8 +753,8 @@ VOID
    GLB_FreeItem ( TAIPAL_DAT );
    GLB_FreeItem ( TAIWARN_PIC );
 }
+#endif // APPVER_RAPREV >= AV_RR_RAP12
 
-#endif
 /***************************************************************************
 INTRO_Credits() - Credits Screen
  ***************************************************************************/
@@ -787,15 +787,25 @@ VOID
    else
       SND_PlaySong ( APOGEE_MUS, FALSE, FALSE );
 
+#if (APPVER_RAPREV < AV_RR_RAP11)
+   for ( loop = 0; loop < 62; loop++ )
+#else
    for ( loop = 0; loop < 30; loop++ )
+#endif
    {
-      local_cnt = FRAME_COUNT;
+#if (APPVER_RAPREV < AV_RR_RAP11)
       if ( IMS_IsAck() ) break;
+#endif
+      local_cnt = FRAME_COUNT;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
+      if ( IMS_IsAck() ) break;
+#endif
       while ( FRAME_COUNT - local_cnt < 4 );
    }
 
    if ( ( bday_num != EMPTY ) && dig_flag )
       while ( SND_IsPatchPlaying ( FX_THEME ) );
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    else
       while ( SND_IsSongPlaying() )
       {
@@ -803,6 +813,10 @@ VOID
       }
 
    GFX_FadeOut ( 0, 0, 0, 63 );
+#else
+
+   GFX_FadeOut ( 0, 0, 0, 64 );
+#endif
 
    GLB_FreeItem ( POGPAL_DAT );
    GLB_FreeItem ( APOGEE_PIC );
@@ -837,7 +851,11 @@ VOID
       while ( FRAME_COUNT - local_cnt < 3 );
    }
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    GFX_FadeOut ( 0, 0, 0, 63 );
+#else
+   GFX_FadeOut ( 0, 0, 0, 64 );
+#endif
 
    memset ( displaybuffer, 0, 64000 );
    GFX_MarkUpdate ( 0, 0, 320, 200 );

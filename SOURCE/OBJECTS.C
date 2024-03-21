@@ -126,8 +126,10 @@ VOID
       }
    }
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    GLB_CacheItem ( SMSHIELD_PIC );
    GLB_CacheItem ( SMBOMB_PIC );
+#endif
 
 }
 
@@ -155,8 +157,10 @@ VOID
       }
    }
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    GLB_FreeItem ( SMSHIELD_PIC );
    GLB_FreeItem ( SMBOMB_PIC );
+#endif
 }
   
 /***************************************************************************
@@ -907,6 +911,7 @@ OBJ_TYPE type              // INPUT : OBJ type
 )
 {
    BUYSTUFF rval = OBJ_NOMONEY;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    INT num;
 
    if ( type == S_SUPER_SHIELD )
@@ -915,6 +920,7 @@ OBJ_TYPE type              // INPUT : OBJ type
       if ( num >= 5 )
          return ( OBJ_SHIPFULL );
    }
+#endif
 
    if ( plr.score >= OBJS_GetCost ( type ) )
    {
@@ -1061,7 +1067,7 @@ OBJ_TYPE type              // INPUT : OBJ type
    if ( type >= S_LAST_OBJECT )
       return ( FALSE );
 
-#if 0
+#if (APPVER_RAPREV < AV_RR_RAP11) // 0
    if ( type == S_SUPER_SHIELD )
    {
       cost = OBJS_GetTotal ( S_SUPER_SHIELD );

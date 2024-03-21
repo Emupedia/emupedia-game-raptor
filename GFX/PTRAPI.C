@@ -85,10 +85,12 @@ PUBLIC  BOOL   drawcursor     = FALSE;
 PRIVATE BOOL   g_paused       = FALSE;  
 PRIVATE BOOL   lastclip       = FALSE;
 PRIVATE DWORD  tsm_id         = EMPTY;
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11)
 PUBLIC  INT    joy_limit_xh   = 10;
 PUBLIC  INT    joy_limit_xl   = -10;
 PUBLIC  INT    joy_limit_yh   = 10;
 PUBLIC  INT    joy_limit_yl   = -10;
+#endif
 PUBLIC  INT    joy_sx         = 0;
 PUBLIC  INT    joy_sy         = 0;
 PRIVATE BOOL   joy_present    = FALSE;
@@ -201,7 +203,11 @@ VOID
    xm = joy_x - joy_sx;
    ym = joy_y - joy_sy;
 
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   if ( abs(xm) > 26 )
+#else
    if ( xm < joy_limit_xl || xm > joy_limit_xh )
+#endif
    {
       if ( xm < 0 )
       {
@@ -228,7 +234,11 @@ VOID
       g_addx = 0;
    }
 
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   if ( abs(ym) > 26 )
+#else
    if ( ym < joy_limit_yl || ym > joy_limit_yh )
+#endif
    {
       if ( ym < 0 )
       {
@@ -733,7 +743,7 @@ PTRTYPE type                  // INPUT : Pointer Type to Use
    if ( mousepresent || joyactive )
    {
       ptr_init_flag = TRUE;
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
 	   tsm_id = TSM_NewService ( PTR_UpdateCursor, 15, 255, 0 );
 #else
 	   tsm_id = TSM_NewService ( PTR_UpdateCursor, 15, 254, 0 );
