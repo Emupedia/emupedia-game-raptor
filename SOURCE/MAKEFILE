@@ -16,21 +16,32 @@ MODEL = l       # large
 
 # options to use
 #CFLAGS = -m$(MODEL) -zq -od -d2 -zp4 -ei -W4  
-#CFLAGS  = -m$(MODEL) -zq -s -oxt -zp4 -ei -W4 
+!ifneq IS_RAP12 1
+CFLAGS  = -m$(MODEL) -zq -s -oxt -zp4 -ei -W4 
+!else
 CFLAGS = -m$(MODEL) -zq -od -s -zp4 -ei -W4  
+!endif
 FFLAGS  = -m$(MODEL) -noterm
 AFLAGS  = -mx -ml
 
 .EXTENSIONS:
 .EXTENSIONS: .exe .rex .lib .obj .wbj .asm .c .for
 
+!ifeq IS_RAP12 1
+DMXVER=dmx34af3
+INCDEFINES=defrap12
+!else
+DMXVER=dmxrap11
+INCDEFINES=defrap10
+!endif
+
 .BEFORE
 !ifeq use_apodmx 1
-	@set INCLUDE=.;$(%watcom)\h;..\..\apodmx;..\gfx\apodmx_f;..\gfx;
+	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\apodmx;..\gfx\apodmx_f;..\gfx;
 	@set LIB=..\..\apodmx;..\gfx;..\..\audiolib\AL_109;
 !else
-	@set INCLUDE=.;$(%watcom)\h;..\..\dmx\fromrap;..\gfx;..\..\dmx\dmx34af3\inc;
-	@set LIB=..\..\dmx\dmx34af3\lib;..\gfx;
+	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\dmx\fromrap;..\gfx;..\..\dmx\$(DMXVER)\inc;
+	@set LIB=..\..\dmx\$(DMXVER)\lib;..\gfx;
 !endif
 	@set DOS4G=QUIET                      
 
@@ -53,7 +64,9 @@ temp.lnk : objdef.mif makefile
 	%append $^@ DEBUG all
 	%append $^@ OPT MAP=test.map
 	%append $^@ OPT STACK=8192
+!ifeq IS_RAP12 1
 	%append $^@ OPT CASEEXACT
+!endif
 !ifeq use_apodmx 1
 	%append $^@ LIBRARY APODMX.lib
 	%append $^@ LIBRARY AL_109.lib
@@ -66,7 +79,7 @@ temp.lnk : objdef.mif makefile
 	for %i in ($(objs)) do %append $^@ FILE %i
 
 .c.obj :
-	$(CC) $^& $(CFLAGS)
+	$(CC) $^& $(CFLAGS) -fi=gamever.h
 
 .c.wbj :
 	$(CC) $^& $(CFLAGS) -zw -fo=$^&.wbj

@@ -47,10 +47,27 @@ typedef enum
    M_WAVE,    // 6
    M_CANVAS,  // 7
    M_GMIDI,   // 8
+#if (APPVER_RAPREV < AV_RR_RAP12)
+   M_LAST     // 9
+#else
    M_AWE,     // 9
    M_LAST     // 10
+#endif
 }SCARD;
 
+#if (APPVER_RAPREV < AV_RR_RAP12)
+char cards[M_LAST][22] = {
+   "None",
+   "PC Speaker",
+   "Adlib",
+   "Gravis Ultra Sound",
+   "Pro Audio Spectrum",
+   "Sound Blaster",
+   "WaveBlaster",
+   "Roland Sound Canvas",
+   "General Midi"
+};
+#else
 char cards[M_LAST][23] = {
    "None",
    "PC Speaker",
@@ -63,6 +80,7 @@ char cards[M_LAST][23] = {
    "General Midi",
    "Sound Blaster AWE 32"
 };
+#endif
 
 DFX    fxitems [ FX_LAST_SND ];
 
@@ -921,10 +939,12 @@ VOID
          initmcard = 0;
          break;
 
+#if (APPVER_RAPREV >= AV_RR_RAP12)
       case M_AWE:
          initmcard = AHW_AWE32;
          break;
 
+#endif
 
       case M_SB:
       case M_ADLIB:

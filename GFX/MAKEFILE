@@ -63,7 +63,7 @@ tsmapi.obj : $(EXTRADIR)\tsmapi.c
 	$(CC) $[* $(CFLAGS)
 
 .c.obj :
-	$(CC) $^& $(CFLAGS)
+	$(CC) $^& $(CFLAGS) -fi=libver.h
 
 .c.wbj :
 	$(CC) $^& $(CFLAGS) -zw -fo=$^&.wbj
