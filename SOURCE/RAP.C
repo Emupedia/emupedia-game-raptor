@@ -105,7 +105,9 @@ PUBLIC INT          bday_num       = EMPTY;
 PUBLIC  CHAR         gdmodestr[] = "CASTLE";
 PUBLIC  BOOL         lowmem_flag = FALSE;
 PUBLIC  BOOL         reg_flag    = FALSE;
+#if (APPVER_RAPREV >= AV_RR_RAP12)
 PUBLIC  BOOL         tai_flag    = FALSE;
+#endif
 PUBLIC  BOOL         godmode     = FALSE;
 
 #define ROTPAL_START 240 
@@ -234,7 +236,11 @@ VOID
    INT    loop;
    BYTE   color;
    INT    port = 0x3c8;
+#if (APPVER_RAPREV < AV_RR_RAP12)
+   CHAR  *  msg = " RAPTOR: Call Of The Shadows V1.1                        (c)1994 Cygnus Studios";
+#else
    CHAR  *  msg = " RAPTOR: Call Of The Shadows V1.2                        (c)1994 Cygnus Studios";
+#endif
 
    regs.w.ax = 0x3;
    int386(0x10,(const union REGS *) &regs, &regs);
@@ -1438,12 +1444,21 @@ main ( INT argc, CHAR * argv[] )
    CHAR  *  cmp = "C:\\APG_BETA\\RAPCOS.$$$";
    CHAR     tname[16];
 #endif
+#if (APPVER_RAPREV < AV_RR_RAP12)
+   INT      loop;
+   INT      numfiles;
+   DWORD    item;
+   CHAR   * var1    = getenv("S_HOST");
+   BOOL     ptrflag = FALSE;
+   BYTE   * tptr;
+#else
    volatile INT      loop;
    volatile INT      numfiles;
    volatile DWORD    item;
    volatile CHAR   * var1    = getenv("S_HOST");
    volatile BOOL     ptrflag = FALSE;
    volatile BYTE   * tptr;
+#endif
 
    if ( argc >= 0 )
       InitScreen();
@@ -1459,7 +1474,11 @@ main ( INT argc, CHAR * argv[] )
 
    RAP_InitLoadSave();
 
+#if (APPVER_RAPREV < AV_RR_RAP12)
+   if ( access ( "SETUP.INI", 0 ) != 0 )
+#else
    if ( access ( RAP_SetupFilename(), 0 ) != 0 )
+#endif
    {
       printf ("\n\n** You must run SETUP first! **\n");
       exit(0);
@@ -1572,6 +1591,16 @@ main ( INT argc, CHAR * argv[] )
 
    // ================================================
 
+#if (APPVER_RAPREV < AV_RR_RAP12)
+   if ( access ( "setup.ini", 0 ) != 0 )
+      EXIT_Error ("You Must run SETUP.EXE First !!");
+
+   if ( ! INI_InitPreference( "setup.ini" ) )
+      EXIT_Error ("SETUP Error");
+
+   KBD_Install();
+   TSM_Install ( 140 );
+#else
    if ( access ( RAP_SetupFilename(), 0 ) != 0 )
       EXIT_Error ("You Must run SETUP.EXE First !!");
 
@@ -1581,6 +1610,7 @@ main ( INT argc, CHAR * argv[] )
    fflush ( stdout );
    TSM_Install ( 140 );
    KBD_Install();
+#endif
    GFX_InitSystem();
    SWD_Install ( FALSE );
 
@@ -1589,22 +1619,28 @@ main ( INT argc, CHAR * argv[] )
    switch ( control )
    {
       default:
+#if (APPVER_RAPREV >= AV_RR_RAP12)
          printf ("PTR_Init()-Auto\n");
          fflush ( stdout );
+#endif
          ptrflag = PTR_Init ( P_MOUSE );
          usekb_flag = TRUE;
          break;
 
       case I_JOYSTICK:
+#if (APPVER_RAPREV >= AV_RR_RAP12)
          printf ("PTR_Init()-Joystick\n");
          fflush ( stdout );
+#endif
          ptrflag = PTR_Init ( P_JOYSTICK );
          usekb_flag = FALSE;
          break;
 
       case I_MOUSE:
+#if (APPVER_RAPREV >= AV_RR_RAP12)
          printf ("PTR_Init()-Mouse\n");
          fflush ( stdout );
+#endif
          ptrflag = PTR_Init ( P_MOUSE );
          usekb_flag = FALSE;
          break;
@@ -1612,11 +1648,17 @@ main ( INT argc, CHAR * argv[] )
 
    #ifdef REG_VERSION
       printf("Registered EXE!\n");
+#if (APPVER_RAPREV >= AV_RR_RAP12)
       fflush ( stdout );
+#endif
       GLB_InitSystem ( argv[0], 6, NUL );
    #else
       reg_flag = FALSE;
+#if (APPVER_RAPREV >= AV_RR_RAP12)
       fflush ( stdout );
+#else
+      printf("Shareware EXE!\n");
+#endif
       GLB_InitSystem ( argv[0], 2, NUL );
       reg_flag = FALSE;
       gameflag[1] = FALSE;

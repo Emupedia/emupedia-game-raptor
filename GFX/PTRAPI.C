@@ -733,7 +733,11 @@ PTRTYPE type                  // INPUT : Pointer Type to Use
    if ( mousepresent || joyactive )
    {
       ptr_init_flag = TRUE;
+#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+	   tsm_id = TSM_NewService ( PTR_UpdateCursor, 15, 255, 0 );
+#else
 	   tsm_id = TSM_NewService ( PTR_UpdateCursor, 15, 254, 0 );
+#endif
       GFX_SetFrameHook ( PTR_FrameHook );
    }
    else

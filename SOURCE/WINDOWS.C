@@ -1949,7 +1949,9 @@ VOID
 )
 {
    extern   INT demo_flag;
+#if (APPVER_RAPREV >= AV_RR_RAP12)
    extern   INT tai_flag;
+#endif
    SWD_DLG  dlg;
    INT      window;
    BYTE     cz1    = ltable[0];
@@ -1978,9 +1980,11 @@ VOID
       SWD_SetFieldItem ( window, MAIN_RETURN, EMPTY );
    }
 
+#if (APPVER_RAPREV >= AV_RR_RAP12)
    if ( tai_flag )
       SWD_SetFieldItem ( window, MAIN_0000, RAPLOG2_PIC );
 
+#endif
    PTR_DrawCursor ( FALSE );
    SWD_ShowAllWindows();
    GFX_DisplayUpdate();

@@ -97,6 +97,7 @@ RAP_InitLoadSave (
 VOID
 );
 
+#  if (APPVER_RAPREV >= AV_RR_RAP12)
 /***************************************************************************
 RAP_SetupFilename() - Gets current setup.ini path and name
  ***************************************************************************/
@@ -105,5 +106,6 @@ RAP_SetupFilename (
 VOID
 );
 
+#  endif
 #endif
 

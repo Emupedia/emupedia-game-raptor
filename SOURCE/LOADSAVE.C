@@ -25,7 +25,9 @@ PRIVATE  DWORD  map_item   = EMPTY;
 PRIVATE  BYTE * mapmem;
 PRIVATE  BYTE   cdflag     = FALSE;
 PRIVATE  CHAR   cdpath[33];
+#if (APPVER_RAPREV >= AV_RR_RAP12)
 PRIVATE  CHAR   g_setup_ini[66];
+#endif
 
 /***************************************************************************
 RAP_SetPlayerDiff () - Set Player Difficulty
@@ -634,7 +636,9 @@ VOID
 )
 {
    BYTE * var1;
+#if (APPVER_RAPREV >= AV_RR_RAP12)
    CHAR * n1 = "setup.ini";
+#endif
 
    var1 = getenv ( pogpath );
 
@@ -648,13 +652,16 @@ VOID
    if ( cdflag )
       printf ("Data Path = %s\n", cdpath );
 
+#if (APPVER_RAPREV >= AV_RR_RAP12)
    if ( cdflag )
       sprintf ( g_setup_ini, "%s\\%s", cdpath, n1 );
    else
       strcpy ( g_setup_ini , n1 );
 
+#endif
    return ( cdpath );
 }
+#if (APPVER_RAPREV >= AV_RR_RAP12)
 
 /***************************************************************************
 RAP_SetupFilename() - Gets current setup.ini path and name
@@ -666,4 +673,5 @@ VOID
 {
    return ( g_setup_ini );
 }
+#endif
 
