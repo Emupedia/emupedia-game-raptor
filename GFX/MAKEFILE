@@ -72,7 +72,8 @@ tsmapi.obj : $(EXTRADIR)\tsmapi.c
 	$(FC) $^& $(FFLAGS)
 
 .asm.obj :
-	$(ASM) $(AFLAGS) $^&;
+	# TODO Edit this later
+	$(ASM) $(AFLAGS) /dLIBVER_GFXREV=199404010 $^&;
 
 # clean build DIR
 

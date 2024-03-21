@@ -65,7 +65,9 @@ INT frame                  // INPUT : frame
    INT loop;
    DWORD curs;
    DWORD addx;
+#if (APPVER_RAPREV >= AV_RR_RAP11)
    INT   num;
+#endif
 
    if ( opt_detail < 1 )   return;
 
@@ -86,6 +88,7 @@ INT frame                  // INPUT : frame
 
          y++;
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
          num = ( curs>>16 );
 
          if ( num >= 8 )
@@ -99,6 +102,9 @@ INT frame                  // INPUT : frame
          }
 
          GFX_Shade ( outbuf, width, stable [ num ] );
+#else
+         GFX_Shade ( outbuf, width, stable [ ( curs>>16 ) ] );
+#endif
 
          curs -= addx;
       }

@@ -26,4 +26,11 @@
 #define APPVER_CONCAT2(x,y) APPVER_CONCAT1(x,y)
 #define APPVER_RAPREV APPVER_CONCAT2(AV_RR_,APPVER_EXEDEF)
 
+// SND_Setup convenience macro. This should be a macro for binary reproduction.
+#if (APPVER_RAPREV < AV_RR_RAP11)
+#define APPVER_PRI(rap10pri, rap11pri) rap10pri
+#else
+#define APPVER_PRI(rap10pri, rap11pri) rap11pri
+#endif
+
 #endif

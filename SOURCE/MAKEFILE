@@ -30,8 +30,11 @@ AFLAGS  = -mx -ml
 !ifeq IS_RAP12 1
 DMXVER=dmx34af3
 INCDEFINES=defrap12
-!else
+!else ifeq IS_RAP11 1
 DMXVER=dmxrap11
+INCDEFINES=defrap10
+!else
+DMXVER=dmxrap10
 INCDEFINES=defrap10
 !endif
 

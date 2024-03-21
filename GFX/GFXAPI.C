@@ -64,7 +64,7 @@ PUBLIC   INT      G3D_viewz    =  G3D_DIST;  // user view z pos
 PRIVATE  BOOL     gfxdebug     =  FALSE;
 PRIVATE  BYTE     tpal1[768];
 PRIVATE  BYTE     tpal2[768];
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
 PRIVATE  BYTE     tpal3[768];
 PRIVATE  BYTE     tpal4[768];
 #endif
@@ -193,13 +193,20 @@ INT start_pal
 {
 #if (LIBVER_GFXREV < LV_GR_GFXRAP12)
    INT num;
-   INT vc;
 #else
    volatile INT num = 0;
 #endif
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
+   INT vc;
+#endif
 
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   outp ( 0x3C8, start_pal );
+#endif
    palette += ( start_pal * 3 );
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   start_pal = ( 256 - start_pal ) * 3;
+#elif (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    vc = (256 - start_pal) * 3;
 #endif
 
@@ -213,22 +220,30 @@ INT start_pal
          if ( !( num & 8 ) ) goto retrace2;
    }
 
-   outp ( 0x3C8, start_pal );
-
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
-   while ( vc-- )
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   while ( start_pal-- )
    {
       outp ( 0x3C9, *palette );
       palette++;
    }
 #else
+   outp ( 0x3C8, start_pal );
+
+# if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+   while ( vc-- )
+   {
+      outp ( 0x3C9, *palette );
+      palette++;
+   }
+# else
    start_pal = ( 256 - start_pal ) * 3;
 
    while ( start_pal-- )
    {
       outp ( 0x3C9, *palette++ );
    }
-#endif
+# endif
+#endif // LV_GR_GFXRAP11
 }
 
 /**************************************************************************
@@ -312,7 +327,7 @@ BYTE * curpal              // OUTPUT : pointer to palette data
   
    outp ( 0x3c7, 0 );
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    for ( loop = 0; loop < 768; loop ++ )
    {
       _disable();
@@ -340,6 +355,9 @@ GFX_FadeOut (
    volatile INT   loop, i;
    BYTE     pal1[769];
    BYTE     pal2[769];
+#elif (LIBVER_GFXREV < LV_GR_GFXRAP11)
+   BYTE     pal1[768];
+   BYTE     pal2[768];
 #endif
    BYTE *   optr;
    BYTE *   nptr;
@@ -349,7 +367,7 @@ GFX_FadeOut (
    INT      num;
    INT      delta;
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    if ( steps < 0 )
       return;
    if ( steps > 255 )
@@ -363,7 +381,7 @@ GFX_FadeOut (
 
    for ( loop = 0; loop < steps; loop++ )
    {
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
       optr     = tpal1;
       nptr     = tpal3;
 #else
@@ -386,14 +404,14 @@ GFX_FadeOut (
          *nptr++ = num + delta * loop / steps;
       }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
       GFX_SetPalette ( tpal3, 0 );
 #else
       GFX_SetPalette ( pal2, 0 );
 #endif
    }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    nptr = tpal3;
 #else
    nptr = pal2;
@@ -405,7 +423,7 @@ GFX_FadeOut (
       *nptr++ = blue;
    }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    GFX_SetPalette ( tpal3, 0 );
 #else
    GFX_SetPalette ( pal2, 0 );
@@ -424,14 +442,17 @@ GFX_FadeIn (
 {
 #if (LIBVER_GFXREV >= LV_GR_GFXRAP12)
    volatile INT      loop, i;
+#endif
+#if (LIBVER_GFXREV < LV_GR_GFXRAP11) || (LIBVER_GFXREV >= LV_GR_GFXRAP12)
    BYTE     pal1[768];
    BYTE     pal2[768];
-#else
+#endif
+#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
    INT      loop, i;
 #endif
    INT      delta;
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    if ( steps < 0 )
       return;
    if ( steps > 255 )
@@ -452,7 +473,7 @@ GFX_FadeIn (
    {
       for ( i = 0; i < 768; i++ )
       {
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
          delta = palette[ i ] - tpal1[ i ];
          tpal3[ i ] = tpal1[ i ] + delta * loop / steps;
 #else
@@ -461,7 +482,7 @@ GFX_FadeIn (
 #endif
       }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
       GFX_SetPalette ( tpal3, 0 );
 #else
       GFX_SetPalette ( pal2, 0 );
@@ -479,7 +500,7 @@ GFX_FadeStart (
 VOID
 )
 {
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    GFX_GetPalette ( tpal2 );
    memcpy ( tpal4, tpal2, 768 );
 #else
@@ -501,7 +522,7 @@ INT steps               // INPUT : total steps of fade ( 0 - 255 )
    INT      i;
    INT      delta;
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    if ( steps < 0 )
       return;
    if ( steps > 255 )
@@ -510,7 +531,7 @@ INT steps               // INPUT : total steps of fade ( 0 - 255 )
 
    for ( i = 0; i < 768; i++ )
    {
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
       delta = palette[ i ] - tpal2[ i ];
       tpal4[ i ] = tpal2[ i ] + delta * cur_step / steps;
 #else
@@ -519,7 +540,7 @@ INT steps               // INPUT : total steps of fade ( 0 - 255 )
 #endif
    }
 
-#if (LIBVER_GFXREV < LV_GR_GFXRAP12)
+#if (LIBVER_GFXREV >= LV_GR_GFXRAP11) && (LIBVER_GFXREV < LV_GR_GFXRAP12)
    GFX_SetPalette ( tpal4, 0 );
 #else
    GFX_SetPalette ( tpal2, 0 );

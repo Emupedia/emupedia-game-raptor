@@ -155,6 +155,7 @@ BOOL  chainflag,           // INPUT : Chain Song to ItSelf
 BOOL  fadeflag             // INPUT : Fade Song Out
 );
 
+#if (APPVER_RAPREV >= AV_RR_RAP11)
 /***************************************************************************
 SND_IsSongPlaying () - Is current song playing
  ***************************************************************************/
@@ -163,6 +164,7 @@ SND_IsSongPlaying (
 VOID
 );
 
+#endif
 /***************************************************************************
 SND_FadeOutSong () - Fades current song out and stops playing music
  ***************************************************************************/
