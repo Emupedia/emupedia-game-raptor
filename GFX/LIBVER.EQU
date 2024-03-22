@@ -1,0 +1,8 @@
+; *** VERSIONS RESTORATION ***
+
+; These definitions are supposed to be concetenated to another assembly file
+
+; LIBVER_GFXREV definitions
+LV_GR_GFXRAP10 EQU 199404010
+LV_GR_GFXRAP11 EQU 199406010
+LV_GR_GFXRAP12 EQU 199410010

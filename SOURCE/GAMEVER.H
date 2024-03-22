@@ -33,4 +33,14 @@
 #define APPVER_PRI(rap10pri, rap11pri) rap11pri
 #endif
 
+// The following macros exist for REGVER.H
+#define AV_ISREG_RAP10S 0
+#define AV_ISREG_RAP10R 1
+#define AV_ISREG_RAP11S 0
+#define AV_ISREG_RAP11R 1
+#define AV_ISREG_RAP12S 0
+#define AV_ISREG_RAP12R 1
+
+#define APPVER_ISREG APPVER_CONCAT2(AV_ISREG_,APPVER_EXEDEF)
+
 #endif

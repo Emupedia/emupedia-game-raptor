@@ -58,7 +58,7 @@ PTR_ReadJoyStick        proc
 		mov	esi,edi
 		mov	ebx,edi
 		mov	eax,edi
-IF LIBVER_GFXREV LE 199606010 ;LV_GR_GFXRAP11
+IF LIBVER_GFXREV LT LV_GR_GFXRAP11
 		mov	ecx,1FFh
 ELSE
 		mov	ecx,3FFh
