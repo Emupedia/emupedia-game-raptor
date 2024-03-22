@@ -1,5 +1,19 @@
 #  Makefile for Makeing a Library
 
+!ifeq appver_exedef RAP10S
+IS_RAP10=1
+!else ifeq appver_exedef RAP10R
+IS_RAP10=1
+!else ifeq appver_exedef RAP11S
+IS_RAP11=1
+!else ifeq appver_exedef RAP11R
+IS_RAP11=1
+!else ifeq appver_exedef RAP12S
+IS_RAP12=1
+!else ifeq appver_exedef RAP12R
+IS_RAP12=1
+!endif
+
 #which memory model and processor to use by default
 PROCESSOR = 386 # for the 32-bit compilers
 
@@ -29,22 +43,25 @@ AFLAGS  = -mx -ml
 
 !ifeq IS_RAP12 1
 DMXVER=dmx34af3
+GFXVER=gfxrap12
 INCDEFINES=defrap12
 !else ifeq IS_RAP11 1
 DMXVER=dmxrap11
+GFXVER=gfxrap11
 INCDEFINES=defrap10
 !else
 DMXVER=dmxrap10
+GFXVER=gfxrap10
 INCDEFINES=defrap10
 !endif
 
 .BEFORE
 !ifeq use_apodmx 1
 	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\apodmx;..\gfx\apodmx_f;..\gfx;
-	@set LIB=..\..\apodmx;..\gfx;..\..\audiolib\AL_109;
+	@set LIB=..\..\apodmx;..\gfx\$(GFXVER);..\..\audiolib\AL_109;
 !else
 	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\dmx\fromrap;..\gfx;..\..\dmx\$(DMXVER)\inc;
-	@set LIB=..\..\dmx\$(DMXVER)\lib;..\gfx;
+	@set LIB=..\..\dmx\$(DMXVER)\lib;..\gfx\$(GFXVER);
 !endif
 	@set DOS4G=QUIET                      
 
@@ -52,23 +69,26 @@ INCDEFINES=defrap10
 
 # explicit rules
 
-all :   rap.exe .symbolic
+all :   $(appver_exedef)\rap.exe .symbolic
 	@%null
 
-rap.exe : $(objs)
-	 %make temp.lnk    
-	 wlink @temp.lnk
+$(appver_exedef)\rap.exe : $(objs)
+	 %make $(appver_exedef)\temp.lnk
+	 wlink @$(appver_exedef)\temp.lnk
 
 # implicit rules
 
-temp.lnk : objdef.mif makefile
+$(appver_exedef)\temp.lnk : objdef.mif makefile
 	%create $^@
-	%append $^@ NAME rap
+	%append $^@ NAME $(appver_exedef)\rap
 	%append $^@ DEBUG all
 	%append $^@ OPT MAP=test.map
 	%append $^@ OPT STACK=8192
 !ifeq IS_RAP12 1
 	%append $^@ OPT CASEEXACT
+	%append $^@ OPT stub=stubs\wstubr12.exe
+!else
+	%append $^@ OPT stub=stubs\wstubr10.exe
 !endif
 !ifeq use_apodmx 1
 	%append $^@ LIBRARY APODMX.lib
@@ -79,10 +99,12 @@ temp.lnk : objdef.mif makefile
 	%append $^@ LIBRARY GFX.LIB 
 	%append $^@ LIB NOEMU387.LIB 
 	%append $^@ SYSTEM dos4g
-	for %i in ($(objs)) do %append $^@ FILE %i
+	for %i in ($(objs)) do %append $^@ FILE $(appver_exedef)\%i
+
+.obj : $(appver_exedef)
 
 .c.obj :
-	$(CC) $^& $(CFLAGS) -fi=gamever.h
+	$(CC) $(CFLAGS) $[* -fo=$(appver_exedef)\$^& -fi=gamever.h -dAPPVER_EXEDEF=$(appver_exedef)
 
 .c.wbj :
 	$(CC) $^& $(CFLAGS) -zw -fo=$^&.wbj
@@ -91,10 +113,10 @@ temp.lnk : objdef.mif makefile
 	$(FC) $^& $(FFLAGS)
 
 .asm.obj :
-	$(ASM) $(AFLAGS) $^&;
+	$(ASM) $(AFLAGS) $[* $(appver_exedef)\$^&
 
 # clean build DIR
 
 clean : .SYMBOLIC
-        del *.obj
-        del *.exe
+        del $(libver_libdef)\*.obj
+        del $(libver_libdef)\*.exe

@@ -26,7 +26,7 @@ AFLAGS  = -mx -ml
 
 .BEFORE
 !ifeq use_apodmx 1
-	@set INCLUDE=..\..\apodmx;apodmx_f;.;$(%watcom)\h;
+	@set INCLUDE=apodmx_f;.;$(%watcom)\h;
 !else
 	@set INCLUDE=..\..\dmx\fromrap;.;$(%watcom)\h;
 !endif
@@ -37,18 +37,18 @@ AFLAGS  = -mx -ml
 
 # explicit rules
 
-all :   gfx.lib .symbolic
+all :   $(libver_libdef)\gfx.lib .symbolic
 	@%null
 
-gfx.lib : $(objs)
-	 %make temp.lnk
-	 wlib $^@ /n /b @temp.lnk
+$(libver_libdef)\gfx.lib : $(objs)
+	 %make $(libver_libdef)\temp.lnk
+	 wlib $^@ /n /b @$(libver_libdef)\temp.lnk
 
 # implicit rules
 
-temp.lnk : objdef.mif makefile
+$(libver_libdef)\temp.lnk : objdef.mif makefile
 	%create $^@
-	for %i in ($(objs)) do %append $^@ -+%i
+	for %i in ($(objs)) do %append $^@ -+$(libver_libdef)\%i
 
 !ifeq use_apodmx 1
 EXTRADIR=apodmx_f
@@ -56,14 +56,16 @@ EXTRADIR=apodmx_f
 EXTRADIR=..\..\dmx\fromrap
 !endif
 
+.obj: $(libver_libdef)
+
 dpmiapi.obj : $(EXTRADIR)\dpmiapi.c
-	$(CC) $[* $(CFLAGS)
+	$(CC) $[* $(CFLAGS) -fo=$(libver_libdef)\$^&
 
 tsmapi.obj : $(EXTRADIR)\tsmapi.c
-	$(CC) $[* $(CFLAGS)
+	$(CC) $[* $(CFLAGS) -fo=$(libver_libdef)\$^&
 
 .c.obj :
-	$(CC) $^& $(CFLAGS) -fi=libver.h
+	$(CC) $^& $(CFLAGS) -fo=$(libver_libdef)\$^& -fi=libver.h -dLIBVER_LIBDEF=$(libver_libdef)
 
 .c.wbj :
 	$(CC) $^& $(CFLAGS) -zw -fo=$^&.wbj
@@ -72,11 +74,13 @@ tsmapi.obj : $(EXTRADIR)\tsmapi.c
 	$(FC) $^& $(FFLAGS)
 
 .asm.obj :
-	# TODO Edit this later
-	$(ASM) $(AFLAGS) /dLIBVER_GFXREV=199404010 $^&;
+	copy libver.equ $(libver_libdef)\$[@
+	echo LIBVER_GFXREV EQU LV_GR_$(libver_libdef) >> $(libver_libdef)\$[@
+	type $[@ >> $(libver_libdef)\$[@
+	$(ASM) $(AFLAGS) $(libver_libdef)\$[* $(libver_libdef)\$^& -dLIBVER_LIBDEF=$(libver_libdef)
 
 # clean build DIR
 
 clean : .SYMBOLIC
-        del *.obj
-        del *.lib
+        del $(libver_libdef)\*.obj
+        del $(libver_libdef)\*.lib

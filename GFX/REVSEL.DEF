@@ -1,0 +1,9 @@
+GFXRAP10
+Version matching Raptor: Call of the Shadows v1.0
+GFXRAP11
+Version matching Raptor: Call of the Shadows v1.1
+GFXRAP12
+Version matching Raptor: Call of the Shadows v1.2
+
+* Watcom 9.5b should be used for more accurate code generation,
+along with TASM 3.1.
