@@ -75,6 +75,7 @@ all :   $(appver_exedef)\rap.exe .symbolic
 $(appver_exedef)\rap.exe : $(objs)
 	 %make $(appver_exedef)\temp.lnk
 	 wlink @$(appver_exedef)\temp.lnk
+	 wstrip $^@
 
 # implicit rules
 
