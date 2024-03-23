@@ -42,14 +42,17 @@ AFLAGS  = -mx -ml
 .EXTENSIONS: .exe .rex .lib .obj .wbj .asm .c .for
 
 !ifeq IS_RAP12 1
+APODMXAPI=newapi
 DMXVER=dmx34af3
 GFXVER=gfxrap12
 INCDEFINES=defrap12
 !else ifeq IS_RAP11 1
+APODMXAPI=newapi
 DMXVER=dmxrap11
 GFXVER=gfxrap11
 INCDEFINES=defrap10
 !else
+APODMXAPI=oldapi
 DMXVER=dmxrap10
 GFXVER=gfxrap10
 INCDEFINES=defrap10
@@ -57,8 +60,8 @@ INCDEFINES=defrap10
 
 .BEFORE
 !ifeq use_apodmx 1
-	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\apodmx;..\gfx\apodmx_f;..\gfx;
-	@set LIB=..\..\apodmx;..\gfx\$(GFXVER);..\..\audiolib\AL_109;
+	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\apodmx\$(APODMXAPI);..\gfx\apodmx_f;..\gfx;
+	@set LIB=..\..\apodmx\$(APODMXAPI);..\gfx\$(GFXVER);..\..\audiolib\origlibs\109;
 !else
 	@set INCLUDE=.;$(INCDEFINES);$(%watcom)\h;..\..\dmx\fromrap;..\gfx;..\..\dmx\$(DMXVER)\inc;
 	@set LIB=..\..\dmx\$(DMXVER)\lib;..\gfx\$(GFXVER);
@@ -93,7 +96,7 @@ $(appver_exedef)\temp.lnk : objdef.mif makefile
 !endif
 !ifeq use_apodmx 1
 	%append $^@ LIBRARY APODMX.lib
-	%append $^@ LIBRARY AL_109.lib
+	%append $^@ LIBRARY AUDIO_WF.lib
 !else
 	%append $^@ LIBRARY DMX.lib
 !endif
