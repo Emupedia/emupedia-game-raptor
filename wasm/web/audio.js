@@ -92,6 +92,9 @@ export class Sound {
       M._wasm_audio_set_rate(this.rate);
       await this.ctx.audioWorklet.addModule('audio-worklet.js');
       this.node = new AudioWorkletNode(this.ctx, 'raptor-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      // ?latency=<ms> pins the worklet's buffer (for comparing); otherwise it adapts, see audio-worklet.js
+      const pinned = Number(new URLSearchParams(location.search).get('latency'));
+      if (pinned >= 5 && pinned <= 500) this.node.port.postMessage({ config: { minMs: pinned, maxMs: pinned, startMs: pinned } });
       this.gain = this.ctx.createGain();
       this.applyGain();
       this.node.connect(this.gain).connect(this.ctx.destination);

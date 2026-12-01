@@ -106,6 +106,26 @@ code, kbd {
 .frame.smooth #screen { image-rendering: auto; }
 .frame.capture #screen { cursor: none; }
 
+/* Widescreen: a 16:9 stage; the picture keeps its own shape in the middle and a blurred copy of it fills the sides. */
+#backdrop { display: none; }
+.frame.wide #backdrop {
+  display: block; position: absolute; inset: -8%; width: 116%; height: 116%;
+  filter: blur(18px) brightness(.55);
+  pointer-events: none;
+}
+.frame.wide:not(:fullscreen) {
+  --picture: 4 / 3;
+  width: min(100%, calc((100dvh - 215px) * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+.frame.wide.square:not(:fullscreen) { --picture: 16 / 10; }
+.frame.wide:not(:fullscreen) #screen {
+  position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
+  height: 100%; width: auto; aspect-ratio: var(--picture);
+}
+.frame.wide.fill:not(:fullscreen) { width: 100%; height: calc(100dvh - 215px); aspect-ratio: auto; }
+.frame.wide.fill:not(:fullscreen) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
+
 .frame:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; aspect-ratio: auto; display: grid; place-items: center; }
 .frame:fullscreen #screen { width: min(100vw, 100vh * 4 / 3); height: min(100vh, 100vw * 3 / 4); }
 .frame.square:fullscreen #screen { width: min(100vw, 100vh * 1.6); height: min(100vh, 100vw / 1.6); }
