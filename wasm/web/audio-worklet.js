@@ -5,6 +5,15 @@
 // buffer, asks the page for more whenever the buffer runs low (so the engine's
 // music and effects advance exactly as fast as the audio device consumes
 // them), and reports its fill level and output peak now and then.
+//
+// The size of the buffer is the delay between the game starting an effect and
+// it being heard, so it is kept small, and adapts: it starts at 30 ms; when the
+// queue runs dry (the main thread was busy for too long) it grows, once the
+// dropout is over, by half the dropout's length (15 to 40 ms) up to 80 ms; and it
+// shrinks again by 1 ms every half second without a dropout, down to 20 ms.  The
+// page can pin it (?latency=<ms>) for comparisons.
+
+const FADE = 64;                             // frames of fade around a dropout
 
 class RaptorPcm extends AudioWorkletProcessor {
   constructor() {
@@ -16,15 +25,35 @@ class RaptorPcm extends AudioWorkletProcessor {
     this.fill = 0;
     this.pending = 0;                        // frames requested but not yet delivered
     this.sinceRequest = 0;
-    this.target = Math.round(sampleRate * 0.05);   // ~50 ms of audio kept queued
+    this.configure({ minMs: 20, maxMs: 80, startMs: 30 });
+    this.quiet = 0;                          // frames played since the last dropout, counted towards shrinking the buffer
+    this.started = false;                    // the first audio has arrived: before that, an empty queue is not a dropout
+    this.inDropout = false;
+    this.dryFrames = 0;                      // frames of the current dropout so far
+    this.lastL = 0;
+    this.lastR = 0;
+    this.fadeIn = 0;                         // frames left of the fade-in after a dropout
     this.underruns = 0;
     this.peak = 0;
     this.blocks = 0;
-    this.port.onmessage = (e) => this.push(new Float32Array(e.data));
+    this.port.onmessage = (e) => {
+      if (e.data && e.data.config) this.configure(e.data.config);
+      else this.push(new Float32Array(e.data));
+    };
+  }
+
+  configure({ minMs, maxMs, startMs }) {
+    const ms = (t) => Math.round((sampleRate * t) / 1000);
+    this.minTarget = ms(minMs);
+    this.maxTarget = ms(Math.max(minMs, maxMs));
+    this.target = Math.min(this.maxTarget, Math.max(this.minTarget, ms(startMs)));
+    this.minGrow = ms(15);
+    this.maxGrow = ms(40);
   }
 
   push(interleaved) {
     const n = interleaved.length >> 1;
+    this.started = true;
     this.pending = Math.max(0, this.pending - n);
     if (this.fill + n > this.cap) {          // far too much queued: drop the oldest audio
       const drop = this.fill + n - this.cap;
@@ -46,30 +75,69 @@ class RaptorPcm extends AudioWorkletProcessor {
     const n = L.length;
     let i = 0;
     for (; i < n && this.fill > 0; i++) {
-      const a = this.l[this.read], b = this.r[this.read];
+      let a = this.l[this.read], b = this.r[this.read];
+      if (this.fadeIn > 0) {                 // coming back from a dropout: ramp up instead of jumping
+        const g = 1 - this.fadeIn / FADE;
+        a *= g;
+        b *= g;
+        this.fadeIn--;
+      }
       L[i] = a;
       R[i] = b;
+      this.lastL = a;
+      this.lastR = b;
       const m = Math.max(Math.abs(a), Math.abs(b));
       if (m > this.peak) this.peak = m;
       if (++this.read === this.cap) this.read = 0;
       this.fill--;
     }
+    const played = i;
+    let dry = false;
     if (i < n) {
-      for (; i < n; i++) { L[i] = 0; R[i] = 0; }
-      this.underruns++;
+      const decay = 1 - 1 / 12;              // die away over a few dozen frames instead of cutting to silence (a click)
+      for (; i < n; i++) {
+        this.lastL *= decay;
+        this.lastR *= decay;
+        L[i] = this.lastL;
+        R[i] = this.lastR;
+      }
+      dry = this.started;
+    }
+
+    // Adapt the buffer: when a dropout is over it grows by half its length (at least 15 ms, at most 40 ms),
+    // and while all is well it shrinks by 1 ms every half second.
+    if (dry) {
+      if (!this.inDropout) {
+        this.inDropout = true;
+        this.underruns++;                    // counts dropouts, not the blocks they span
+        this.fadeIn = FADE;
+      }
+      this.dryFrames += n - played;
+      this.quiet = 0;
+    } else {
+      if (this.inDropout) {
+        this.inDropout = false;
+        const grow = Math.min(this.maxGrow, Math.max(this.minGrow, Math.round(this.dryFrames / 2)));
+        this.target = Math.min(this.maxTarget, this.target + grow);
+        this.dryFrames = 0;
+      }
+      if ((this.quiet += n) >= sampleRate / 2) {
+        this.quiet = 0;
+        this.target = Math.max(this.minTarget, this.target - Math.round(sampleRate / 1000));
+      }
     }
 
     this.sinceRequest += n;
     if (this.pending > 0 && this.sinceRequest > sampleRate * 0.25) this.pending = 0;   // the page never answered
-    const want = this.target + 1024 - (this.fill + this.pending);
-    if (want >= 512) {
+    const want = this.target + 256 - (this.fill + this.pending);
+    if (want >= 256) {
       this.port.postMessage({ need: want });
       this.pending += want;
       this.sinceRequest = 0;
     }
 
     if ((++this.blocks & 63) === 0) {
-      this.port.postMessage({ stats: { fill: this.fill, underruns: this.underruns, peak: this.peak } });
+      this.port.postMessage({ stats: { fill: this.fill, underruns: this.underruns, peak: this.peak, targetMs: (this.target * 1000) / sampleRate } });
       this.peak = 0;
     }
     return true;

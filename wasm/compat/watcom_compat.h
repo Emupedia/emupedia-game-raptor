@@ -77,4 +77,7 @@ static inline char *ltoa(long value, char *buf, int radix)
     return buf;
 }
 
+/* frame interpolation hooks, put into the mirrored sources by patches.mjs */
+#include "interp.h"
+
 #endif

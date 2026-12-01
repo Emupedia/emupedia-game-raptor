@@ -100,6 +100,7 @@ const units = [
   // headless: a silent stub that counts calls; browser: the real DMX API on the audio engine
   { src: web ? 'wasm/platform/dmx_audio.c' : 'wasm/platform/dmx_stub.c', group: 'game' },
   { src: 'wasm/platform/platform.c', group: 'platform' },
+  { src: 'wasm/platform/interp.c', group: 'platform' },
   ...(web ? [
     { src: 'wasm/platform/web_host.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl2-lite/opl2.c', group: 'platform' },

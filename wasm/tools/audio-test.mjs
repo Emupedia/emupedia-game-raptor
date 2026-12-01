@@ -432,7 +432,75 @@ console.log('\n== music driver (what DMX does)');
   for (let t = 1; t <= 300; t++) { steps(1); const n = A._ae_stat(6); if (n > last) { at.push(t); last = n; } }
   const gaps = at.slice(1).map((x, i) => x - at[i]);
   check(at.length >= 4 && gaps.every((g) => g === 70), 'a looping song repeats exactly every 70 ticks (no lost tick at the loop point)', `notes at ticks ${at.join(', ')}`);
+
+  // helpers for what is sounding now
+  const OP2 = [3, 4, 5, 11, 12, 13, 19, 20, 21];
+  const sounding = () => [...Array(9).keys()].filter((v) => reg(0xB0 + v) & 0x20);
+  const levelOfSounding = () => { const v = sounding()[0]; return v === undefined ? -1 : reg(0x40 + OP2[v]) & 0x3F; };
+  const written = () => { const v = sounding()[0]; return v === undefined ? null : [reg(0xA0 + v) | ((reg(0xB0 + v) & 3) << 8), (reg(0xB0 + v) >> 2) & 7]; };
+  const fnumBlock = (note) => {                               // what the driver writes for a note: the formula of voice_pitch, to tell notes apart
+    const f = 440 * 2 ** ((note + 12 - 69) / 12);
+    let block = 0, fnum = 1;
+    for (; block < 8; block++) { fnum = Math.round((f * 2 ** (20 - block)) / 49716); if (fnum <= 1023) break; }
+    return [fnum, block];
+  };
+
+  // percussion: the key chooses the drum, and a drum that is not fixed-pitch plays note 60
+  const drumKey = [...Array(47).keys()].map((k) => 35 + k).find((k) => !(ins(128 + k - 35).flags & 1) && k !== 60);
+  if (drumKey === undefined) {
+    console.log('      (every percussion instrument is fixed-pitch in this GENMIDI: the note 60 check is skipped)');
+  } else {
+    start(mus(noteOn(15, drumKey, 100, true), varint(70), END));
+    steps(1);
+    const off = ins(128 + drumKey - 35).offset, w = written(), at60 = fnumBlock(60 + off), atKey = fnumBlock(drumKey + off);
+    check(w !== null && Math.abs(w[0] - at60[0]) <= 1 && w[1] === at60[1] && (w[0] !== atKey[0] || w[1] !== atKey[1]),
+      `percussion key ${drumKey} (not fixed-pitch) plays note 60 plus the instrument's offset ${off}, not its own key`, w ? `fnum ${w[0]} block ${w[1]}` : 'no voice');
+  }
+
+  // system event 14 ("restore volume"): the channel's notes stop and its volume becomes its last note velocity
+  const sys14 = (ch, last) => [0x30 | ch | (last ? 0x80 : 0), 14];
+  start(mus(program(0, noOffset), ctl3(0, 127, false), noteOn(0, 60, 40, true), varint(3), sys14(0, true), varint(2), noteOn(0, 60, 127, true), varint(70), END));
+  steps(1);
+  const held = A._ae_stat(2);
+  steps(4);
+  const stopped = A._ae_stat(2);
+  steps(2);
+  const lvAfter = levelOfSounding();
+  start(mus(program(0, noOffset), ctl3(0, 40, false), noteOn(0, 60, 127, true), varint(70), END));
+  steps(1);
+  check(held === 1 && stopped === 0 && lvAfter === levelOfSounding(), "system event 14 stops the channel's notes and sets its volume to the last note velocity (40)", `${held} note, then ${stopped}; level ${lvAfter}`);
+
+  // a note-on with velocity 0 is a note-off
+  start(mus(noteOn(0, 60, 100, true), varint(2), noteOn(0, 60, 0, true), varint(70), END));
+  steps(1);
+  const sounded = A._ae_stat(2);
+  steps(3);
+  check(sounded === 1 && A._ae_stat(2) === 0, 'a note-on with velocity 0 ends the note', `${sounded} voice, then ${A._ae_stat(2)}`);
   A._free(pb);
+}
+
+console.log('\n== sound effect pan');
+{
+  const patch = Buffer.alloc(8 + 16 + 11025 + 16);
+  patch.writeUInt16LE(3, 0); patch.writeUInt16LE(11025, 2); patch.writeUInt32LE(11025 + 32, 4); patch.fill(160, 24, 24 + 11025);   // a steady +0.25
+  const pp = toHeap(patch);
+  // DMX's pan table (skynettx/raptor dspapi.cpp) at the places used here; a side's gain is table / 256
+  const PAN = { 0: 14, 63: 174, 64: 175, 127: 225, 128: 225, 191: 247, 192: 247, 255: 255 };
+  const level = (sep) => {
+    A._ae_init(); A._ae_set_rate(RATE); A._ae_set_gains(musicGain, 0.55);
+    A._ae_sfx_play(pp, 128, sep, 127, 5);
+    const { L, R } = renderStereo(2000);
+    return [rms(L.subarray(500)), rms(R.subarray(500))];
+  };
+  const seps = [0, 64, 128, 192, 255], got = [];
+  let worst = 0;
+  for (const sep of seps) {
+    const [l, r] = level(sep);
+    const wl = PAN[255 - sep] / 256, wr = PAN[sep] / 256;
+    worst = Math.max(worst, Math.abs(l / (0.25 * 0.55) / wl - 1), Math.abs(r / (0.25 * 0.55) / wr - 1));
+    got.push(`${sep}: ${(20 * Math.log10(l / r)).toFixed(1)} dB`);
+  }
+  check(worst < 0.01, "each side's gain follows DMX's pan table (left minus right, in dB, per separation: " + got.join(', ') + ')', `worst error ${(worst * 100).toFixed(2)}%`);
 }
 
 console.log('\n== sound effect priorities');

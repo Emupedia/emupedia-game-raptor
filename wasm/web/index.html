@@ -35,6 +35,7 @@
 
     <section id="stage" hidden>
       <div id="frame" class="frame">
+        <canvas id="backdrop" width="64" height="40" aria-hidden="true"></canvas>
         <canvas id="screen" width="320" height="200" tabindex="0" aria-label="Raptor game screen"></canvas>
         <div id="overlay" class="overlay" hidden>
           <h2 id="overlay-title">Game ended</h2>
@@ -45,7 +46,17 @@
       <div class="bar">
         <button id="b-full" class="btn" title="Fullscreen">Fullscreen</button>
         <button id="b-capture" class="btn" aria-pressed="false" title="Lock the pointer to the game; Esc releases it">Capture mouse</button>
+        <button id="b-wide" class="btn" aria-pressed="false" title="Widescreen: a 16:9 stage. The picture keeps its own shape in the middle and a blurred copy of it fills the sides (the presentation raptor-web uses).">Widescreen</button>
         <button id="b-aspect" class="btn" title="Original monitors showed 320x200 at 4:3 (tall pixels). Click to cycle: 4:3, 16:10 square pixels, stretch to fill the window.">Shape: 4:3 (original)</button>
+        <label class="pick" title="How often the picture is drawn during a mission. The game's logic always runs at its own 23.3 steps a second; Smooth draws the pictures in between, with every ship, shot and explosion at a place between its old and new position (raptor-web's frame interpolation). It needs a little more processing and shows each step as it is presented.">
+          <span>Frame rate</span>
+          <select id="smooth" aria-label="Frame rate">
+            <option value="0">Original (23 fps)</option>
+            <option value="60">Smooth 60 fps</option>
+            <option value="120">Smooth 120 fps</option>
+            <option value="1000">Smooth (display rate)</option>
+          </select>
+        </label>
         <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses).">
           <span>Scaling</span>
           <select id="scaling" aria-label="Scaling">

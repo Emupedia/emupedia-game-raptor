@@ -163,6 +163,30 @@ void ae_sfx_channels(int n)
         sfx_free(&sfx[i]);
 }
 
+/* DMX's pan table as skynettx/raptor has it (dspapi.cpp, taken from the game): the gain of a side for a
+ * separation of 0 (all left) to 255 (all right) is pantable[255 - sep] on the left and pantable[sep] on the
+ * right, out of 256: 14 at the far edge (-19 dB, never silent), about 225 at the centre (-1.1 dB a side), 255 at
+ * the near edge.  The curve this replaces (1 - x^2/65536) was 1.4 dB quieter at the centre and 17 dB quieter at
+ * the far edge. */
+static const unsigned char pantable[256] = {
+     14,  19,  25,  29,  34,  38,  42,  47,  51,  55,  59,  63,  65,  69,  73,  76,
+     80,  83,  85,  89,  92,  94,  97, 101, 103, 106, 108, 111, 113, 116, 117, 120,
+    122, 125, 127, 128, 131, 133, 134, 137, 139, 140, 142, 144, 146, 147, 149, 150,
+    153, 154, 156, 157, 158, 160, 162, 163, 165, 166, 167, 169, 170, 171, 172, 174,
+    175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191,
+    192, 193, 194, 195, 196, 197, 197, 198, 199, 200, 201, 202, 203, 204, 205, 205,
+    205, 206, 207, 208, 209, 210, 210, 211, 211, 212, 213, 214, 214, 214, 215, 216,
+    217, 217, 217, 218, 219, 220, 220, 220, 221, 222, 222, 223, 223, 224, 224, 225,
+    225, 225, 226, 227, 228, 228, 228, 229, 229, 230, 230, 230, 231, 231, 231, 232,
+    233, 233, 233, 233, 234, 235, 235, 235, 236, 236, 236, 236, 237, 237, 237, 238,
+    238, 239, 239, 239, 240, 240, 240, 240, 241, 241, 241, 242, 242, 242, 242, 243,
+    243, 243, 243, 244, 244, 244, 245, 245, 245, 245, 246, 246, 246, 246, 247, 247,
+    247, 247, 247, 247, 248, 248, 248, 248, 249, 249, 249, 249, 249, 249, 249, 250,
+    250, 250, 250, 251, 251, 251, 251, 251, 251, 252, 252, 252, 252, 252, 252, 252,
+    253, 253, 253, 253, 253, 253, 253, 254, 254, 254, 254, 254, 254, 254, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+};
+
 /* DMX digital patch: u16 format (3), u16 rate, u32 length, then 16 pad bytes,
  * the samples, and 16 pad bytes; length counts the pads. */
 int ae_sfx_play(const unsigned char *p, int pitch, int sep, int volume, int pri)
@@ -218,8 +242,8 @@ int ae_sfx_play(const unsigned char *p, int pitch, int sep, int volume, int pri)
     if (sep < 0) sep = 0;
     if (sep > 255) sep = 255;
     v = volume / 127.0f;
-    s->lv = v * (1.0f - (float)(sep * sep) / 65536.0f);                  /* DMX's pan law */
-    s->rv = v * (1.0f - (float)((255 - sep) * (255 - sep)) / 65536.0f);
+    s->lv = v * (float)pantable[255 - sep] / 256.0f;                     /* DMX's pan table */
+    s->rv = v * (float)pantable[sep] / 256.0f;
     s->pri = pri;
     s->age = ++sfx_age;
     s->handle = sfx_next_handle++;
@@ -479,7 +503,7 @@ static void voice_steal(void)
     voice_off(order[result]);
 }
 
-static void voice_start(int ch, int key, int vel, const ginstr_t *ins, int ivoice)
+static void voice_start(int ch, int key, int note, int vel, const ginstr_t *ins, int ivoice)
 {
     int v = voice_free();
     voice_t *vo;
@@ -494,7 +518,7 @@ static void voice_start(int ch, int key, int vel, const ginstr_t *ins, int ivoic
     vo->ivoice = ivoice;
     vo->note_vol = vel;
     vo->age = ++vox_age;
-    vo->note = (ins->flags & GF_FIXED) ? ins->fixed_note : key + ins->voice[ivoice].base_note_offset;
+    vo->note = (ins->flags & GF_FIXED) ? ins->fixed_note : note + ins->voice[ivoice].base_note_offset;
     while (vo->note < 0)                /* DMX keeps the note inside its table */
         vo->note += 12;
     while (vo->note > 95)
@@ -575,10 +599,17 @@ static void tsf_resume(void)
     }
 }
 
+static void note_off(int ch, int key);
+
 static void note_on(int ch, int key, int vel)
 {
     const ginstr_t *ins;
+    int note = key;
 
+    if (vel <= 0) {                     /* DMX: a note-on with velocity 0 is a note-off */
+        note_off(ch, key);
+        return;
+    }
     if (chip_kind == AE_CHIP_TSF)
         tsfs_note_on(tsf_chan(ch), key, vel);
     if (!have_genmidi)
@@ -587,15 +618,16 @@ static void note_on(int ch, int key, int vel)
         if (key < 35 || key > 81)
             return;
         ins = &instr[128 + key - 35];
+        note = 60;                      /* the key picks the drum; an instrument that is not fixed-pitch plays note 60 */
     } else {
         ins = &instr[mch[ch].program & 127];
     }
     note_ons++;
     if (voice_free() < 0)               /* DMX gives up one voice per note; a second voice that finds none is dropped */
         voice_steal();
-    voice_start(ch, key, vel, ins, 0);
+    voice_start(ch, key, note, vel, ins, 0);
     if (ins->flags & GF_2VOICE)
-        voice_start(ch, key, vel, ins, 1);
+        voice_start(ch, key, note, vel, ins, 1);
 }
 
 static void note_off(int ch, int key)
@@ -860,10 +892,16 @@ static void mus_tick(void)
             break;
         case 3:                         /* system event */
             a = mus_byte();
-            if (a == 10 || a == 11)
+            if (a == 10 || a == 11) {
                 notes_off(ch);
-            else if (a == 14 && chip_kind == AE_CHIP_TSF)
-                tsfs_control(tsf_chan(ch), 121, 0);     /* reset all controllers */
+            } else if (a == 14) {
+                /* "Restore volume": the channel's notes stop and its volume becomes the velocity of its last
+                 * note, as in skynettx/raptor's MUS player (musapi.cpp); whether DMX itself does just this is
+                 * not known, and no retail song uses the event. */
+                notes_off(ch);
+                mch[ch].vol_base = mch[ch].last_vel;
+                channel_volume_update(ch);
+            }
             break;
         case 4:                         /* controller */
             a = mus_byte();

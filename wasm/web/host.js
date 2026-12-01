@@ -85,7 +85,7 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), quick: $('#b-quick'), forget: $('#b-forget'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), smooth: $('#smooth'), wide: $('#b-wide'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
   sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), storageNote: $('#storage-note'), soundHint: $('#sound-hint'),
   stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
 };
@@ -220,6 +220,16 @@ const srcCanvas = document.createElement('canvas');     // the plain 320x200 pic
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
 
+// Frame rate: 0 draws what the game presents (23.3 fps in a mission); otherwise the pictures in between are drawn too, with
+// every object at a place between its old and its new position (wasm/platform/interp.c), at most this many a second.
+let smoothFps = Number(prefs.get('smooth', '0'));
+if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 0;
+let lastSmooth = 0, drawn = 0;             // drawn: interpolated pictures since the last statistics update
+
+// Widescreen (a checkbox-style button): a 16:9 stage with the picture in the middle and a blurred copy of it behind, as in raptor-web.
+let wide = prefs.get('wide', '0') === '1';
+const backdropCtx = el.backdrop.getContext('2d', { alpha: false });
+
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -295,6 +305,7 @@ async function boot(files, which = 'registered') {
   updateControlUi();
 
   fbPtr = M._wasm_get_fb();
+  M._wasm_interp_enable(smoothFps ? 1 : 0);
   palPtr = M._wasm_get_pal();
   textPtr = M._wasm_get_text();
   M._wasm_set_option(0, quickFades ? 1 : 0);
@@ -414,19 +425,26 @@ function drawFrame(force = false) {
   const hash = screenHash(mem);
   if (!force && hash === lastHash) return;
   lastHash = hash;
+  paintIndexed(fbPtr);
+}
+
+// Puts a 320x200 picture of palette indexes (at `ptr` in the module's memory) on the screen with the current palette.
+function paintIndexed(ptr) {
+  const mem = M.HEAPU8;
   for (let i = 0; i < 256; i++) {
     const o = palPtr + i * 3;
     const r = mem[o] & 63, g = mem[o + 1] & 63, b = mem[o + 2] & 63;
     pal32[i] = 0xff000000 | (((b << 2) | (b >> 4)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 2) | (r >> 4));
   }
-  for (let i = 0; i < W * H; i++) px[i] = pal32[mem[fbPtr + i]];
+  for (let i = 0; i < W * H; i++) px[i] = pal32[mem[ptr + i]];
+  if (scaling === 'sharp' || wide) srcCtx.putImageData(img, 0, 0);
   if (scaling === 'sharp') {
-    srcCtx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = false;                  // nearest, up to the whole multiple; the browser smooths it from there
     ctx.drawImage(srcCanvas, 0, 0, el.canvas.width, el.canvas.height);
   } else {
     ctx.putImageData(img, 0, 0);
   }
+  if (wide) backdropCtx.drawImage(srcCanvas, 0, 0, el.backdrop.width, el.backdrop.height);   // the blurred sides
 }
 
 // The size of the canvas follows the scaling choice: 320x200, or for 'sharp' the next whole multiple of 320x200 above the
@@ -452,14 +470,23 @@ let statT = 0, statPresents = 0;
 function frameLoop(t) {
   if (!M) return;
   if (running) requestAnimationFrame(frameLoop);
-  drawFrame();
+  if (smoothFps) {
+    // in a mission: a picture between the last two steps of the game, at most smoothFps a second; elsewhere the screen as it is
+    if (t - lastSmooth < 1000 / smoothFps - 3) return;
+    const p = M._wasm_interp_render(performance.now());
+    if (p) { paintIndexed(p); lastHash = -1; lastSmooth = t; drawn++; }
+    else drawFrame();
+  } else {
+    drawFrame();
+  }
   if (t - statT >= 1000) {
     const presents = M._wasm_stat(1);
     const dt = (t - statT) / 1000;
     if (statT) {
       const fps = Math.round((presents - statPresents) / dt);
-      el.stats.textContent = fps > 0 ? `${fps} fps` : 'static screen';
+      el.stats.textContent = fps > 0 ? `${fps} fps${smoothFps && drawn ? ` (${Math.round(drawn / dt)} drawn)` : ''}` : 'static screen';
     }
+    drawn = 0;
     statT = t; statPresents = presents;
   }
 }
@@ -797,6 +824,29 @@ el.quick.addEventListener('click', () => {
   if (M) M._wasm_set_option(0, quickFades ? 1 : 0);
   el.canvas.focus();
 });
+el.smooth.value = String(smoothFps);
+el.smooth.addEventListener('change', () => {
+  smoothFps = Number(el.smooth.value);
+  prefs.set('smooth', String(smoothFps));
+  if (M) M._wasm_interp_enable(smoothFps ? 1 : 0);
+  lastHash = -1;                                        // show the screen as it is when switching back
+  el.canvas.focus();
+});
+
+function applyWide() {
+  el.frame.classList.toggle('wide', wide);
+  toggle(el.wide, wide);
+  prefs.set('wide', wide ? '1' : '0');
+  lastHash = -1;                                        // the backdrop needs the current picture at once
+  if (M && fbPtr) drawFrame(true);
+}
+applyWide();
+el.wide.addEventListener('click', () => {
+  wide = !wide;
+  applyWide();
+  el.canvas.focus();
+});
+
 function applyScaling() {
   el.scaling.value = scaling;
   el.frame.classList.toggle('smooth', scaling !== 'pixel');     // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels
@@ -849,6 +899,7 @@ addEventListener('drop', (e) => e.preventDefault());
     key: (code, down) => M._wasm_key_event(SCANCODES[code], down ? 1 : 0),
     text: readTextScreen,
     get audio() { return sound; },
+    frame: (t) => frameLoop(t),             // one step of the paint loop (tests: a hidden page gets no animation frames)
   };
 
   const query = new URLSearchParams(location.search);
