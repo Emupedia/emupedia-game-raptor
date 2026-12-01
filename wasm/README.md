@@ -50,7 +50,8 @@ $g = "D:\...\Raptor - Call of the Shadows"; New-Item -ItemType Directory -Force 
 node wasm/serve.mjs
 ```
 
-The server is a development tool; the registered game's data is not ours to
+A `SoundFont.sf2` in the same folder (optional) is offered to the page for its SoundFont music
+choice. The server is a development tool; the registered game's data is not ours to
 distribute, so `wasm/gamedata/` stays out of git and out of `pack-web.mjs`'s
 `wasm/dist/`.
 
@@ -118,7 +119,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
-| `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and `nuked-opl2-lite/`: the third-party Nuked OPL2 Lite (YM3812) emulator, unmodified (LGPL-2.1+, see its `NOTICE.md`). |
+| `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
 | `web/` | `index.html`, `host.js` (boot, video, input, saves), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
@@ -188,11 +189,31 @@ they took on a VGA card.
   - Effects: DMX digital patches (format 3, 8-bit unsigned, 11025 Hz) on up to 8
     channels with DMX's pitch (128 = unchanged, 64 steps per octave), pan and
     volume rules, and priority stealing.
-  - Music: MUS songs (140 ticks/s) through the Nuked OPL2 Lite emulator, a model of
-    the YM3812 itself (mono, with the chip's lossy output DAC), with the instrument bank
-    (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
+  - Music: MUS songs (140 ticks/s) through an OPL chip emulation, with the instrument
+    bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
     AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
     way (the General MIDI hardware path has no software equivalent here).
+  - Five synthesisers can play it, chosen with the **Music chip** dropdown (remembered per
+    browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
+    the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
+    OPL2-compatible mode; upstream's current code), skynettx/raptor's older copy of Nuked
+    OPL3 (the same register stream gives different samples, see its `NOTICE.md`), the
+    port's own floating-point OPL2 model (`own-opl2/`, the first synthesiser of this port,
+    kept for the comparison) and a General MIDI SoundFont synth (TinySoundFont, driven with
+    the MUS events the way skynettx/raptor plays its music). The four OPL ones get the
+    same register writes and agree on loudness within 0.25 dB on the songs checked.
+  - Switching works while a song plays. The engine keeps a copy of every register write (the
+    chips cannot be read back), resets the new chip and replays them, key-on bits last, so
+    notes that were sounding restart from their attack and everything else carries on; the
+    OPL voice driver keeps running whichever chip is chosen. The SoundFont synth is given
+    the song's programs, controllers and sounding notes instead.
+  - The SoundFont choice needs a `.sf2` file, and none is included: skynettx/raptor does not
+    ship one either (its README suggests FluidR3_GM). The **SoundFont...** button takes one
+    (kept in the browser's storage, nothing is uploaded; picking it switches to it), and the
+    dev server offers a `SoundFont.sf2` from `wasm/gamedata/`. Until one is loaded the choice
+    is greyed out. A General MIDI font is a different instrument set, so the level differs
+    from song to song, roughly -13 to +9 dB against OPL2 Lite with the font used in the bench
+    (TimGM6mb); the engine's trim for it centres the median of the 16 songs.
   - The worklet asks for samples when its ~50 ms buffer runs low, so the engine's
     music clock is the audio device's clock. The game waits for songs and fades to
     finish (`while ( MUS_QrySongPlaying ( id ) );`), so if the browser is not
@@ -200,7 +221,7 @@ they took on a VGA card.
     page advances the engine by wall time and discards the samples.
   - AudioWorklet needs HTTPS (or localhost).
   - The chip must be reset before it is asked for samples: a never-reset Nuked chip
-    has a resampling ratio of 0 and `OPL2_GenerateResampled` never returns. The page
+    has a resampling ratio of 0 and `OPL2_GenerateResampled` (or `OPL3_...`) never returns. The page
     can ask for audio before the game calls `DMX_Init`, so the engine resets the chip
     lazily (a regression test covers it).
   - After every reset the engine makes DMX's start-up writes (register 0x01 = 0x20,
@@ -208,9 +229,13 @@ they took on a VGA card.
     waveform registers until waveform select is enabled, so without it every
     instrument is a sine.
   - `node wasm/tools/audio-test.mjs` renders the songs and effects offline and checks
-    the chip as driven here (pitch, multiplier, level, envelope, FM), that rendering
-    before any init does not hang, pan and pitch of effects, and seamless chunked
-    rendering; `--wav` writes WAV files and spectrograms to `wasm/run/audio/`.
+    each OPL chip as driven here (pitch, multiplier, level, envelope, FM), that the chips
+    are about equally loud (the SoundFont synth only has to be in the same ballpark; it is
+    checked when a font is given with `--soundfont=` or found at
+    `wasm/gamedata/SoundFont.sf2`) and that switching between them mid-note and mid-song
+    works,
+    that rendering before any init does not hang, pan and pitch of effects, and seamless
+    chunked rendering; `--wav` writes WAV files and spectrograms to `wasm/run/audio/`.
 * **Files**: game data and saves live in IndexedDB and are copied into the
   module's in-memory file system at boot. DOS file names are case-insensitive and
   the game mixes cases (`FILE0001.GLB` vs `FILE0001.glb`, `setup.ini`), so lookups
@@ -228,7 +253,7 @@ would otherwise alias wasm linear memory.
 
 ## Not done yet
 
-* **Audio fidelity**: the chip itself is a proven emulator, but the driver around it
+* **Audio fidelity**: nobody has listened to the five music choices against DOS output. The Nuked chips are proven emulators (the own model is not), but the driver around them
   (voice allocation, volume mapping, MUS handling) is written from DMX's documented
   behaviour and has not been compared against DOS output by ear; the levels (music
   1.8x, effects 0.55x in `audio_engine.c`) were set by measurement. There are no

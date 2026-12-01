@@ -6,6 +6,7 @@
  * rendered, so audio time is the only clock the audio state needs. */
 
 #include <emscripten.h>
+#include <stdlib.h>
 
 #include "audio_engine.h"
 
@@ -45,6 +46,44 @@ EMSCRIPTEN_KEEPALIVE int wasm_audio_genmidi_commit(int len)
 EMSCRIPTEN_KEEPALIVE void wasm_audio_set_levels(int music_pct, int sfx_pct)
 {
     ae_set_gains(1.8f * (float)music_pct / 100.0f, 0.55f * (float)sfx_pct / 100.0f);
+}
+
+/* 0 = Nuked OPL2 Lite, 1 = Nuked OPL3, 2 = the port's own OPL2 model, 3 = skynettx's copy of Nuked OPL3,
+ * 4 = SoundFont synth (refused, returns 0, until a SoundFont is loaded); takes effect at once, even
+ * while a song plays. */
+EMSCRIPTEN_KEEPALIVE int wasm_audio_set_chip(int kind)
+{
+    return ae_set_chip(kind);
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_audio_get_chip(void)
+{
+    return ae_get_chip();
+}
+
+/* The page copies a .sf2 here (buffer, then commit) for the SoundFont chip; the staging copy is freed
+ * once the synth has its own. */
+static unsigned char *sf_buf;
+
+EMSCRIPTEN_KEEPALIVE unsigned char *wasm_audio_soundfont_buffer(int size)
+{
+    free(sf_buf);
+    sf_buf = size > 0 ? (unsigned char *)malloc((size_t)size) : NULL;
+    return sf_buf;
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_audio_soundfont_commit(int len)
+{
+    int ok = sf_buf ? ae_set_soundfont(sf_buf, len) : 0;
+
+    free(sf_buf);
+    sf_buf = NULL;
+    return ok;
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_audio_soundfont_loaded(void)
+{
+    return ae_soundfont_loaded();
 }
 
 EMSCRIPTEN_KEEPALIVE int wasm_audio_stat(int which)

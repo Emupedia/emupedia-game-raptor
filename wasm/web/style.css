@@ -52,7 +52,7 @@ main {
   transition: border-color .15s, background .15s;
 }
 .drop.over, .drop:focus-visible { border-color: var(--accent); background: rgba(232, 163, 61, .06); outline: none; }
-.drop .big { margin: 0 0 6px; font-size: 1.15rem; font-weight: 600; }
+.drop .big { margin: 0 0 6px; font-size: 1.15rem; line-height: 1.5; font-weight: 600; }
 .hint { margin: 0 auto 16px; max-width: 56ch; color: var(--muted); }
 code, kbd {
   font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -152,7 +152,16 @@ details > summary { cursor: pointer; color: var(--muted); }
 
 /* The shareware game that ships with the page is offered above the drop zone. */
 .shareware { text-align: center; padding: 8px var(--gutter) 22px; margin-bottom: var(--gutter); border-bottom: 1px solid var(--line); }
-.shareware .big { margin: 0 0 6px; font-size: 1.15rem; font-weight: 600; }
+.shareware .big { margin: 0 0 6px; font-size: 1.15rem; line-height: 1.5; font-weight: 600; }
 .hint a { color: var(--accent); }
 /* Things that only make sense while the shareware game runs. */
 body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
+
+/* Music chip choice in the bar. */
+.pick { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
+.pick select {
+  min-height: 38px; padding: 0 10px; font: inherit; line-height: 1.5; color: var(--text);
+  background: #20262e; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.pick select:hover { border-color: #3a4452; }
+.pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

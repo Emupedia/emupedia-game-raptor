@@ -18,6 +18,18 @@ void ae_set_rate(int hz);
 int  ae_set_genmidi(const unsigned char *data, int len);       /* 1 = accepted */
 void ae_set_gains(float music, float sfx);
 
+/* The synthesiser that plays the music; can be changed while a song plays (see audio_engine.c).
+ * The choice survives ae_init. */
+#define AE_CHIP_OPL2 0                  /* Nuked OPL2 Lite (YM3812) */
+#define AE_CHIP_OPL3 1                  /* Nuked OPL3 (YMF262 in OPL2 mode) */
+#define AE_CHIP_OWN  2                  /* the floating-point OPL2 model written for this port */
+#define AE_CHIP_SKOPL3 3                /* skynettx/raptor's copy of Nuked OPL3 (an older revision) */
+#define AE_CHIP_TSF  4                  /* General MIDI SoundFont synth (TinySoundFont), needs ae_set_soundfont */
+int  ae_set_chip(int kind);             /* 1 = now playing, 0 = refused (no SoundFont loaded) */
+int  ae_get_chip(void);
+int  ae_set_soundfont(const unsigned char *data, int len);      /* 1 = usable .sf2; copied */
+int  ae_soundfont_loaded(void);
+
 /* music: song ids are small positive integers, -1 on failure */
 int  ae_mus_register(const unsigned char *data);                /* copies the song */
 void ae_mus_unregister(int id);

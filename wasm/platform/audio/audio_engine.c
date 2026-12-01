@@ -6,14 +6,103 @@
 
 #include "audio_engine.h"
 #include "nuked-opl2-lite/opl2.h"
+#include "nuked-opl3/opl3.h"
+#include "own-opl2/own_opl2.h"
+#include "skynettx-opl3/sk_opl3.h"
+#include "tinysoundfont/tsf_synth.h"
 
-/* The synthesiser is Nuked OPL2 Lite (third-party, see nuked-opl2-lite/NOTICE.md): a
- * YM3812 emulator, mono, including the chip's lossy output DAC.  Its output is 13-bit per
- * slot, so one channel at full level is +-0.125 after the division by 32768 below. */
+/* Five synthesisers can play the music, one at a time (ae_set_chip), so they can be compared
+ * by ear while a song plays:
+ *   AE_CHIP_OPL2  Nuked OPL2 Lite, a YM3812 model: mono, with the chip's lossy output DAC
+ *                 (nuked-opl2-lite/NOTICE.md).  One channel at full level is +-0.125 after the
+ *                 division by 32768 below.
+ *   AE_CHIP_OPL3  Nuked OPL3, a YMF262 model run in its OPL2-compatible mode, which is what a
+ *                 Sound Blaster Pro 2 / 16 card was (nuked-opl3/NOTICE.md).
+ *   AE_CHIP_OWN   The floating-point OPL2 model written for this port (own-opl2/).
+ *   AE_CHIP_SKOPL3 skynettx/raptor's copy of Nuked OPL3, an older revision than AE_CHIP_OPL3
+ *                 (skynettx-opl3/NOTICE.md).
+ *   AE_CHIP_TSF   Not an OPL chip: a General MIDI SoundFont synthesiser (TinySoundFont) driven
+ *                 with the MUS events, as skynettx/raptor plays the music; needs a .sf2 file
+ *                 (ae_set_soundfont).
+ * The four OPL emulations take the same register writes from the voice driver below.  That
+ * driver keeps running, and keeps its register copy, whichever chip is chosen: with AE_CHIP_TSF
+ * the writes are just not sent anywhere, which is what lets a switch back replay them. */
 #define OPL_NATIVE_RATE 49716           /* chip rate: f = fnum * 2^block * mult / 2^20 * 49716 Hz */
-static opl2_chip chip;
-static int       chip_ready;            /* OPL2_Reset has run: a zeroed chip has resampling ratio 0 and OPL2_GenerateResampled never returns */
+static opl2_chip chip2;
+static opl3_chip chip3;
+static int       chip_kind = AE_CHIP_OPL2;      /* the one that renders; survives ae_init */
+static int       chip_ready;            /* the active chip has been reset: a zeroed Nuked chip has resampling ratio 0 and its generate call never returns */
 static void      chip_reset(void);
+
+/* The Nuked chips resample their 49716 Hz output to the output rate themselves (linear
+ * interpolation); the own model produces native-rate samples, so this does the same for it. */
+static float  own_s0, own_s1;           /* two consecutive native-rate samples */
+static double own_t, own_step;          /* position between them, native samples per output sample */
+
+/* The chips cannot be read back, so every register write is also remembered here.  That is what
+ * lets ae_set_chip bring the other emulator to the state of the one that was playing. */
+static unsigned char reg_val[256];
+static unsigned char reg_set[256];      /* 1 once the register has been written since the last reset */
+
+static void chip_poke(unsigned reg, unsigned v)
+{
+    switch (chip_kind) {
+    case AE_CHIP_OPL3:
+        OPL3_WriteReg(&chip3, (uint16_t)reg, (uint8_t)v);
+        break;
+    case AE_CHIP_OWN:
+        ownopl_write(reg, v);
+        break;
+    case AE_CHIP_SKOPL3:
+        skopl3_write(reg, v);
+        break;
+    case AE_CHIP_TSF:
+        break;                                  /* the SoundFont synth is driven by events, not registers */
+    default:
+        OPL2_WriteReg(&chip2, (uint8_t)reg, (uint8_t)v);
+        break;
+    }
+}
+
+static void chip_write(unsigned reg, unsigned v)
+{
+    reg &= 0xFF;
+    reg_val[reg] = (unsigned char)v;
+    reg_set[reg] = 1;
+    chip_poke(reg, v);
+}
+
+static float own_sample(void)
+{
+    own_t += own_step;
+    while (own_t >= 1.0) {
+        own_t -= 1.0;
+        own_s0 = own_s1;
+        ownopl_generate(&own_s1, 1);
+    }
+    return own_s0 + (own_s1 - own_s0) * (float)own_t;
+}
+
+/* One output sample of the active chip, 1.0 = full scale (a channel at full level is +-0.125). */
+static float chip_sample(void)
+{
+    int16_t s[2];
+
+    switch (chip_kind) {
+    case AE_CHIP_OPL3:
+        OPL3_GenerateResampled(&chip3, s);      /* stereo; in OPL2 mode both sides carry the same mix */
+        return (float)s[0] * (1.0f / 32768.0f);
+    case AE_CHIP_OWN:
+        return own_sample();
+    case AE_CHIP_SKOPL3:
+        return skopl3_sample();
+    case AE_CHIP_TSF:
+        return 0.0f;                            /* stereo, rendered in blocks by ae_render */
+    default:
+        OPL2_GenerateResampled(&chip2, &s[0]);
+        return (float)s[0] * (1.0f / 32768.0f);
+    }
+}
 
 #define MUS_TICK_HZ     140.0
 #define NVOICE          9
@@ -24,6 +113,9 @@ static void      chip_reset(void);
 static int   out_rate = 44100;
 static float music_gain = 1.8f;         /* OPL channels top out at +-0.125 each; this puts loud songs near 0.9 */
 static float sfx_gain = 0.55f;
+/* Level of each chip relative to Nuked OPL2 Lite, so that switching does not change the volume: the
+ * OPL emulations agree already; the SoundFont synth's trim was set by measuring songs (see audio-test.mjs). */
+static const float chip_trim[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.9f };    /* SoundFont: the median of the 16 songs came out 0.95 dB louder than OPL2 Lite */
 static unsigned frames_rendered;
 static float last_peak;
 
@@ -214,6 +306,7 @@ static const int op2_off[NVOICE] = { 3, 4, 5, 11, 12, 13, 19, 20, 21 };
 
 typedef struct {
     int program, volume, bend, last_vel;
+    int ctl[16];                        /* last value of MUS controllers 1..9, -1 = never set (for the SoundFont synth) */
 } mchan_t;
 
 typedef struct {
@@ -232,7 +325,7 @@ static void ow(unsigned reg, unsigned v)
 {
     if (!chip_ready)
         chip_reset();
-    OPL2_WriteReg(&chip, (uint8_t)reg, (uint8_t)v);
+    chip_write(reg, v);
 }
 
 static void voice_load(int v, const ginstr_t *ins, int ivoice)
@@ -341,10 +434,57 @@ static void voice_start(int ch, int key, int vel, const ginstr_t *ins, int ivoic
     voice_pitch(v, 1);
 }
 
+/* The SoundFont synth (AE_CHIP_TSF) is driven by the MUS events directly, mapped to MIDI channels the
+ * way skynettx/raptor does: channels 0..8 stay, 15 (percussion) becomes 9, 9..14 move up by one. */
+static int tsf_chan(int ch)
+{
+    return ch < 9 ? ch : ch == 15 ? 9 : ch + 1;
+}
+
+/* MUS controller numbers to MIDI controller numbers (skynettx/raptor's map); 0 is the program change. */
+static void tsf_controller(int ch, int ctrl, int val)
+{
+    static const signed char map[16] = { 0, 0, 1, 7, 10, 11, 91, 93, 64, 67, 120, 123, -1, -1, 121, -1 };
+
+    if (ctrl == 0)
+        tsfs_program(tsf_chan(ch), val);
+    else if (ctrl > 0 && ctrl < 16)
+        tsfs_control(tsf_chan(ch), map[ctrl], val);
+}
+
+/* Bring the SoundFont synth to the state of the song: programs, controllers, bends and the notes
+ * that are sounding (the OPL driver keeps track of those in vox[], whichever chip is playing). */
+static void tsf_resume(void)
+{
+    int c, v, i;
+
+    for (c = 0; c < 16; c++) {
+        tsfs_program(tsf_chan(c), mch[c].program);
+        for (i = 1; i < 16; i++)
+            if (mch[c].ctl[i] >= 0)
+                tsf_controller(c, i, mch[c].ctl[i]);
+        if (mch[c].bend != 128)
+            tsfs_pitch(tsf_chan(c), mch[c].bend * 64);
+    }
+    for (v = 0; v < NVOICE; v++) {
+        int dup = 0;
+
+        if (!vox[v].used)
+            continue;
+        for (i = 0; i < v; i++)                 /* a two-voice instrument holds two voices for one note */
+            if (vox[i].used && vox[i].chan == vox[v].chan && vox[i].key == vox[v].key)
+                dup = 1;
+        if (!dup)
+            tsfs_note_on(tsf_chan(vox[v].chan), vox[v].key, vox[v].note_vol);
+    }
+}
+
 static void note_on(int ch, int key, int vel)
 {
     const ginstr_t *ins;
 
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_note_on(tsf_chan(ch), key, vel);
     if (!have_genmidi)
         return;
     if (ch == 15) {                     /* percussion */
@@ -362,6 +502,9 @@ static void note_on(int ch, int key, int vel)
 static void note_off(int ch, int key)
 {
     int v;
+
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_note_off(tsf_chan(ch), key);
     for (v = 0; v < NVOICE; v++)
         if (vox[v].used && vox[v].chan == ch && vox[v].key == key)
             voice_off(v);
@@ -370,6 +513,9 @@ static void note_off(int ch, int key)
 static void notes_off(int ch)
 {
     int v;
+
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_all_notes_off(ch < 0 ? -1 : tsf_chan(ch));
     for (v = 0; v < NVOICE; v++)
         if (vox[v].used && (ch < 0 || vox[v].chan == ch))
             voice_off(v);
@@ -378,6 +524,9 @@ static void notes_off(int ch)
 static void bend_channel(int ch)
 {
     int v;
+
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_pitch(tsf_chan(ch), mch[ch].bend * 64);
     for (v = 0; v < NVOICE; v++)
         if (vox[v].used && vox[v].chan == ch)
             voice_pitch(v, 1);
@@ -385,13 +534,17 @@ static void bend_channel(int ch)
 
 static void channels_reset(void)
 {
-    int c;
+    int c, i;
     for (c = 0; c < 16; c++) {
         mch[c].program = 0;
         mch[c].volume = 127;            /* controller 7 default of 100 maps to full scale */
         mch[c].bend = 128;
         mch[c].last_vel = 127;
+        for (i = 0; i < 16; i++)
+            mch[c].ctl[i] = -1;
     }
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_reset();
 }
 
 /* ====================================================================== */
@@ -582,12 +735,18 @@ static void mus_tick(void)
             a = mus_byte();
             if (a == 10 || a == 11)
                 notes_off(ch);
+            else if (a == 14 && chip_kind == AE_CHIP_TSF)
+                tsfs_control(tsf_chan(ch), 121, 0);     /* reset all controllers */
             break;
         case 4:                         /* controller */
             a = mus_byte();
             b = mus_byte();
             if (a < 0 || b < 0) break;
             b &= 127;
+            if (a > 0 && a < 16)
+                mch[ch].ctl[a] = b;
+            if (chip_kind == AE_CHIP_TSF)
+                tsf_controller(ch, a, b);
             if (a == 0)
                 mch[ch].program = b;
             else if (a == 3)
@@ -628,16 +787,100 @@ static void mus_tick(void)
  * render call to the next, so rendering in any chunk size gives the same samples. */
 static double tick_left;
 
-/* Reset the chip, which resamples its 49716 Hz output to `rate` itself, and make the two
+/* Reset the active chip, which resamples its 49716 Hz output to `rate` itself, and make the two
  * start-up writes every OPL music driver makes (Chocolate Doom's opl.c has the same pair).
- * Waveform select must be enabled: this emulator, like the YM3812, ignores the operators'
+ * Waveform select must be enabled: OPL2 Lite, like the YM3812, ignores the operators'
  * waveform registers (0xE0..) until register 0x01 bit 5 is set. */
+static void chip_hw_reset(uint32_t rate)
+{
+    switch (chip_kind) {
+    case AE_CHIP_OPL3:
+        OPL3_Reset(&chip3, rate);
+        break;
+    case AE_CHIP_OWN:
+        ownopl_reset();
+        own_s0 = own_s1 = 0.0f;
+        own_t = 0.0;
+        own_step = (double)OWNOPL_RATE / (double)rate;
+        break;
+    case AE_CHIP_SKOPL3:
+        skopl3_reset(rate);
+        break;
+    case AE_CHIP_TSF:
+        tsfs_set_rate((int)rate);
+        tsfs_reset();
+        break;
+    default:
+        OPL2_Reset(&chip2, rate);
+        break;
+    }
+}
+
 static void chip_start(uint32_t rate)
 {
-    OPL2_Reset(&chip, rate);
+    chip_hw_reset(rate);
     chip_ready = 1;
-    OPL2_WriteReg(&chip, 0x01, 0x20);           /* waveform select enable */
-    OPL2_WriteReg(&chip, 0x08, 0x40);           /* note select: keyboard split on */
+    memset(reg_val, 0, sizeof reg_val);
+    memset(reg_set, 0, sizeof reg_set);
+    chip_write(0x01, 0x20);                     /* waveform select enable */
+    chip_write(0x08, 0x40);                     /* note select: keyboard split on */
+}
+
+/* Choose the synthesiser.  The new chip is reset and given every register the old one had, key-on
+ * bits last: notes that were sounding start again from their attack, and everything else (the
+ * instruments, pitch bends, levels) carries over, so the song goes on without a gap.  The
+ * SoundFont synth gets the song's programs, controllers and sounding notes instead.
+ * Returns 1 if the chip is now the one playing, 0 if the SoundFont synth was asked for and no
+ * SoundFont is loaded (the chip that was playing stays). */
+int ae_set_chip(int kind)
+{
+    int r, old = chip_kind;
+
+    kind = kind >= AE_CHIP_OPL2 && kind <= AE_CHIP_TSF ? kind : AE_CHIP_OPL2;
+    if (kind == AE_CHIP_TSF && !tsfs_loaded())
+        return 0;
+    if (kind == chip_kind)
+        return 1;
+    chip_kind = kind;
+    if (old == AE_CHIP_TSF)
+        tsfs_reset();                           /* its notes stop; the chip takes over */
+    if (!chip_ready)
+        return 1;                               /* the first write or render starts the chosen chip */
+    chip_hw_reset((uint32_t)out_rate);
+    if (kind == AE_CHIP_TSF) {
+        tsf_resume();
+        return 1;
+    }
+    for (r = 0; r < 256; r++)
+        if (reg_set[r] && !(r >= 0xB0 && r <= 0xB8) && r != 0xBD)
+            chip_poke((unsigned)r, reg_val[r]);
+    if (reg_set[0xBD])
+        chip_poke(0xBD, reg_val[0xBD]);
+    for (r = 0xB0; r <= 0xB8; r++)
+        if (reg_set[r])
+            chip_poke((unsigned)r, reg_val[r]);
+    return 1;
+}
+
+int ae_get_chip(void)
+{
+    return chip_kind;
+}
+
+/* Loads a SoundFont (.sf2, copied) for AE_CHIP_TSF; 1 = usable.  A font loaded while the SoundFont
+ * synth is playing replaces the old one at once. */
+int ae_set_soundfont(const unsigned char *data, int len)
+{
+    int ok = tsfs_load(data, len, out_rate);
+
+    if (ok && chip_kind == AE_CHIP_TSF && chip_ready)
+        tsf_resume();
+    return ok;
+}
+
+int ae_soundfont_loaded(void)
+{
+    return tsfs_loaded();
 }
 
 static void chip_reset(void)
@@ -673,6 +916,7 @@ void ae_set_rate(int hz)
 {
     if (hz >= 8000 && hz <= 192000 && (hz != out_rate || !chip_ready)) {
         out_rate = hz;
+        tsfs_set_rate(hz);
         chip_reset();                   /* the chip's resampler is set up for one output rate */
         memset(vox, 0, sizeof vox);
     }
@@ -692,13 +936,10 @@ void ae_test_opl_write(unsigned reg, unsigned v)
 
 void ae_test_opl_mono(float *out, int n)
 {
-    int16_t s;
     int i;
 
-    for (i = 0; i < n; i++) {
-        OPL2_GenerateResampled(&chip, &s);
-        out[i] = (float)s / 32768.0f;
-    }
+    for (i = 0; i < n; i++)
+        out[i] = chip_sample();
 }
 
 void ae_set_gains(float music, float sfxg)
@@ -718,7 +959,8 @@ static float soft_clip(float x)
 
 void ae_render(float *out, int frames)
 {
-    int16_t s[2048];                    /* the chip is mono */
+    static float sl[2048], sr[2048];    /* the music, left and right (the OPL chips are mono); static: a suspended game may have used most of the stack */
+    static float st[2 * 2048];
     int f = 0;
     float peak = 0.0f;
 
@@ -738,8 +980,16 @@ void ae_render(float *out, int frames)
             n = until;
         if (n > 2048)
             n = 2048;
-        for (i = 0; i < n; i++)
-            OPL2_GenerateResampled(&chip, &s[i]);
+        if (chip_kind == AE_CHIP_TSF) {
+            tsfs_render(st, n);
+            for (i = 0; i < n; i++) {
+                sl[i] = st[2 * i];
+                sr[i] = st[2 * i + 1];
+            }
+        } else {
+            for (i = 0; i < n; i++)
+                sl[i] = sr[i] = chip_sample();
+        }
 
         for (i = 0; i < n; i++) {
             float m;
@@ -753,10 +1003,10 @@ void ae_render(float *out, int frames)
                         fade_gain = 1.0f;
                 }
             }
-            m = ((float)s[i] * (1.0f / 32768.0f)) * music_gain * fade_gain
+            m = music_gain * chip_trim[chip_kind] * fade_gain
                 * (master_volume / 127.0f) * (song_volume / 127.0f);
-            out[2 * (f + i)] = m;
-            out[2 * (f + i) + 1] = m;
+            out[2 * (f + i)] = sl[i] * m;
+            out[2 * (f + i) + 1] = sr[i] * m;
         }
         f += n;
         tick_left -= n;
