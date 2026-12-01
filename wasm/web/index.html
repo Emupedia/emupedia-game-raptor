@@ -46,10 +46,24 @@
         <button id="b-full" class="btn" title="Fullscreen">Fullscreen</button>
         <button id="b-capture" class="btn" aria-pressed="false" title="Lock the pointer to the game; Esc releases it">Capture mouse</button>
         <button id="b-aspect" class="btn" title="Original monitors showed 320x200 at 4:3 (tall pixels). Click to cycle: 4:3, 16:10 square pixels, stretch to fill the window.">Shape: 4:3 (original)</button>
-        <button id="b-smooth" class="btn" aria-pressed="false">Smooth scaling</button>
+        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses).">
+          <span>Scaling</span>
+          <select id="scaling" aria-label="Scaling">
+            <option value="pixel">Pixelated (nearest)</option>
+            <option value="smooth">Smooth scaling</option>
+            <option value="sharp">Sharp scaling</option>
+          </select>
+        </label>
         <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
         <button id="b-sound" class="btn" aria-pressed="true" title="Mute or unmute the game's music and effects">Sound: on</button>
         <input id="volume" class="vol" type="range" min="0" max="100" value="80" aria-label="Volume" title="Volume">
+        <label class="pick" title="How the ship is steered, as in the DOS game's setup program: with the mouse, or with the keyboard. The game reads it when it starts, so changing it restarts the game.">
+          <span>Controls</span>
+          <select id="control" aria-label="Controls">
+            <option value="0">Keyboard</option>
+            <option value="1">Mouse</option>
+          </select>
+        </label>
         <label class="pick" title="Which OPL (AdLib / Sound Blaster) chip emulation, or a SoundFont synth, plays the music. It can be changed while a song plays, to compare them: notes that are sounding at that moment restart from their attack, and everything else carries on.">
           <span>Music chip</span>
           <select id="chip" aria-label="Music chip emulation">
@@ -66,7 +80,8 @@
         <span id="stats" class="stats" title="Frames drawn per second. The original game runs missions at 23.3 fps (3 ticks of a 70 Hz clock); menus and cutscenes draw less often.">&nbsp;</span>
       </div>
       <p id="sound-hint" class="keys hint-sound" hidden>Sound starts after your first click or key press.</p>
-      <p class="keys">Arrows move, <kbd>Ctrl</kbd> fires, <kbd>Alt</kbd> fires the special weapon, <kbd>Space</kbd> switches it, or steer with the mouse.</p>
+      <p class="keys">With the mouse (the default) it steers and its buttons fire. With the keyboard, arrows move, <kbd>Ctrl</kbd> fires, <kbd>Alt</kbd> fires the special weapon and <kbd>Space</kbd> switches it. Change it with Controls.</p>
+      <p id="storage-note" class="keys hint-sound" hidden>This browser would not keep the game's files or saved games, so pilots and settings are lost when the tab closes.</p>
       <p id="edition-note" class="keys" data-only="shareware">Shareware, episode 1: Raptor: Call of the Shadows is an Apogee game. The full game has more episodes and needs your own copy.</p>
     </section>
 

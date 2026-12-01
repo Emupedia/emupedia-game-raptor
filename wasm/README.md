@@ -84,10 +84,16 @@ not included; the page writes the same default `SETUP.INI` it uses for the full 
 A missing `FILE_ID.DIZ` is harmless in the shareware game: it runs the same check as
 the full game but ignores a failure.
 
-Controls: the game's own. Arrows move, `Ctrl` fires, `Alt` special weapon,
-`Space` switches weapon (all rebindable in `SETUP.INI`), or steer with the mouse.
-"Capture mouse" locks the pointer so the cursor is driven by relative motion like
-the DOS mouse driver; without it the cursor follows the pointer over the canvas.
+Controls: the game's own. The game reads `Control=` of `SETUP.INI` when it starts (0 keyboard,
+1 mouse) and has no switch of its own; the installers write 1 and so does this page's default
+`SETUP.INI`, so the mouse steers and its buttons fire. With the keyboard, arrows move, `Ctrl`
+fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`). The
+**Controls** choice on the page rewrites that line and restarts the game. "Capture mouse" locks
+the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
+cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). F11
+and F12 stay with the browser and never reach the game (any key press skips a cutscene), keys are
+released when the tab loses focus or is hidden, and in fullscreen (Chromium) Esc reaches the
+game's "Abort Mission?" instead of leaving fullscreen: hold it to leave.
 
 ## Quick start: headless
 
@@ -168,6 +174,15 @@ they took on a VGA card.
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels, and
   stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
+* **Scaling** (a dropdown, remembered per browser) is how the 320x200 picture is enlarged:
+  *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
+  non-integer sizes); *Smooth scaling* lets the browser enlarge it bilinearly straight
+  from 320x200; *Sharp scaling* is skynettx/raptor's method (`i_video.cpp`, from Chocolate
+  Doom): the picture is first drawn with nearest pixels onto a canvas that is the next whole
+  multiple of 320x200 above the size it has on the screen in device pixels (per direction, so
+  1016x634 shown makes 1280x800; capped at 12x and 20x), and the browser then smooths that
+  down to fit, which keeps pixels crisp without the shimmer of pixelated at odd sizes. The
+  canvas follows the window, shape and fullscreen changes.
 * **Fades and "Quick fades"**: the original fades the palette in up to 128 steps,
   one per screen refresh (`INTRO.C`, `MOVIE.C`: `GFX_FadeOut(..., 100..128)`),
   i.e. up to 1.8 s, including dim pictures fading to black that look like nothing
@@ -189,7 +204,10 @@ they took on a VGA card.
   - Effects: DMX digital patches (format 3, 8-bit unsigned, 11025 Hz) on up to 8
     channels with DMX's pitch (128 = unchanged, 64 steps per octave), pan and
     volume rules, and priority stealing.
-  - Music: MUS songs (140 ticks/s) through an OPL chip emulation, with the instrument
+  - Music: MUS songs through an OPL chip emulation, sequenced at the tick rate the game
+    gives `DMX_Init` (70 per second; Doom's 140 would play every song twice as fast, and
+    the first version of this port did: BOSS4_MUS is 1400 ticks, exactly 20 s at 70, and
+    skynettx/raptor and raptor-web also run their music at 70), with the instrument
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
     AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
     way (the General MIDI hardware path has no software equivalent here).
@@ -214,6 +232,16 @@ they took on a VGA card.
     is greyed out. A General MIDI font is a different instrument set, so the level differs
     from song to song, roughly -13 to +9 dB against OPL2 Lite with the font used in the bench
     (TimGM6mb); the engine's trim for it centres the median of the 16 songs.
+  - Driver details that follow DMX, as reverse-engineered in skynettx/raptor and Chocolate Doom
+    (each is checked by the bench): note n sounds an octave above the standard MIDI frequency
+    (DMX's table, note 60 = fnum 689 in block 4; the GENMIDI instruments allow for it with a
+    carrier multiplier of 0.5, so a GM-correct pitch comes out); a channel's volume is the
+    song's controller 3 as it is (default 100) held down by the master volume, the volume the
+    song was started with and the fader (fade-in 0 to 127, fade-out from the heard level to 0),
+    and a change reaches notes that are already sounding; with every voice busy a note takes one
+    voice, a second voice that finds none is dropped; a looping song has no lost tick at the loop
+    point; effect priorities are numbered as the game does (v1.0: a large number is important; v1.1
+    and later: a small one is, and priority 0 is never cut).
   - The worklet asks for samples when its ~50 ms buffer runs low, so the engine's
     music clock is the audio device's clock. The game waits for songs and fades to
     finish (`while ( MUS_QrySongPlaying ( id ) );`), so if the browser is not
@@ -253,11 +281,22 @@ would otherwise alias wasm linear memory.
 
 ## Not done yet
 
-* **Audio fidelity**: nobody has listened to the five music choices against DOS output. The Nuked chips are proven emulators (the own model is not), but the driver around them
-  (voice allocation, volume mapping, MUS handling) is written from DMX's documented
-  behaviour and has not been compared against DOS output by ear; the levels (music
-  1.8x, effects 0.55x in `audio_engine.c`) were set by measurement. There are no
-  PC-speaker or AdLib-effect formats and no General MIDI synth.
+* **Audio fidelity**: nobody has listened to the five music choices against DOS output.
+  The Nuked chips are proven emulators (the own model is not). The driver around them
+  follows DMX as the other ports reverse-engineered it, after a review against them found
+  and fixed an octave error, unscaled volumes, volume changes that missed sounding notes,
+  voice stealing and a loop gap (the tempo, found earlier, ran at twice the speed); where
+  they are the only evidence, that is their choice, not proof of DMX. One difference is
+  deliberate: in skynettx/raptor the percussion channel ignores its own volume once the
+  master volume or fader moves, which looks like a quirk and is not copied (Chocolate
+  Doom's driver clamps every channel against its own volume, as here). The levels (music
+  2.0x, effects 0.55x in `audio_engine.c`) match skynettx/raptor's mix; the balance of a
+  real Sound Blaster is not known. There are no PC-speaker or AdLib-effect formats; the
+  General MIDI path is the SoundFont choice, which needs your own `.sf2`. Not changed, and
+  not obviously wrong: effects start about 58 ms after the game asks for them (the worklet's
+  buffer), the effects pan law differs from the reference's table (up to 1.4 dB at the
+  centre, 6 to 17 dB on the far side near the edges) and an underrun in the worklet is a
+  silent gap without a fade.
 * **Joystick/gamepad**: port 0x201 reports no joystick.
 * **Pointer lock** is implemented but untested: the embedded browser pane used for
   development refuses it ("root document not valid for pointer lock").

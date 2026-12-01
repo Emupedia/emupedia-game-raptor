@@ -33,7 +33,13 @@ export const SCANCODES = {
   End: 0x4f, ArrowDown: 0x50, PageDown: 0x51, Insert: 0x52, Delete: 0x53,
 };
 
-// Keys the browser should keep for itself (devtools, fullscreen).
+// Keys that belong to the browser alone (devtools, fullscreen, shortcuts): they must not reach the game, where
+// any key press counts - F11 would skip a cutscene.
+export function browserOnlyKey(e) {
+  return e.code === 'F11' || e.code === 'F12' || e.metaKey;
+}
+
+// Keys the browser should keep for itself (devtools, fullscreen): no preventDefault.
 export function browserKeepsKey(e) {
   return e.code === 'F11' || e.code === 'F12' || e.metaKey || (e.ctrlKey && e.shiftKey);
 }

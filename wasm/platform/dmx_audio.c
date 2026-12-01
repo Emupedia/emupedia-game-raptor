@@ -20,6 +20,10 @@ int DMX_Init(int rate, int maxsng, int mdev, int ddev)
 {
     fprintf(stderr, "[audio] DMX_Init rate=%d maxsng=%d music_dev=%02X fx_dev=%02X\n", rate, maxsng, mdev, ddev);
     ae_init();
+    ae_set_mus_rate(rate);              /* the game passes 70: the music is sequenced at that rate */
+#if (APPVER_RAPREV >= AV_RR_RAP11)
+    ae_sfx_priority_mode(1);            /* from v1.1 on a smaller priority number is more important */
+#endif
     return 1;
 }
 
