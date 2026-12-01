@@ -124,7 +124,7 @@ code, kbd {
 .overlay pre {
   margin: 0; max-width: 100%; max-height: min(60vh, 28em); overflow: auto;     /* a percentage here collapsed to about five lines */
   white-space: pre-wrap; overflow-wrap: anywhere;
-  font: 12px/1.25 ui-monospace, Consolas, monospace; color: #c8d0da; text-align: left;
+  font: 12px/1.5 ui-monospace, Consolas, monospace; color: #c8d0da; text-align: left;
 }
 
 .bar, .keys { width: min(100%, 980px); margin-inline: auto; }
@@ -149,3 +149,10 @@ details > summary { cursor: pointer; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* The shareware game that ships with the page is offered above the drop zone. */
+.shareware { text-align: center; padding: 8px var(--gutter) 22px; margin-bottom: var(--gutter); border-bottom: 1px solid var(--line); }
+.shareware .big { margin: 0 0 6px; font-size: 1.15rem; font-weight: 600; }
+.hint a { color: var(--accent); }
+/* Things that only make sense while the shareware game runs. */
+body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
