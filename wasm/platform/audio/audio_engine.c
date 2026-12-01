@@ -104,18 +104,22 @@ static float chip_sample(void)
     }
 }
 
-#define MUS_TICK_HZ     140.0
+/* MUS delays count ticks of the music service, whose rate is the first argument of DMX_Init.  Raptor
+ * passes 70 (Doom passes 140, which is why 140 is DMX's usual rate), and its songs are written for
+ * it: BOSS4_MUS is 1400 ticks, exactly 20 s at 70.  skynettx/raptor runs its music at 70 too. */
+static double mus_hz = 70.0;
+static unsigned mus_ticks;              /* sequencer steps so far, for ae_stat */
 #define NVOICE          9
 #define MAX_SONGS       16
 #define MAX_SFX         8
 #define N_GENMIDI       175
 
 static int   out_rate = 44100;
-static float music_gain = 1.8f;         /* OPL channels top out at +-0.125 each; this puts loud songs near 0.9 */
+static float music_gain = 2.0f;         /* OPL channels top out at +-0.125 each; skynettx/raptor's mix is about twice the raw chip level too */
 static float sfx_gain = 0.55f;
 /* Level of each chip relative to Nuked OPL2 Lite, so that switching does not change the volume: the
  * OPL emulations agree already; the SoundFont synth's trim was set by measuring songs (see audio-test.mjs). */
-static const float chip_trim[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.9f };    /* SoundFont: the median of the 16 songs came out 0.95 dB louder than OPL2 Lite */
+static const float chip_trim[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.48f };   /* SoundFont: the median of the 16 songs came out 6.5 dB louder than OPL2 Lite */
 static unsigned frames_rendered;
 static float last_peak;
 
@@ -134,6 +138,7 @@ typedef struct {
 
 static sfx_t    sfx[MAX_SFX];
 static int      sfx_nchan = MAX_SFX;
+static int      sfx_lower_wins;         /* priority numbering: see ae_sfx_priority_mode */
 static int      sfx_next_handle = 1;
 static unsigned sfx_age;
 
@@ -141,6 +146,13 @@ static void sfx_free(sfx_t *s)
 {
     free(s->data);
     memset(s, 0, sizeof *s);
+}
+
+/* How the game numbers sound-effect priorities: v1.0 gave important sounds large numbers (gun 1, bonus 30),
+ * v1.1 and later give them small ones (gun 10, bonus 0) and never let a priority-0 sound be cut. */
+void ae_sfx_priority_mode(int lower_is_more_important)
+{
+    sfx_lower_wins = lower_is_more_important != 0;
 }
 
 void ae_sfx_channels(int n)
@@ -170,12 +182,24 @@ int ae_sfx_play(const unsigned char *p, int pitch, int sep, int volume, int pri)
 
     for (i = 0; i < sfx_nchan; i++)
         if (!sfx[i].active) { slot = i; break; }
-    if (slot < 0) {                     /* steal the least important, oldest voice if the new one outranks it */
-        for (i = 0; i < sfx_nchan; i++)
-            if (slot < 0 || sfx[i].pri < sfx[slot].pri || (sfx[i].pri == sfx[slot].pri && sfx[i].age < sfx[slot].age))
-                slot = i;
-        if (slot < 0 || sfx[slot].pri > pri)
-            return -1;
+    if (slot < 0) {
+        if (sfx_lower_wins) {           /* v1.1 and later: give up the largest number, of equals the one nearest its end */
+            for (i = 0; i < sfx_nchan; i++) {
+                int left = sfx[i].len - (int)sfx[i].pos;
+
+                if (slot < 0 || sfx[i].pri > sfx[slot].pri
+                    || (sfx[i].pri == sfx[slot].pri && left < sfx[slot].len - (int)sfx[slot].pos))
+                    slot = i;
+            }
+            if (slot < 0 || sfx[slot].pri < pri || sfx[slot].pri == 0)      /* more important, or never given up */
+                return -1;
+        } else {                        /* v1.0: steal the least important, oldest voice if the new one outranks it */
+            for (i = 0; i < sfx_nchan; i++)
+                if (slot < 0 || sfx[i].pri < sfx[slot].pri || (sfx[i].pri == sfx[slot].pri && sfx[i].age < sfx[slot].age))
+                    slot = i;
+            if (slot < 0 || sfx[slot].pri > pri)
+                return -1;
+        }
         sfx_free(&sfx[slot]);
     }
 
@@ -305,21 +329,44 @@ static const int op1_off[NVOICE] = { 0, 1, 2, 8, 9, 10, 16, 17, 18 };
 static const int op2_off[NVOICE] = { 3, 4, 5, 11, 12, 13, 19, 20, 21 };
 
 typedef struct {
-    int program, volume, bend, last_vel;
+    int program, volume, vol_base, bend, last_vel;     /* volume: what is in effect, -1 = not sent yet; vol_base: the song's last controller 3 */
     int ctl[16];                        /* last value of MUS controllers 1..9, -1 = never set (for the SoundFont synth) */
 } mchan_t;
 
 typedef struct {
     int             used;               /* holding a note that has not been released */
-    int             chan, key, note, note_vol, ivoice, pri;
+    int             chan, key, note, note_vol, ivoice;
     const ginstr_t *ins;
     unsigned        age;                /* allocation / release order */
     int             b0;                 /* last value written to 0xB0 + voice, key bit clear */
 } voice_t;
 
 static mchan_t  mch[16];
+static unsigned note_ons;               /* notes started so far, for ae_stat */
 static voice_t  vox[NVOICE];
 static unsigned vox_age;
+
+/* Music volume the way DMX does it: a channel's volume is the song's own value (controller 3, default 100,
+ * used as it is) held down by the master volume, the volume the song was started with and the fader, which
+ * moves from 0 up to 127 for a fade-in and from the current level down to 0 for a fade-out.  The value goes
+ * to the chip through the instrument's volume table, and to the notes that are already sounding. */
+static int   song_volume = 127, master_volume = 127;
+static float fade_vol = 127.0f;         /* the fader, 0..127; 127 when not fading */
+static float fade_delta, fade_end;      /* its change per sequencer tick, and where it stops */
+static int   fade_active, fading_out;
+
+static int chan_volume(int ch)
+{
+    int v = mch[ch].vol_base;
+
+    if (v > master_volume)
+        v = master_volume;
+    if (v > song_volume)
+        v = song_volume;
+    if (v > (int)fade_vol)
+        v = (int)fade_vol;
+    return v;
+}
 
 static void ow(unsigned reg, unsigned v)
 {
@@ -346,7 +393,7 @@ static void voice_volume(int v)
 {
     voice_t *vo = &vox[v];
     const gvoice_t *g = &vo->ins->voice[vo->ivoice];
-    int chvol = mch[vo->chan].volume;
+    int chvol = chan_volume(vo->chan);
     int midi_volume = 2 * (vmap[chvol] + 1);
     int full = (vmap[vo->note_vol] * midi_volume) >> 9;
     int car = 0x3F - full;
@@ -363,7 +410,10 @@ static void voice_volume(int v)
 static void voice_pitch(int v, int keyon)
 {
     voice_t *vo = &vox[v];
-    double semis = vo->note + (mch[vo->chan].bend - 128) / 64.0;
+    /* DMX's frequency table puts note n an octave above the standard MIDI frequency (note 60 is fnum 689 in
+     * block 4, 522.7 Hz); the GENMIDI instruments allow for it, 67 of the 128 melodic ones with a carrier
+     * multiplier of 0.5.  So the note is raised by 12 semitones here. */
+    double semis = vo->note + 12 + (mch[vo->chan].bend - 128) / 64.0;
     double freq;
     int block, fnum = 1;
 
@@ -393,32 +443,50 @@ static void voice_off(int v)
     vox[v].age = ++vox_age;
 }
 
-static int voice_alloc(int pri)
+/* The voice that has been free longest, or -1: a released note keeps ringing as long as possible. */
+static int voice_free(void)
 {
     int v, best = -1;
 
-    for (v = 0; v < NVOICE; v++)        /* longest-free first: a released note keeps ringing as long as possible */
+    for (v = 0; v < NVOICE; v++)
         if (!vox[v].used && (best < 0 || vox[v].age < vox[best].age))
             best = v;
-    if (best >= 0)
-        return best;
-    for (v = 0; v < NVOICE; v++)        /* all busy: take the least important, oldest note */
-        if (best < 0 || vox[v].pri < vox[best].pri || (vox[v].pri == vox[best].pri && vox[v].age < vox[best].age))
-            best = v;
-    (void)pri;
     return best;
+}
+
+/* Nothing is free: release the voice DMX gives up.  The voices are looked at in the order they were
+ * started, and the choice ends on a second voice of a two-voice instrument if there is one, otherwise
+ * on the note of the highest channel (lower channels are more important), the later of equals. */
+static void voice_steal(void)
+{
+    int order[NVOICE], n = 0, v, i, j, result;
+
+    for (v = 0; v < NVOICE; v++)
+        if (vox[v].used)
+            order[n++] = v;
+    for (i = 1; i < n; i++) {           /* oldest first */
+        int t = order[i];
+        for (j = i - 1; j >= 0 && vox[order[j]].age > vox[t].age; j--)
+            order[j + 1] = order[j];
+        order[j + 1] = t;
+    }
+    if (n == 0)
+        return;
+    result = 0;
+    for (i = 0; i < n; i++)
+        if (vox[order[i]].ivoice != 0 || vox[order[i]].chan >= vox[order[result]].chan)
+            result = i;
+    voice_off(order[result]);
 }
 
 static void voice_start(int ch, int key, int vel, const ginstr_t *ins, int ivoice)
 {
-    int v = voice_alloc(0);
+    int v = voice_free();
     voice_t *vo;
 
     if (v < 0)
-        return;
+        return;                         /* nothing free: this voice is dropped (note_on steals once) */
     vo = &vox[v];
-    if (vo->used)
-        voice_off(v);                   /* stolen: release, then retrigger below */
     vo->used = 1;
     vo->chan = ch;
     vo->key = key;
@@ -426,8 +494,11 @@ static void voice_start(int ch, int key, int vel, const ginstr_t *ins, int ivoic
     vo->ivoice = ivoice;
     vo->note_vol = vel;
     vo->age = ++vox_age;
-    vo->pri = 0x0F - (ins->voice[ivoice].car.attack >> 4) + 0x0F - (ins->voice[ivoice].car.sustain & 0x0F);
     vo->note = (ins->flags & GF_FIXED) ? ins->fixed_note : key + ins->voice[ivoice].base_note_offset;
+    while (vo->note < 0)                /* DMX keeps the note inside its table */
+        vo->note += 12;
+    while (vo->note > 95)
+        vo->note -= 12;
     voice_load(v, ins, ivoice);
     voice_volume(v);
     ow(0xB0 + v, 0);                    /* make sure the key-on below is an edge */
@@ -448,8 +519,32 @@ static void tsf_controller(int ch, int ctrl, int val)
 
     if (ctrl == 0)
         tsfs_program(tsf_chan(ch), val);
-    else if (ctrl > 0 && ctrl < 16)
+    else if (ctrl > 0 && ctrl < 16 && ctrl != 3)        /* 3, the volume, goes through channel_volume_update */
         tsfs_control(tsf_chan(ch), map[ctrl], val);
+}
+
+/* A channel's volume may have changed (a controller 3 in the song, the master volume, the fader): put the
+ * new value into effect on the notes that are sounding and on the SoundFont synth. */
+static void channel_volume_update(int ch)
+{
+    int v = chan_volume(ch), i;
+
+    if (v == mch[ch].volume)
+        return;
+    mch[ch].volume = v;
+    for (i = 0; i < NVOICE; i++)
+        if (vox[i].used && vox[i].chan == ch)
+            voice_volume(i);
+    if (chip_kind == AE_CHIP_TSF)
+        tsfs_control(tsf_chan(ch), 7, v);
+}
+
+static void channel_volumes_update(void)
+{
+    int c;
+
+    for (c = 0; c < 16; c++)
+        channel_volume_update(c);
 }
 
 /* Bring the SoundFont synth to the state of the song: programs, controllers, bends and the notes
@@ -460,6 +555,7 @@ static void tsf_resume(void)
 
     for (c = 0; c < 16; c++) {
         tsfs_program(tsf_chan(c), mch[c].program);
+        tsfs_control(tsf_chan(c), 7, chan_volume(c));
         for (i = 1; i < 16; i++)
             if (mch[c].ctl[i] >= 0)
                 tsf_controller(c, i, mch[c].ctl[i]);
@@ -494,6 +590,9 @@ static void note_on(int ch, int key, int vel)
     } else {
         ins = &instr[mch[ch].program & 127];
     }
+    note_ons++;
+    if (voice_free() < 0)               /* DMX gives up one voice per note; a second voice that finds none is dropped */
+        voice_steal();
     voice_start(ch, key, vel, ins, 0);
     if (ins->flags & GF_2VOICE)
         voice_start(ch, key, vel, ins, 1);
@@ -537,7 +636,8 @@ static void channels_reset(void)
     int c, i;
     for (c = 0; c < 16; c++) {
         mch[c].program = 0;
-        mch[c].volume = 127;            /* controller 7 default of 100 maps to full scale */
+        mch[c].vol_base = 100;          /* DMX's default channel volume */
+        mch[c].volume = -1;             /* nothing sent yet */
         mch[c].bend = 128;
         mch[c].last_vel = 127;
         for (i = 0; i < 16; i++)
@@ -545,6 +645,7 @@ static void channels_reset(void)
     }
     if (chip_kind == AE_CHIP_TSF)
         tsfs_reset();
+    channel_volumes_update();
 }
 
 /* ====================================================================== */
@@ -561,9 +662,6 @@ typedef struct {
 static song_t songs[MAX_SONGS];
 static int    cur = -1;                 /* index of the song being played */
 static int    mus_pos, mus_delay;
-static int    song_volume = 127, master_volume = 127;
-static float  fade_gain = 1.0f, fade_step;
-static int    fade_left, fading_out;
 
 int ae_mus_register(const unsigned char *d)
 {
@@ -598,8 +696,8 @@ static void song_halt(void)
     notes_off(-1);
     cur = -1;
     fading_out = 0;
-    fade_left = 0;
-    fade_gain = 1.0f;
+    fade_active = 0;
+    fade_vol = 127.0f;
 }
 
 static void song_begin(int idx)
@@ -625,23 +723,49 @@ void ae_mus_unregister(int id)
             songs[i].chain = -1;
 }
 
+/* Run the fader from `from` to `to` over `ms` milliseconds of sequencer ticks. */
+static void start_fade(float from, float to, int ms)
+{
+    int ticks = (int)((double)ms * mus_hz / 1000.0 + 0.5);
+
+    if (ticks < 1)
+        ticks = 1;
+    fade_vol = from;
+    fade_end = to;
+    fade_delta = (to - from) / (float)ticks;
+    fade_active = 1;
+}
+
+/* One step of the fader, at every sequencer tick. */
+static void fade_tick(void)
+{
+    if (!fade_active)
+        return;
+    fade_vol += fade_delta;
+    if ((fade_delta > 0 && fade_vol >= fade_end) || (fade_delta <= 0 && fade_vol <= fade_end)) {
+        fade_vol = fade_end;
+        fade_active = 0;
+        if (fading_out) {
+            song_halt();                /* resets the fader */
+            return;
+        }
+    }
+    channel_volumes_update();
+}
+
 int ae_mus_play(int id, int volume, int fade_ms)
 {
     if (id < 1 || id > MAX_SONGS || !songs[id - 1].used)
         return -1;
-    song_begin(id - 1);
     song_volume = volume < 0 ? 0 : volume > 127 ? 127 : volume;
     fading_out = 0;
     if (fade_ms > 0) {
-        fade_left = (int)((double)fade_ms * out_rate / 1000.0);
-        if (fade_left < 1)
-            fade_left = 1;
-        fade_gain = 0.0f;
-        fade_step = 1.0f / (float)fade_left;
+        start_fade(0.0f, 127.0f, fade_ms);
     } else {
-        fade_left = 0;
-        fade_gain = 1.0f;
+        fade_active = 0;
+        fade_vol = 127.0f;
     }
+    song_begin(id - 1);                 /* sets the channels up with the volumes above */
     return 0;
 }
 
@@ -654,12 +778,12 @@ int ae_mus_stop(int id)
 
 int ae_mus_fadeout(int id, int ms)
 {
+    float from;
+
     if (id < 1 || cur != id - 1)
         return 0;
-    fade_left = (int)((double)ms * out_rate / 1000.0);
-    if (fade_left < 1)
-        fade_left = 1;
-    fade_step = -fade_gain / (float)fade_left;
+    from = fade_vol < (float)master_volume ? fade_vol : (float)master_volume;   /* the fade starts at the level that is heard */
+    start_fade(from, 0.0f, ms);
     fading_out = 1;
     return 0;
 }
@@ -680,6 +804,7 @@ int ae_mus_playing(int id)
 void ae_mus_master(int v)
 {
     master_volume = v < 0 ? 0 : v > 127 ? 127 : v;
+    channel_volumes_update();
 }
 
 static int mus_byte(void)
@@ -691,6 +816,8 @@ static int mus_byte(void)
 /* One 1/140 s step: run every event group that is due. */
 static void mus_tick(void)
 {
+    int restarted = 0;
+
     if (cur < 0)
         return;
     if (mus_delay > 0) {
@@ -749,17 +876,20 @@ static void mus_tick(void)
                 tsf_controller(ch, a, b);
             if (a == 0)
                 mch[ch].program = b;
-            else if (a == 3)
-                mch[ch].volume = b > 100 ? 127 : b * 127 / 100;
+            else if (a == 3) {
+                mch[ch].vol_base = b;           /* DMX takes the value as it is (its default is 100) ... */
+                channel_volume_update(ch);      /* ... and the notes that are sounding follow it */
+            }
             break;
         case 5:                         /* end of measure */
             break;
         case 6:                         /* score end */
-            if (songs[cur].chain >= 0 && songs[songs[cur].chain].used) {
-                song_begin(songs[cur].chain);
-            } else {
-                song_halt();
+            if (songs[cur].chain >= 0 && songs[songs[cur].chain].used && !restarted) {
+                song_begin(songs[cur].chain);   /* the next pass starts in this very tick: no gap in a loop */
+                restarted = 1;
+                continue;
             }
+            song_halt();
             return;
         default:
             break;
@@ -886,7 +1016,17 @@ int ae_soundfont_loaded(void)
 static void chip_reset(void)
 {
     chip_start((uint32_t)out_rate);
-    tick_left = out_rate / MUS_TICK_HZ;
+    tick_left = out_rate / mus_hz;
+}
+
+/* Rate of the music service in ticks per second (DMX_Init's first argument); the sequencer step
+ * restarts from now. */
+void ae_set_mus_rate(int hz)
+{
+    if (hz >= 10 && hz <= 1000) {
+        mus_hz = (double)hz;
+        tick_left = out_rate / mus_hz;
+    }
 }
 
 void ae_init(void)
@@ -904,9 +1044,10 @@ void ae_init(void)
     channels_reset();
     cur = -1;
     fading_out = 0;
-    fade_left = 0;
-    fade_gain = 1.0f;
+    fade_active = 0;
+    fade_vol = 127.0f;
     song_volume = master_volume = 127;
+    channel_volumes_update();
     sfx_nchan = MAX_SFX;
     frames_rendered = 0;
     last_peak = 0.0f;
@@ -932,6 +1073,12 @@ void ae_test_opl_reset(int rate)
 void ae_test_opl_write(unsigned reg, unsigned v)
 {
     ow(reg, v);
+}
+
+/* The value last written to an OPL register, 0 if never (the voice driver's view, for the bench). */
+int ae_test_opl_reg(unsigned reg)
+{
+    return reg < 256 && reg_set[reg] ? reg_val[reg] : 0;
 }
 
 void ae_test_opl_mono(float *out, int n)
@@ -991,27 +1138,20 @@ void ae_render(float *out, int frames)
                 sl[i] = sr[i] = chip_sample();
         }
 
-        for (i = 0; i < n; i++) {
-            float m;
+        {
+            float m = music_gain * chip_trim[chip_kind];    /* the volume itself is in the chip, see chan_volume */
 
-            if (fade_left > 0) {
-                fade_gain += fade_step;
-                if (--fade_left == 0) {
-                    if (fading_out)
-                        song_halt();
-                    else
-                        fade_gain = 1.0f;
-                }
+            for (i = 0; i < n; i++) {
+                out[2 * (f + i)] = sl[i] * m;
+                out[2 * (f + i) + 1] = sr[i] * m;
             }
-            m = music_gain * chip_trim[chip_kind] * fade_gain
-                * (master_volume / 127.0f) * (song_volume / 127.0f);
-            out[2 * (f + i)] = sl[i] * m;
-            out[2 * (f + i) + 1] = sr[i] * m;
         }
         f += n;
         tick_left -= n;
         if (tick_left <= 0.0) {
-            tick_left += out_rate / MUS_TICK_HZ;
+            tick_left += out_rate / mus_hz;
+            mus_ticks++;
+            fade_tick();
             mus_tick();
         }
     }
@@ -1048,6 +1188,10 @@ int ae_stat(int which)
         return (int)(frames_rendered & 0x7FFFFFFF);
     case 4:
         return (int)(last_peak * 1000.0f);
+    case 5:
+        return (int)(mus_ticks & 0x7FFFFFFF);
+    case 6:
+        return (int)(note_ons & 0x7FFFFFFF);
     default:
         return 0;
     }

@@ -45,7 +45,7 @@ EMSCRIPTEN_KEEPALIVE int wasm_audio_genmidi_commit(int len)
 /* Mix levels in percent of the defaults. */
 EMSCRIPTEN_KEEPALIVE void wasm_audio_set_levels(int music_pct, int sfx_pct)
 {
-    ae_set_gains(1.8f * (float)music_pct / 100.0f, 0.55f * (float)sfx_pct / 100.0f);
+    ae_set_gains(2.0f * (float)music_pct / 100.0f, 0.55f * (float)sfx_pct / 100.0f);
 }
 
 /* 0 = Nuked OPL2 Lite, 1 = Nuked OPL3, 2 = the port's own OPL2 model, 3 = skynettx's copy of Nuked OPL3,

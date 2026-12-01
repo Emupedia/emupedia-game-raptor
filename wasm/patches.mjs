@@ -12,6 +12,13 @@
 // immediately.  `replace` may be a string or a replacer function.
 
 export const patches = [
+  // --- a bug in the original ---------------------------------------------------
+  {
+    file: 'SOURCE/SHOTS.C',
+    find: 'for ( loop = 0; loop < MAX_SHOTS*1; loop++ )',
+    replace: 'for ( loop = 0; loop < MAX_SHOTS-1; loop++ )',
+    why: 'the last free-list entry pointed one past the shots[] array (the other pools stop at MAX-1), so with every shot in use the next one handed out was whatever follows the array in memory. skynettx/raptor special-cases the same spot ("FIXME").',
+  },
   // --- input polling = pump points -------------------------------------------
   // On DOS the keyboard/mouse/timer ISRs ran asynchronously, so a loop such as
   // "while (KBD_Key(SC_ENTER));" or "while (!IMS_CheckAck());" terminated by

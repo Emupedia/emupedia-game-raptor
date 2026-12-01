@@ -29,7 +29,7 @@ const opt = (name, dflt) => { const a = args.find((x) => x.startsWith(`--${name}
 const gameDir = opt('game', process.env.RAPTOR_GAME_DIR || '');
 const seconds = Number(opt('seconds', '30'));
 const writeWav = args.includes('--wav');
-const musicGain = Number(opt('gain', '1.8'));
+const musicGain = Number(opt('gain', '2.0'));
 const outDir = path.join(root, 'wasm/run/audio');
 const buildDir = path.join(root, 'wasm/build/audio-test');
 fs.mkdirSync(outDir, { recursive: true });
@@ -39,7 +39,7 @@ fs.mkdirSync(buildDir, { recursive: true });
 const exported = ['malloc', 'free', 'ae_init', 'ae_set_rate', 'ae_set_genmidi', 'ae_set_gains', 'ae_mus_register',
   'ae_mus_unregister', 'ae_mus_play', 'ae_mus_stop', 'ae_mus_fadeout', 'ae_mus_chain', 'ae_mus_playing', 'ae_mus_master',
   'ae_sfx_channels', 'ae_sfx_play', 'ae_sfx_playing', 'ae_sfx_stop', 'ae_render', 'ae_stat',
-  'ae_set_chip', 'ae_get_chip', 'ae_set_soundfont', 'ae_soundfont_loaded', 'ae_test_opl_reset', 'ae_test_opl_write', 'ae_test_opl_mono'].map((n) => `_${n}`).join(',');
+  'ae_set_mus_rate', 'ae_sfx_priority_mode', 'ae_test_opl_reg', 'ae_set_chip', 'ae_get_chip', 'ae_set_soundfont', 'ae_soundfont_loaded', 'ae_test_opl_reset', 'ae_test_opl_write', 'ae_test_opl_mono'].map((n) => `_${n}`).join(',');
 await new Promise((resolve, reject) => {
   const p = spawn(emcc, [
     'wasm/platform/audio/nuked-opl2-lite/opl2.c', 'wasm/platform/audio/nuked-opl3/opl3.c', 'wasm/platform/audio/own-opl2/own_opl2.c', 'wasm/platform/audio/skynettx-opl3/sk_opl3.c',
@@ -335,6 +335,166 @@ for (const it of songs) {
   check(peak(mono) > 0.05 && peak(mono) <= 1.0, `${it.name.padEnd(13)} audible, peak ${peak(mono).toFixed(2)} rms ${rms(mono).toFixed(3)}`, stillPlaying ? `still playing at ${seconds}s` : `ended, last sound at ${lastActive.toFixed(1)} s`);
   if (writeWav) wavFile(path.join(outDir, `${it.name}.wav`), L, R, RATE);
   if (it.name === 'MAINMENU_MUS' || it.name === 'RAP1_MUS') spectrogram(path.join(outDir, `${it.name}.png`), mono, RATE);
+}
+
+console.log('\n== music driver (what DMX does)');
+{
+  // A tiny MUS song builder: events are byte arrays; `last` marks the end of a group, which is followed by a delay.
+  const varint = (t) => { const o = [t & 127]; for (t >>= 7; t > 0; t >>= 7) o.unshift((t & 127) | 128); return o; };
+  const program = (ch, prog) => [0x40 | ch, 0, prog];
+  const ctl3 = (ch, v, last) => [0x40 | ch | (last ? 0x80 : 0), 3, v];
+  const noteOn = (ch, key, vel, last) => [0x10 | ch | (last ? 0x80 : 0), key | 0x80, vel];
+  const mus = (...parts) => {
+    const score = Buffer.from(parts.flat(2));
+    const h = Buffer.alloc(16);
+    h.write('MUS\x1a', 0, 'latin1'); h.writeUInt16LE(score.length, 4); h.writeUInt16LE(16, 6); h.writeUInt16LE(1, 8);
+    return Buffer.concat([h, score]);
+  };
+  const END = [0x60];
+  const reg = (r) => A._ae_test_opl_reg(r);
+  const TICK = RATE / 70;                                     // 630 frames at 44100: one sequencer tick
+  const pb = A._malloc(TICK * 8);
+  const steps = (n) => { for (let i = 0; i < n; i++) A._ae_render(pb, TICK); };
+  const start = (song, opts = {}) => {
+    A._ae_set_chip(0); A._ae_init(); A._ae_set_rate(RATE); A._ae_set_genmidi(toHeap(gm), gm.length); A._ae_set_mus_rate(70);
+    const id = A._ae_mus_register(toHeap(song));
+    if (opts.chain) A._ae_mus_chain(id, id);
+    A._ae_mus_play(id, 127, opts.fadeMs || 0);
+    return id;
+  };
+  // GENMIDI facts: find plain one-voice and two-voice melodic instruments, and one with no base-note offset.
+  const ins = (i) => ({ flags: gm.readUInt16LE(8 + 36 * i), fixed: gm[8 + 36 * i + 3], offset: gm.readInt16LE(8 + 36 * i + 18) });
+  const plain = [...Array(128).keys()].filter((i) => ins(i).flags === 0);
+  const noOffset = plain.find((i) => ins(i).offset === 0);
+  const twoVoice = [...Array(128).keys()].find((i) => (ins(i).flags & 4) && !(ins(i).flags & 1));
+  const carTL = () => reg(0x43) & 0x3F;                       // carrier level of voice 0
+
+  // pitch: DMX's frequency table (skynettx/raptor i_oplmusic.cpp, as in Chocolate Doom) gives these OPL values
+  // for MIDI notes, an octave above the standard frequencies; the instruments compensate with multiplier 0.5.
+  const DMX = { 36: [689, 2], 60: [689, 4], 69: [580, 5], 84: [689, 6] };
+  for (const [key, [fnum, block]] of Object.entries(DMX)) {
+    start(mus(program(0, noOffset), noteOn(0, Number(key), 100, true), varint(70), END));
+    steps(1);
+    const f = reg(0xA0) | ((reg(0xB0) & 3) << 8), b = (reg(0xB0) >> 2) & 7;
+    check(Math.abs(f - fnum) <= 1 && b === block, `note ${key} is written as fnum ${fnum} block ${block}, DMX's table (an octave above standard MIDI)`, `fnum ${f} block ${b}`);
+  }
+
+  // channel volume is used as it is (default 100): 127 is louder than 100, and nothing above 100 is flattened
+  const tlAt = (v) => { start(mus(program(0, noOffset), ctl3(0, v, false), noteOn(0, 60, 127, true), varint(70), END)); steps(1); return carTL(); };
+  const tl127 = tlAt(127), tl100 = tlAt(100), tl60 = tlAt(60);
+  check(tl127 < tl100 && tl100 < tl60, 'channel volume 127 is louder than 100, which is louder than 60 (used unscaled)', `carrier level ${tl127} / ${tl100} / ${tl60} (smaller is louder)`);
+
+  // a volume change reaches the notes that are already sounding
+  start(mus(program(0, noOffset), ctl3(0, 127, false), noteOn(0, 60, 127, true), varint(5), ctl3(0, 50, true), varint(70), END));
+  steps(1);
+  const before = carTL();
+  steps(8);
+  check(carTL() > before, 'a volume change in the song reaches a note that is already sounding', `carrier level ${before} -> ${carTL()}`);
+
+  // master volume clamps the channel volumes, also for sounding notes
+  start(mus(program(0, noOffset), noteOn(0, 60, 127, true), varint(200), END));
+  steps(1);
+  const full = carTL();
+  A._ae_mus_master(40);
+  const low = carTL();
+  A._ae_mus_master(127);
+  check(low > full && carTL() === full, 'the master volume holds the channels down at once, and lets go again', `carrier level ${full} -> ${low} -> ${carTL()}`);
+
+  // fade-in: the song starts silent and rises; fade-out ends the song after about its length
+  start(mus(program(0, noOffset), noteOn(0, 60, 127, true), varint(300), END), { fadeMs: 1000 });
+  steps(10);
+  const early = carTL();
+  steps(60);
+  check(carTL() < early, 'a fade-in starts quiet and gets louder', `carrier level ${early} -> ${carTL()}`);
+  const id = 1;
+  A._ae_mus_fadeout(id, 1000);
+  steps(40);
+  const mid = A._ae_mus_playing(id);
+  steps(40);
+  check(mid === 1 && A._ae_mus_playing(id) === 0, 'a one-second fade-out ends the song after about a second', `${mid ? 'still playing at 0.57 s' : 'stopped early'}, ${A._ae_mus_playing(id) ? 'still playing' : 'stopped'} at 1.1 s`);
+
+  // voices: with every voice busy a note takes one voice, and a second voice that finds none is dropped
+  const keys = [40, 41, 42, 43, 44, 45, 46, 47, 48];
+  start(mus(program(0, plain[0]), keys.map((k, i) => noteOn(0, k, 100, i === keys.length - 1)), varint(3),
+    program(1, twoVoice), noteOn(1, 70, 100, true), varint(70), END));
+  steps(1);
+  const pitch = () => [...Array(9).keys()].map((v) => `${reg(0xA0 + v)}/${reg(0xB0 + v)}`);
+  const was = pitch();
+  steps(5);
+  const now = pitch();
+  const changed = now.filter((x, i) => x !== was[i]).length;
+  check(changed === 1, 'a two-voice note with every voice busy takes one voice and drops its second', `${changed} voice(s) changed`);
+
+  // a looping song has no gap at the loop point
+  start(mus(noteOn(0, 60, 100, true), varint(70), END), { chain: true });
+  const at = [];
+  let last = 0;
+  for (let t = 1; t <= 300; t++) { steps(1); const n = A._ae_stat(6); if (n > last) { at.push(t); last = n; } }
+  const gaps = at.slice(1).map((x, i) => x - at[i]);
+  check(at.length >= 4 && gaps.every((g) => g === 70), 'a looping song repeats exactly every 70 ticks (no lost tick at the loop point)', `notes at ticks ${at.join(', ')}`);
+  A._free(pb);
+}
+
+console.log('\n== sound effect priorities');
+{
+  const patch = Buffer.alloc(8 + 16 + 11025 + 16);
+  patch.writeUInt16LE(3, 0); patch.writeUInt16LE(11025, 2); patch.writeUInt32LE(11025 + 32, 4); patch.fill(160, 24, 24 + 11025);
+  const pp = toHeap(patch);
+  const play = (pri) => A._ae_sfx_play(pp, 128, 127, 127, pri);
+  const fill = (pri) => { A._ae_init(); A._ae_set_rate(RATE); for (let i = 0; i < 8; i++) play(pri); };
+
+  A._ae_sfx_priority_mode(1);                                 // v1.1 and later: a smaller number is more important
+  fill(10);
+  check(play(0) > 0, 'v1.1+: a priority 0 sound takes a voice from priority 10 sounds');
+  check(play(20) === -1, 'v1.1+: a less important sound (20) does not take a voice from the others');
+  fill(10);
+  check(play(10) > 0, 'v1.1+: an equally important sound does take the nearest-to-finished voice');
+  fill(0);
+  check(play(0) === -1 && play(10) === -1, 'v1.1+: priority 0 sounds are never cut, even by another priority 0');
+
+  A._ae_sfx_priority_mode(0);                                 // v1.0: a larger number is more important
+  fill(1);
+  check(play(20) > 0, 'v1.0: a priority 20 sound takes a voice from priority 1 sounds');
+  fill(20);
+  check(play(1) === -1, 'v1.0: a priority 1 sound cannot take a voice from priority 20 sounds');
+  A._ae_sfx_priority_mode(0);
+}
+
+console.log('\n== music tempo');
+{
+  // MUS delays are ticks of the music service; DMX_Init's rate (70 for Raptor) makes a tick.  The songs are
+  // written for it (BOSS4_MUS is 1400 ticks = 20 s at 70), and the engine once ran them at 140, twice as fast.
+  const ticksOf = (d) => {
+    let pos = d[6] | (d[7] << 8), ticks = 0;
+    while (pos < d.length) {
+      const desc = d[pos++], last = desc & 0x80, type = (desc >> 4) & 7;
+      if (type === 0) pos++;
+      else if (type === 1) { const a = d[pos++]; if (a & 0x80) pos++; }
+      else if (type === 2 || type === 3) pos++;
+      else if (type === 4) pos += 2;
+      else if (type === 6) break;
+      if (last) { let t = 0, b; do { b = d[pos++]; t = t * 128 + (b & 127); } while (b & 0x80); ticks += t; }
+    }
+    return ticks;
+  };
+  const run = (name, hz) => {
+    A._ae_set_chip(0); A._ae_init(); A._ae_set_rate(RATE); A._ae_set_genmidi(toHeap(gm), gm.length); A._ae_set_mus_rate(hz);
+    const data = glb.read(glb.items.find((x) => x.name === name));
+    const id = A._ae_mus_register(toHeap(data));
+    A._ae_mus_play(id, 127, 0);
+    const p = A._malloc(441 * 8);
+    let frames = 0;
+    while (A._ae_mus_playing(id) && frames < RATE * 120) { A._ae_render(p, 441); frames += 441; }
+    A._free(p);
+    return { seconds: frames / RATE, ticks: ticksOf(data) };
+  };
+  for (const name of ['BOSS1_MUS', 'BOSS4_MUS', 'APOGEE_MUS']) {
+    const r = run(name, 70);
+    check(Math.abs(r.seconds - r.ticks / 70) < 0.1, `${name.padEnd(11)} lasts ticks / 70 s at DMX's 70 ticks per second`, `${r.seconds.toFixed(2)} s, expected ${(r.ticks / 70).toFixed(2)} s`);
+  }
+  const fast = run('BOSS4_MUS', 140);
+  check(Math.abs(fast.seconds - fast.ticks / 140) < 0.1, 'the tick rate follows ae_set_mus_rate (140: half the time)', `${fast.seconds.toFixed(2)} s`);
+  A._ae_set_mus_rate(70);
 }
 
 console.log('\n== chunking and cost');

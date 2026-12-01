@@ -7,7 +7,7 @@
 // game files, kept in IndexedDB).  The game's busy-wait loops are suspended by
 // Asyncify/JSPI inside the module, which is what lets this page keep running.
 
-import { SCANCODES, browserKeepsKey } from './keymap.js';
+import { SCANCODES, browserKeepsKey, browserOnlyKey } from './keymap.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
 
@@ -37,10 +37,11 @@ const VARIANT = /^[\w.-]+$/.test(requested || '') ? requested
   : typeof WebAssembly.Suspending === 'function' ? 'jspi' : 'asyncify';
 const moduleDir = () => `raptor/${edition}/${VARIANT}/`;
 
-// Same defaults the retail SETUP program writes; the game refuses to start without a SETUP.INI.
+// Same defaults the retail SETUP program writes (Control=1 is the mouse; 0 would be the keyboard, 2 a joystick); the game
+// refuses to start without a SETUP.INI.
 const DEFAULT_SETUP = `[Setup]
 Detail=1
-Control=0
+Control=1
 
 [Music]
 Volume=85
@@ -84,8 +85,8 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), smooth: $('#b-smooth'), quick: $('#b-quick'), forget: $('#b-forget'),
-  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), soundHint: $('#sound-hint'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), quick: $('#b-quick'), forget: $('#b-forget'),
+  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), storageNote: $('#storage-note'), soundHint: $('#sound-hint'),
   stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
 };
 
@@ -167,7 +168,11 @@ async function acceptFiles(files) {
     return;
   }
   setStatus(`Saving ${files.size} files in this browser…`);
-  for (const [name, bytes] of files) await store.put(name, bytes);
+  try {
+    for (const [name, bytes] of files) await store.put(name, bytes);
+  } catch (e) {
+    storageProblem(e);                  // private mode, no quota: play with what is in memory
+  }
   known = new Map([...known, ...files]);
   const missing = missingFiles(known);
   if (missing.length) {
@@ -205,6 +210,15 @@ const img = new ImageData(W, H);
 const px = new Uint32Array(img.data.buffer);
 const pal32 = new Uint32Array(256);
 const ctx = el.canvas.getContext('2d', { alpha: false });
+
+// How the picture is enlarged (the Scaling choice).  'pixel': the 320x200 canvas shown with nearest pixels.  'smooth': the
+// browser enlarges it bilinearly.  'sharp': the picture is drawn with nearest pixels onto a canvas that is a whole multiple
+// of 320x200, and the browser smooths that down to the window: skynettx/raptor's method (i_video.cpp, from Chocolate Doom).
+let scaling = prefs.get('scaling', 'pixel');
+if (!['pixel', 'smooth', 'sharp'].includes(scaling)) scaling = 'pixel';
+const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
+srcCanvas.width = W; srcCanvas.height = H;
+const srcCtx = srcCanvas.getContext('2d', { alpha: false });
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -278,6 +292,7 @@ async function boot(files, which = 'registered') {
   if (!files.has('SETUP.INI')) FS.writeFile('/game/SETUP.INI', DEFAULT_SETUP);
 
   makeCaseInsensitive(FS, FS.lookupPath('/game').node);
+  updateControlUi();
 
   fbPtr = M._wasm_get_fb();
   palPtr = M._wasm_get_pal();
@@ -405,7 +420,32 @@ function drawFrame(force = false) {
     pal32[i] = 0xff000000 | (((b << 2) | (b >> 4)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 2) | (r >> 4));
   }
   for (let i = 0; i < W * H; i++) px[i] = pal32[mem[fbPtr + i]];
-  ctx.putImageData(img, 0, 0);
+  if (scaling === 'sharp') {
+    srcCtx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;                  // nearest, up to the whole multiple; the browser smooths it from there
+    ctx.drawImage(srcCanvas, 0, 0, el.canvas.width, el.canvas.height);
+  } else {
+    ctx.putImageData(img, 0, 0);
+  }
+}
+
+// The size of the canvas follows the scaling choice: 320x200, or for 'sharp' the next whole multiple of 320x200 above the
+// size the picture has on the screen, in device pixels (each direction on its own, as skynettx/raptor does).
+function updateScaling(force = false) {
+  let w = W, h = H;
+  if (scaling === 'sharp') {
+    const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const kx = Math.min(12, Math.max(1, Math.ceil((r.width * dpr) / W - 1e-6)));
+    const ky = Math.min(20, Math.max(1, Math.ceil((r.height * dpr) / H - 1e-6)));
+    w = W * kx;
+    h = H * ky;
+  }
+  if (force || el.canvas.width !== w || el.canvas.height !== h) {
+    el.canvas.width = w;                                // resizing clears the canvas: draw again at once
+    el.canvas.height = h;
+    lastHash = -1;
+    if (M && fbPtr) drawFrame(true);
+  }
 }
 
 let statT = 0, statPresents = 0;
@@ -422,6 +462,12 @@ function frameLoop(t) {
     }
     statT = t; statPresents = presents;
   }
+}
+
+// The browser would not keep something (private window, no quota): say so where the player can see it.
+function storageProblem(e) {
+  log(`could not keep data in this browser: ${(e && e.message) || e}`, true);
+  el.storageNote.hidden = false;
 }
 
 // ---- saves: SETUP.INI and CHARxxxx.FIL are copied to IndexedDB when they change ------------------
@@ -446,7 +492,7 @@ function saveNow() {
     const sig = sigOf(name);
     if (sig && savedSig.get(name) !== sig) {
       savedSig.set(name, sig);
-      store.put(saveKey(name), M.FS.readFile(`/game/${name}`)).catch((e) => log(`could not save ${name}: ${e}`, true));
+      store.put(saveKey(name), M.FS.readFile(`/game/${name}`)).catch(storageProblem);
     }
   }
   for (const name of [...savedSig.keys()]) {
@@ -472,7 +518,7 @@ function attachInput() {
   const gameHasKeyboard = (e) => running && el.overlay.hidden && !(e.target instanceof HTMLInputElement);
 
   addEventListener('keydown', (e) => {
-    if (!gameHasKeyboard(e)) return;
+    if (!gameHasKeyboard(e) || browserOnlyKey(e)) return;
     const sc = SCANCODES[e.code];
     if (!sc) return;
     if (!browserKeepsKey(e)) e.preventDefault();
@@ -482,7 +528,7 @@ function attachInput() {
 
   addEventListener('keyup', (e) => {
     const sc = SCANCODES[e.code];
-    if (!sc || !running) return;
+    if (!sc || !running || browserOnlyKey(e)) return;
     if (!browserKeepsKey(e)) e.preventDefault();
     keysDown.delete(e.code);
     M._wasm_key_event(sc, 0);
@@ -490,12 +536,13 @@ function attachInput() {
 
   // Losing focus must not leave keys or buttons "held" inside the game.
   addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
   const rect = () => el.canvas.getBoundingClientRect();
   const sendAbs = (e) => {
     const r = rect();
-    const x = Math.min(639, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * 640)));
-    const y = Math.min(199, Math.max(0, Math.round(((e.clientY - r.top) / r.height) * 200)));
+    const x = Math.min(639, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * 640)));
+    const y = Math.min(199, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * 200)));
     M._wasm_pointer_event(0, x, y, buttons);
   };
   const sendRel = (e) => {
@@ -507,7 +554,8 @@ function attachInput() {
     M._wasm_pointer_event(1, dx, dy, buttons);
   };
 
-  el.canvas.addEventListener('pointermove', (e) => {
+  // on the window, not the canvas: a pointer that leaves the picture keeps steering at its edge instead of freezing
+  addEventListener('pointermove', (e) => {
     if (!running) return;
     (locked ? sendRel : sendAbs)(e);
   });
@@ -561,11 +609,14 @@ function releaseAll() {
 }
 
 // ---- toolbar ---------------------------------------------------------------------------------------
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); });
 function toggle(btn, on) { btn.setAttribute('aria-pressed', String(on)); return on; }
 
 el.full.addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
-  else el.frame.requestFullscreen?.().catch((e) => log(`fullscreen: ${e.message}`, true));
+  else el.frame.requestFullscreen?.()
+    .then(() => navigator.keyboard?.lock?.(['Escape']))     // Chromium: Esc reaches the game ("Abort Mission?") instead of leaving fullscreen; hold it to leave
+    .catch((e) => log(`fullscreen: ${e.message}`, true));
   el.canvas.focus();
 });
 el.capture.addEventListener('click', () => {
@@ -621,6 +672,51 @@ el.volume.addEventListener('input', () => {
 });
 el.volume.addEventListener('change', () => el.canvas.focus());
 setInterval(updateSoundUi, 500);
+
+// Controls: the game reads `Control=` of SETUP.INI when it starts (0 keyboard, 1 mouse) and has no switch of its own, so
+// the choice rewrites that line and restarts the game.  The retail files and the installer's default say 1, the mouse.
+const setupText = () => new TextDecoder().decode(M.FS.readFile('/game/SETUP.INI'));
+function readControl(text) {
+  let section = '';
+  for (const line of text.split(/\r?\n/)) {
+    const h = /^\s*\[(.+?)\]/.exec(line);
+    if (h) section = h[1].toLowerCase();
+    const m = /^\s*control\s*=\s*(\d)/i.exec(line);
+    if (m && section === 'setup') return m[1];
+  }
+  return '0';                           // what the game assumes without the line
+}
+function withControl(text, value) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  let section = '', done = false;
+  const out = text.split(/\r?\n/).map((line) => {
+    const h = /^\s*\[(.+?)\]/.exec(line);
+    if (h) section = h[1].toLowerCase();
+    if (section === 'setup' && /^\s*control\s*=/i.test(line)) { done = true; return `Control=${value}`; }
+    return line;
+  });
+  if (!done) {
+    const i = out.findIndex((l) => /^\s*\[setup\]/i.test(l));
+    if (i >= 0) out.splice(i + 1, 0, `Control=${value}`); else out.unshift('[Setup]', `Control=${value}`);
+  }
+  return out.join(eol);
+}
+let shownControl = '0';
+function updateControlUi() {
+  shownControl = readControl(setupText());
+  el.control.value = ['0', '1'].includes(shownControl) ? shownControl : '';     // 2 (joystick) is not offered
+}
+el.control.addEventListener('change', async () => {
+  const want = el.control.value;
+  if (!M || !confirm(`Restart the game to steer with ${want === '1' ? 'the mouse' : 'the keyboard'}? Progress in the current mission is lost.`)) {
+    el.control.value = shownControl;
+    return;
+  }
+  const bytes = new TextEncoder().encode(withControl(setupText(), want));
+  M.FS.writeFile('/game/SETUP.INI', bytes);
+  try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
+  location.reload();
+});
 
 // Music chip: which OPL emulation plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model).
 // Remembered per browser; switching while a song plays is how the three are compared.
@@ -701,10 +797,21 @@ el.quick.addEventListener('click', () => {
   if (M) M._wasm_set_option(0, quickFades ? 1 : 0);
   el.canvas.focus();
 });
-el.smooth.addEventListener('click', () => {
-  el.frame.classList.toggle('smooth', toggle(el.smooth, el.smooth.getAttribute('aria-pressed') !== 'true'));
+function applyScaling() {
+  el.scaling.value = scaling;
+  el.frame.classList.toggle('smooth', scaling !== 'pixel');     // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels
+  updateScaling(true);
+}
+applyScaling();
+el.scaling.addEventListener('change', () => {
+  scaling = el.scaling.value;
+  prefs.set('scaling', scaling);
+  applyScaling();
   el.canvas.focus();
 });
+// The 'sharp' size depends on how big the picture is on the screen.
+new ResizeObserver(() => { if (scaling === 'sharp') updateScaling(); }).observe(el.canvas);
+addEventListener('resize', () => { if (scaling === 'sharp') updateScaling(); });
 el.forget.addEventListener('click', async () => {
   if (!confirm('Delete the game files, saved games and SoundFont stored in this browser?')) return;
   await store.clear();
