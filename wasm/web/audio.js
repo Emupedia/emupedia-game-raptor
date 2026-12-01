@@ -1,8 +1,8 @@
 // Sound output for the Raptor WASM port.
 //
-// The module renders audio itself (an OPL2 model plays the MUS songs through the
-// GENMIDI bank from the player's own game data; effects are mixed from the
-// DMX digital patches).  This file connects that to the browser:
+// The module renders audio itself (an OPL chip emulation, or a SoundFont synth, chosen on the
+// page, plays the MUS songs; the OPL ones through the GENMIDI bank from the player's own game
+// data; effects are mixed from the DMX digital patches).  This file connects that to the browser:
 //
 //   - copies GENMIDI_OP2 out of FILE0000.GLB into the module,
 //   - owns the AudioContext and an AudioWorklet (audio-worklet.js) that asks for
@@ -120,6 +120,24 @@ export class Sound {
   setVolume(v) { this.volume = v; this.applyGain(); }
   setMuted(m) { this.muted = m; this.applyGain(); }
 
+  /**
+   * 0 = Nuked OPL2 Lite, 1 = Nuked OPL3, 2 = the port's own OPL2 model, 3 = skynettx's copy of Nuked OPL3,
+   * 4 = SoundFont synth.  Takes effect at once, even mid-song.
+   * @returns {boolean} false if the SoundFont synth was asked for before a SoundFont was loaded
+   */
+  setChip(kind) { return this.M._wasm_audio_set_chip(kind) === 1; }
+  get chip() { return this.M._wasm_audio_get_chip(); }
+
+  /** Hands a .sf2 file to the SoundFont synth.  @returns {boolean} whether it is usable */
+  loadSoundFont(bytes) {
+    const M = this.M;
+    const ptr = M._wasm_audio_soundfont_buffer(bytes.length);
+    if (!ptr) return false;
+    M.HEAPU8.set(bytes, ptr);               // after the call: it may have grown the memory
+    return M._wasm_audio_soundfont_commit(bytes.length) === 1;
+  }
+  get soundFontLoaded() { return this.M._wasm_audio_soundfont_loaded() === 1; }
+
   visibility() {
     if (!this.ctx) return;
     if (document.hidden) this.ctx.suspend().catch(() => {});
@@ -168,7 +186,7 @@ export class Sound {
   info() {
     const M = this.M;
     return {
-      state: this.ctx ? this.ctx.state : 'none', rate: this.rate, pulls: this.pulls, fallbackFrames: this.fallbackFrames,
+      state: this.ctx ? this.ctx.state : 'none', rate: this.rate, chip: M._wasm_audio_get_chip(), pulls: this.pulls, fallbackFrames: this.fallbackFrames,
       worklet: this.worklet, peakSeen: this.peakSeen, renderMs: this.renderMs, renderedFrames: this.renderedFrames,
       engine: { sfxVoices: M._wasm_audio_stat(0), song: M._wasm_audio_stat(1), notes: M._wasm_audio_stat(2), frames: M._wasm_audio_stat(3), peak: M._wasm_audio_stat(4) / 1000 },
     };

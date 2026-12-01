@@ -25,6 +25,9 @@ const missingFiles = (files) => REQUIRED_FILES.filter((n) => !files.has(n));
 const SHAREWARE_DIR = 'shareware/';
 const SHAREWARE_FILES = ['FILE0000.GLB', 'FILE0001.GLB'];
 const SHAREWARE_SAVE_PREFIX = 'sw/';
+// A General MIDI SoundFont the player gave the page, for the "SoundFont" music choice (kept in the same store).
+const SOUNDFONT_KEY = 'app/soundfont.sf2';
+let soundfontBytes = null;           // from the store, read at start
 let edition = 'registered';           // or 'shareware'; decided before the module is loaded
 // Each module comes in two builds that differ only in how the game's busy-wait
 // loops are suspended: JSPI (smaller, faster; Chrome/Edge 137+) and Asyncify
@@ -82,7 +85,7 @@ const el = {
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
   full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), smooth: $('#b-smooth'), quick: $('#b-quick'), forget: $('#b-forget'),
-  sound: $('#b-sound'), volume: $('#volume'), soundHint: $('#sound-hint'),
+  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), soundHint: $('#sound-hint'),
   stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
 };
 
@@ -283,6 +286,8 @@ async function boot(files, which = 'registered') {
 
   sound = new Sound(M, { volume, muted, log });
   await sound.start(files.get('FILE0000.GLB'));
+  await prepareSoundFont();             // a stored or dev-server SoundFont enables the SoundFont choice
+  applyChip();                          // the remembered choice, before the game starts its sound system
   updateSoundUi();
 
   watchSaves(files);
@@ -617,6 +622,75 @@ el.volume.addEventListener('input', () => {
 el.volume.addEventListener('change', () => el.canvas.focus());
 setInterval(updateSoundUi, 500);
 
+// Music chip: which OPL emulation plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model).
+// Remembered per browser; switching while a song plays is how the three are compared.
+// 3 is skynettx's older copy of Nuked OPL3, 4 the SoundFont synth (needs a .sf2, see prepareSoundFont).
+let chip = Number(prefs.get('chip', '0'));
+if (![0, 1, 2, 3, 4].includes(chip)) chip = 0;
+let soundfontLabel = '';             // where the loaded SoundFont came from, '' = none
+const CHIP_SF_NONE = 'SoundFont (TinySoundFont): choose a .sf2 first';
+function updateChipUi() {
+  const opt = [...el.chip.options].find((o) => o.value === '4');
+  opt.disabled = !soundfontLabel;
+  opt.textContent = soundfontLabel ? `SoundFont (TinySoundFont, ${soundfontLabel})` : CHIP_SF_NONE;
+  el.chip.value = String(chip === 4 && !soundfontLabel ? 0 : chip);
+}
+// Starts the chosen chip in the module.  A remembered SoundFont choice waits for a SoundFont.
+function applyChip() {
+  const want = chip === 4 && !soundfontLabel ? 0 : chip;
+  if (sound) sound.setChip(want);
+  updateChipUi();
+}
+// A SoundFont kept in this browser, or (on a developer's machine) the one the dev server offers.
+async function devSoundFont() {
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return null;
+  try {
+    const r = await fetch('game/SoundFont.sf2', { cache: 'no-store' });
+    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+  } catch { return null; }
+}
+async function prepareSoundFont() {
+  let bytes = soundfontBytes, from = 'kept in this browser';
+  if (!bytes) { bytes = await devSoundFont(); from = 'from the dev server'; }
+  if (!bytes) return;
+  if (sound.loadSoundFont(bytes)) {
+    soundfontLabel = from;
+    log(`SoundFont loaded (${(bytes.length / 1048576).toFixed(1)} MB, ${from})`);
+  } else {
+    log('the SoundFont could not be used: not a SoundFont (.sf2) file', true);
+  }
+}
+updateChipUi();
+el.chip.addEventListener('change', () => {
+  const wanted = Number(el.chip.value);
+  if (sound && !sound.setChip(wanted)) { updateChipUi(); return; }          // refused: keep what plays
+  chip = wanted;
+  prefs.set('chip', String(chip));
+  log(`music chip: ${el.chip.selectedOptions[0].textContent}`);
+  el.canvas.focus();
+});
+el.pickSf.addEventListener('change', async () => {
+  const file = el.pickSf.files[0];
+  el.pickSf.value = '';
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!sound) {                     // no game running yet: keep it for the next start
+    await store.put(SOUNDFONT_KEY, bytes);
+    soundfontBytes = bytes;
+    log(`SoundFont ${file.name} kept; it loads when a game starts`);
+    return;
+  }
+  if (!sound.loadSoundFont(bytes)) { log(`${file.name} is not a usable SoundFont (.sf2) file`, true); return; }
+  await store.put(SOUNDFONT_KEY, bytes);
+  soundfontLabel = file.name;
+  chip = 4;                         // they picked it to hear it
+  prefs.set('chip', '4');
+  sound.setChip(4);
+  updateChipUi();
+  log(`SoundFont ${file.name} loaded (${(bytes.length / 1048576).toFixed(1)} MB); music now plays through it`);
+  el.canvas.focus();
+});
+
 // Quick fades: skip palette loads that change nothing on screen (see patches.mjs).
 let quickFades = prefs.get('quickFades', '1') === '1';
 el.quick.setAttribute('aria-pressed', String(quickFades));
@@ -632,7 +706,7 @@ el.smooth.addEventListener('click', () => {
   el.canvas.focus();
 });
 el.forget.addEventListener('click', async () => {
-  if (!confirm('Delete the game files and saved games stored in this browser?')) return;
+  if (!confirm('Delete the game files, saved games and SoundFont stored in this browser?')) return;
   await store.clear();
   location.reload();
 });
@@ -659,6 +733,8 @@ addEventListener('drop', (e) => e.preventDefault());
   try { stored = await store.loadAll(); } catch (e) { log(`storage unavailable: ${e}`, true); }
   // the shareware game's saves are not part of the registered game's files (loadShareware reads them itself)
   for (const key of [...stored.keys()]) if (key.startsWith(SHAREWARE_SAVE_PREFIX)) stored.delete(key);
+  soundfontBytes = stored.get(SOUNDFONT_KEY) || null;     // not a game file either
+  stored.delete(SOUNDFONT_KEY);
 
   window.__raptor = {   // debugging / automated tests
     get module() { return M; }, get running() { return running; },

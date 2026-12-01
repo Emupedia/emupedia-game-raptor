@@ -50,6 +50,17 @@
         <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
         <button id="b-sound" class="btn" aria-pressed="true" title="Mute or unmute the game's music and effects">Sound: on</button>
         <input id="volume" class="vol" type="range" min="0" max="100" value="80" aria-label="Volume" title="Volume">
+        <label class="pick" title="Which OPL (AdLib / Sound Blaster) chip emulation, or a SoundFont synth, plays the music. It can be changed while a song plays, to compare them: notes that are sounding at that moment restart from their attack, and everything else carries on.">
+          <span>Music chip</span>
+          <select id="chip" aria-label="Music chip emulation">
+            <option value="0">Nuked OPL2 Lite (YM3812)</option>
+            <option value="1">Nuked OPL3 (YMF262)</option>
+            <option value="3">Nuked OPL3, skynettx's copy (older)</option>
+            <option value="2">Own model (floating point)</option>
+            <option value="4" disabled>SoundFont (TinySoundFont): choose a .sf2 first</option>
+          </select>
+        </label>
+        <label class="btn" title="A General MIDI SoundFont (.sf2) for the SoundFont choice, as skynettx/raptor plays the music. It is kept in this browser; nothing is uploaded.">SoundFont…<input id="pick-sf" type="file" accept=".sf2" hidden></label>
         <button id="b-own" class="btn" title="Play the full game with your own game files instead" data-only="shareware">Use my own game files</button>
         <button id="b-forget" class="btn danger" title="Delete the game files and saves stored in this browser">Forget data</button>
         <span id="stats" class="stats" title="Frames drawn per second. The original game runs missions at 23.3 fps (3 ticks of a 70 Hz clock); menus and cutscenes draw less often.">&nbsp;</span>
