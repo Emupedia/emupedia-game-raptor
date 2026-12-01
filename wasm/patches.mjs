@@ -12,13 +12,114 @@
 // immediately.  `replace` may be a string or a replacer function.
 
 export const patches = [
-  // --- a bug in the original ---------------------------------------------------
+
+  // --- frame interpolation (wasm/platform/interp.c) ---------------------------------------
+  // The drawing primitives record themselves (and still draw, so the real picture is exactly what
+  // the game made); the loops that draw objects tag them with an identity; RAP.C marks a tick.
+  // The sources have blank lines and trailing spaces in places, so the finds are loose about them.
+  ...[
+    ['GFX/GFXAPI.C', 'GFX_PutSprite', 'INTERP_Op ( IOP_SPRITE, inmem, x, y, 0, 0, 0 )'],
+    ['GFX/GFXAPI.C', 'GFX_ShadeShape', 'INTERP_Op ( IOP_SHADESHAPE, inmem, x, y, opt, 0, 0 )'],
+    ['GFX/GFXAPI.C', 'GFX_ColorBox', 'INTERP_Op ( IOP_COLORBOX, 0, x, y, lx, ly, color )'],
+    ['GFX/GFXAPI.C', 'GFX_VLine', 'INTERP_Op ( IOP_VLINE, 0, x, y, ly, color, 0 )'],
+    ['GFX/GFXAPI.C', 'GFX_Line', 'INTERP_Op ( IOP_LINE, 0, x, y, x2, y2, color )'],
+    ['SOURCE/FLAME.C', 'FLAME_Up', 'INTERP_Op ( IOP_FLAMEUP, 0, ix, iy, width, frame, 0 )'],
+    ['SOURCE/FLAME.C', 'FLAME_Down', 'INTERP_Op ( IOP_FLAMEDOWN, 0, ix, iy, width, frame, 0 )'],
+    ['SOURCE/SHADOWS.C', 'SHADOW_Draw', 'INTERP_Op ( IOP_SHADOW, pic, x, y, 0, 0, 0 )'],
+    ['SOURCE/TILE.C', 'TILE_Put', 'INTERP_Op ( IOP_TILE, inpic, x, y, 0, 0, 0 )'],
+  ].map(([file, fn, call]) => ({
+    file,
+    find: new RegExp(`(\\n {0,3}${fn} \\(\\n[\\s\\S]*?\\n\\s*\\)\\n\\{\\n)`, 'g'),
+    replace: (m, head) => `${head}   if ( interp_recording )\n      ${call};\n`,
+    why: `${fn} records itself while a tick is being drawn (frame interpolation); it draws as before.`,
+  })),
+  {
+    file: 'SOURCE/ANIMS.C',
+    find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)(?=(?:[ \t]*\n)*      if \( cur->lib->transparent \))/g,
+    replace: '$1      INTERP_Key ( IK_ANIM, cur );\n',
+    expect: 3,
+    why: 'frame interpolation: the three loops that draw animations tag each one.',
+  },
+  {
+    file: 'SOURCE/BONUS.C',
+    find: /(      if \( !cur->dflag \)[ \t]*\n(?:[ \t]*\n)*      \{[ \t]*\n(?:[ \t]*\n)*         GFX_PutSprite \( GLB_GetItem \( cur->item \))/g,
+    replace: '      INTERP_Key ( IK_BONUS, cur );\n$1',
+    why: 'frame interpolation: tag each bonus.',
+  },
+  {
+    file: 'SOURCE/ENEMY.C',
+    find: /(      if \( !spt->groundflag \) continue;[ \t]*\n)((?:[ \t]*\n)*      GFX_PutSprite \( GLB_GetItem \( spt->item \), spt->x, spt->y \);)/g,
+    replace: '$1      INTERP_Key ( IK_ENEMY, spt );\n$2',
+    why: 'frame interpolation: tag each ground enemy.',
+  },
+  {
+    file: 'SOURCE/ENEMY.C',
+    find: /(      if \( spt->groundflag \) continue;[ \t]*\n)((?:[ \t]*\n)*      GFX_PutSprite \( GLB_GetItem \( spt->item \), spt->x, spt->y \);)/g,
+    replace: '$1      INTERP_Key ( IK_ENEMY, spt );\n$2',
+    why: 'frame interpolation: tag each air enemy.',
+  },
+  {
+    file: 'SOURCE/ESHOT.C',
+    find: /(      if \( shot->type == ES_LASER \)[ \t]*\n(?:[ \t]*\n)*      \{[ \t]*\n(?:[ \t]*\n)*         for \( loop = shot->y; loop < shot->move\.y2; loop\+=3 \))/g,
+    replace: '      INTERP_Key ( IK_ESHOT, shot );\n$1',
+    why: 'frame interpolation: tag each enemy shot.',
+  },
+  {
+    file: 'SOURCE/SHADOWS.C',
+    find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)((?:[ \t]*\n)*      SHADOW_Draw \( pic, cur->x, cur->y \);)/g,
+    replace: '$1      INTERP_Key ( IK_SHADOW, cur - shads );\n$2',
+    why: 'frame interpolation: tag each air shadow.',
+  },
+  {
+    file: 'SOURCE/SHADOWS.C',
+    find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)((?:[ \t]*\n)*      GFX_ShadeShape \( DARK, pic, cur->x, cur->y \);)/g,
+    replace: '$1      INTERP_Key ( IK_GSHADOW, cur - gshads );\n$2',
+    why: 'frame interpolation: tag each ground shadow.',
+  },
   {
     file: 'SOURCE/SHOTS.C',
-    find: 'for ( loop = 0; loop < MAX_SHOTS*1; loop++ )',
-    replace: 'for ( loop = 0; loop < MAX_SHOTS-1; loop++ )',
-    why: 'the last free-list entry pointed one past the shots[] array (the other pools stop at MAX-1), so with every shot in use the next one handed out was whatever follows the array in memory. skynettx/raptor special-cases the same spot ("FIXME").',
+    find: /(   for \( shot=first_shots\.next; shot!=&last_shots; shot=shot->next \)[ \t]*\n(?:[ \t]*\n)*   \{[ \t]*\n)((?:[ \t]*\n)*      switch \( shot->lib->beam \))/g,
+    replace: '$1      INTERP_Key ( IK_SHOT, shot );\n$2',
+    why: 'frame interpolation: tag each player shot.',
   },
+  {
+    file: 'SOURCE/TILE.C',
+    find: /(      pic \+= sizeof \( GFX_PIC \);[ \t]*\n)((?:[ \t]*\n)*      TILE_Put \( pic, ts->x, ts->y \);)/g,
+    replace: '$1      INTERP_Key ( IK_TILE, ts->mapspot );\n$2',
+    why: 'frame interpolation: a map tile keeps its identity as it scrolls.',
+  },
+  // the mission loop of RAP.C
+  {
+    file: 'SOURCE/RAP.C',
+    find: /\n   local_cnt = FRAME_COUNT;[ \t]*\n/g,
+    replace: '\n   local_cnt = FRAME_COUNT;\n   INTERP_Reset();\n',
+    why: 'frame interpolation: forget the previous mission\'s ticks when a mission starts.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /      (TILE_Display\(\);[ \t]*\n(?:[ \t]*\n)*      SHADOW_DisplayGround\(\);)/g,
+    replace: '      INTERP_BeginTick();\n      $1',
+    why: 'frame interpolation: the drawing of a tick starts here.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /(      if \( draw_player \)[ \t]*\n(?:[ \t]*\n)*      \{[ \t]*\n)((?:[ \t]*\n)*         FLAME_Down \( player_cx \+ -o_engine)/g,
+    replace: '$1         INTERP_Key ( IK_PLAYER, 0 );\n$2',
+    why: 'frame interpolation: tag the player\'s ship and its flames.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /      RAP_DisplayStats\(\);[ \t]*\n\s*while \( FRAME_COUNT - local_cnt < 3 \);/g,
+    replace: '      INTERP_Overlay ( 1 );\n      RAP_DisplayStats();\n      INTERP_Overlay ( 0 );\n      INTERP_EndTick ( fadeflag, g_mapleft );\n\n      while ( FRAME_COUNT - local_cnt < 3 );',
+    why: 'frame interpolation: the HUD belongs to no object; the tick is complete here, before the wait for the next present.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /(      if \( fadeflag \)[ \t]*\n(?:[ \t]*\n)*         TILE_ShakeScreen\(\);[ \t]*\n(?:[ \t]*\n)*      else[ \t]*\n(?:[ \t]*\n)*         TILE_DisplayScreen\(\);[ \t]*\n)/g,
+    replace: '$1      INTERP_Presented();\n',
+    why: 'frame interpolation: the time of a present is where the next interval of pictures starts.',
+  },
+
   // --- input polling = pump points -------------------------------------------
   // On DOS the keyboard/mouse/timer ISRs ran asynchronously, so a loop such as
   // "while (KBD_Key(SC_ENTER));" or "while (!IMS_CheckAck());" terminated by

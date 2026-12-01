@@ -123,6 +123,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
 | `platform/platform.c` | Emulated hardware: VGA DAC and a 70 Hz retrace bit, keyboard controller + IRQ1 vector, INT 10h/33h (mouse driver position and callback), DPMI memory, and the timer-service scheduler. |
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
+| `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
 | `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
@@ -183,6 +184,40 @@ they took on a VGA card.
   1016x634 shown makes 1280x800; capped at 12x and 20x), and the browser then smooths that
   down to fit, which keeps pixels crisp without the shimmer of pixelated at odd sizes. The
   canvas follows the window, shape and fullscreen changes.
+* **Widescreen** (a button, remembered per browser) makes the stage 16:9: the picture keeps
+  its own shape (4:3 or 16:10) in the middle and a blurred, darkened copy of it fills the
+  sides, the way raptor-web presents the game. The copy is a 64x40 canvas the page draws
+  from the picture each time it changes and the browser blurs; fullscreen uses the whole
+  screen whatever its shape. "Stretch to fill" shows no sides, by definition.
+* **Frame rate** (a dropdown, remembered per browser, Original by default) draws more than
+  the game's 23.3 pictures a second during a mission: *Smooth 60 fps*, *120 fps* or *display
+  rate*. The game logic is untouched and presents when it always did; this is the
+  frame interpolation of raptor-web (`interp.cpp` there). `platform/interp.c` records, for
+  every game tick, the drawing calls (sprites, shaded shapes, tiles, shadows, flames, lines,
+  boxes) with the identity of the object that made each one, matches them with the previous
+  tick's, and `wasm_interp_render` redraws the tick with every matched object at a place between
+  its old and new position (not when it moved more than 48 pixels: that is a new object).
+  The picture goes through the game's own present routines, so the sides and the screen
+  shake come out as they do in the game. The game draws a tick right after thinking and
+  presents it three ticks later, so interpolating from the old picture to the new one over
+  that wait adds no latency: its end is exactly what the game presents. Outside a mission,
+  or when the game stops ticking, the page shows the screen as it is.
+  - The hooks (`patches.mjs`, "frame interpolation"): the drawing routines record themselves
+    and still draw, so the real picture is unchanged, twelve places tag their objects, and `RAP.C`
+    marks a tick's start, its HUD, its end and the present. Nothing in the repository's
+    sources is touched, and with the option off nothing is recorded.
+  - Check: `RAPTOR_INTERP=1 RAPTOR_INTERP_CHECK=1 node wasm/run.mjs ...` (the headless
+    runner) rebuilds every tick's playfield from its record at no interpolation and compares
+    it with what the game drew; over 5,400 mission ticks there was no differing pixel.
+  - A picture costs about 0.04 ms in the module; the page's colour conversion and painting
+    cost more. In the browser the recording found about 100 to 170 operations a tick, 88 % of
+    them matched with the previous tick.
+  - Not done: the ground scrolls one whole game pixel per tick, so it still moves in
+    steps while the sprites move smoothly (raptor-web shifts the playfield by a fraction of a
+    pixel when scaling it up and keeps the HUD in a layer of its own); the recorded drawing
+    calls point at the game's sprite data, which the game could in principle free before a
+    redraw (it never did in the demo missions run here); nobody has played a whole mission
+    this way.
 * **Fades and "Quick fades"**: the original fades the palette in up to 128 steps,
   one per screen refresh (`INTRO.C`, `MOVIE.C`: `GFX_FadeOut(..., 100..128)`),
   i.e. up to 1.8 s, including dim pictures fading to black that look like nothing
@@ -241,8 +276,13 @@ they took on a VGA card.
     and a change reaches notes that are already sounding; with every voice busy a note takes one
     voice, a second voice that finds none is dropped; a looping song has no lost tick at the loop
     point; effect priorities are numbered as the game does (v1.0: a large number is important; v1.1
-    and later: a small one is, and priority 0 is never cut).
-  - The worklet asks for samples when its ~50 ms buffer runs low, so the engine's
+    and later: a small one is, and priority 0 is never cut); a drum that is not fixed-pitch plays
+    note 60 (the key only chooses the drum); a note-on with velocity 0 is a note-off; MUS system
+    event 14 ("restore volume") stops the channel's notes and sets its volume to the velocity of
+    its last note, as skynettx/raptor's player does (whether DMX does just that is not known, and
+    no retail song uses the event); and an effect's left and right gain come from DMX's 256-entry
+    pan table (14 at the far edge, about 225 at the centre, 255 at the near edge, out of 256).
+  - The worklet asks for samples when its buffer runs low (the buffer is the delay between the game starting an effect and it being heard: it starts at 30 ms, grows by 15 to 40 ms after a dropout up to 80 ms, and shrinks by 1 ms every half second without one, down to 20 ms; `?latency=<ms>` pins it; a dropout dies away and fades back in instead of clicking), so the engine's
     music clock is the audio device's clock. The game waits for songs and fades to
     finish (`while ( MUS_QrySongPlaying ( id ) );`), so if the browser is not
     consuming audio (the context cannot start before a first click or key press) the
@@ -292,11 +332,13 @@ would otherwise alias wasm linear memory.
   Doom's driver clamps every channel against its own volume, as here). The levels (music
   2.0x, effects 0.55x in `audio_engine.c`) match skynettx/raptor's mix; the balance of a
   real Sound Blaster is not known. There are no PC-speaker or AdLib-effect formats; the
-  General MIDI path is the SoundFont choice, which needs your own `.sf2`. Not changed, and
-  not obviously wrong: effects start about 58 ms after the game asks for them (the worklet's
-  buffer), the effects pan law differs from the reference's table (up to 1.4 dB at the
-  centre, 6 to 17 dB on the far side near the edges) and an underrun in the worklet is a
-  silent gap without a fade.
+  General MIDI path is the SoundFont choice, which needs your own `.sf2`. Effects reach the
+  speakers about 24 ms after the game asks for them on average (measured in a mission: 24 ms
+  queued in the worklet with the adaptive buffer, 47 ms with a pinned 50 ms one; the first
+  version kept about 58 ms; the audio device's own latency comes on top; on a slower machine
+  the buffer grows by itself). Not changed, and not obviously wrong: effects are interpolated
+  linearly from their 11025 Hz samples, which is smoother than the reference's
+  sample-and-hold.
 * **Joystick/gamepad**: port 0x201 reports no joystick.
 * **Pointer lock** is implemented but untested: the embedded browser pane used for
   development refuses it ("root document not valid for pointer lock").
