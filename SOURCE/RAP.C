@@ -26,6 +26,14 @@
 //================================================
 
 
+#ifdef RAPTOR_WASM
+/* WASM port: no text-mode video memory at 0xB8000 */
+extern unsigned char wasm_text_vram[];
+#define TEXT_VRAM ( (void *)wasm_text_vram )
+#else
+#define TEXT_VRAM ( (void *)0xB8000 )
+#endif
+
 #define MEM_KEEP   ( 16 * 1024 )
 #define MIN_MEMREQ ( 480 * 1024 )
 #define MAX_HMEM   ( 4096 * 1024 )
@@ -232,7 +240,7 @@ VOID
 )
 {
    union  REGS   regs;
-   BYTE * scradr = (BYTE *)0xB8000;
+   BYTE * scradr = (BYTE *)TEXT_VRAM;
    INT    loop;
    BYTE   color;
    INT    port = 0x3c8;
@@ -285,7 +293,7 @@ INT   errcode
 )
 {
    union    REGS   regs;
-   volatile BYTE * scradr = (VOID *)0xB8000;
+   volatile BYTE * scradr = (VOID *)TEXT_VRAM;
    volatile BYTE * mem;
    volatile int    loop;
    volatile int    cnt  = 0;

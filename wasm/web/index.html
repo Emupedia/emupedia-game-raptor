@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Raptor WASM</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header class="top">
+      <h1>Raptor: Call of the Shadows</h1>
+      <p class="sub">The reconstructed DOS sources, compiled to WebAssembly. Your game data stays in this browser.</p>
+    </header>
+
+    <section id="loader" class="panel">
+      <div id="drop" class="drop" tabindex="0">
+        <p class="big">Drop your Raptor game folder here</p>
+        <p class="hint">The registered v1.2 data: <code>FILE0000.GLB</code> to <code>FILE0004.GLB</code> and <code>FILE_ID.DIZ</code> (the game checks it when it starts), plus <code>SETUP.INI</code> and <code>CHAR*.FIL</code> if you have them. Picking the whole folder is easiest. Nothing is uploaded; the files are kept in this browser's storage so you only do this once.</p>
+        <div class="row">
+          <label class="btn primary">Choose folder<input id="pick-dir" type="file" webkitdirectory multiple hidden></label>
+          <label class="btn">Choose files<input id="pick-files" type="file" multiple accept=".glb,.ini,.diz,.fil" hidden></label>
+          <button id="dev-load" class="btn" hidden>Load from local dev server</button>
+        </div>
+      </div>
+      <p id="loader-status" class="status" role="status"></p>
+    </section>
+
+    <section id="stage" hidden>
+      <div id="frame" class="frame">
+        <canvas id="screen" width="320" height="200" tabindex="0" aria-label="Raptor game screen"></canvas>
+        <div id="overlay" class="overlay" hidden>
+          <h2 id="overlay-title">Game ended</h2>
+          <pre id="overlay-text"></pre>
+          <button id="restart" class="btn primary">Restart</button>
+        </div>
+      </div>
+      <div class="bar">
+        <button id="b-full" class="btn" title="Fullscreen">Fullscreen</button>
+        <button id="b-capture" class="btn" aria-pressed="false" title="Lock the pointer to the game; Esc releases it">Capture mouse</button>
+        <button id="b-aspect" class="btn" title="Original monitors showed 320x200 at 4:3 (tall pixels). Click to cycle: 4:3, 16:10 square pixels, stretch to fill the window.">Shape: 4:3 (original)</button>
+        <button id="b-smooth" class="btn" aria-pressed="false">Smooth scaling</button>
+        <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
+        <button id="b-sound" class="btn" aria-pressed="true" title="Mute or unmute the game's music and effects">Sound: on</button>
+        <input id="volume" class="vol" type="range" min="0" max="100" value="80" aria-label="Volume" title="Volume">
+        <button id="b-forget" class="btn danger" title="Delete the game files and saves stored in this browser">Forget data</button>
+        <span id="stats" class="stats" title="Frames drawn per second. The original game runs missions at 23.3 fps (3 ticks of a 70 Hz clock); menus and cutscenes draw less often.">&nbsp;</span>
+      </div>
+      <p id="sound-hint" class="keys hint-sound" hidden>Sound starts after your first click or key press.</p>
+      <p class="keys">Arrows move, <kbd>Ctrl</kbd> fires, <kbd>Alt</kbd> fires the special weapon, <kbd>Space</kbd> switches it, or steer with the mouse.</p>
+    </section>
+
+    <details id="logbox" class="panel">
+      <summary>Log</summary>
+      <pre id="log"></pre>
+    </details>
+  </main>
+  <script type="module" src="host.js"></script>
+</body>
+</html>
