@@ -103,7 +103,9 @@ KBD_ReadScan(void)
             if ( key == SC_CAPS_LOCK )
                capslock = TRUE;
 
+#ifndef RAPTOR_WASM   /* BIOS data area does not exist; address would alias wasm memory */
             *(short *)0x41c = *(short *)0x41a; // clear bios key buffer
+#endif
             break;
       }
    }
