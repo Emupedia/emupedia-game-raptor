@@ -649,7 +649,13 @@ BOOL  flag
   
 #define GFX_SetRetraceFlag(x) ( retraceflag = x )
 
+#ifdef RAPTOR_WASM
+/* WASM port: reading the frame counter pumps the virtual-time scheduler */
+extern volatile INT * wasm_framecount_ref ( void );
+#define FRAME_COUNT ( *wasm_framecount_ref() )
+#else
 #define FRAME_COUNT ( framecount )
+#endif
 
 extern   BYTE *   displaybuffer;
 extern   BYTE *   displayscreen;

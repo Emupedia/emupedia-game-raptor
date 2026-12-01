@@ -1,0 +1,635 @@
+// Raptor WASM port - browser host.
+//
+// The wasm module is the unmodified game plus an emulated DOS PC (wasm/platform).
+// This page supplies what a PC would: a screen (the page scans the emulated VGA
+// memory out onto a canvas on every animation frame), a keyboard and mouse
+// (events are queued into the module), and a file system (the player's own
+// game files, kept in IndexedDB).  The game's busy-wait loops are suspended by
+// Asyncify/JSPI inside the module, which is what lets this page keep running.
+
+import { SCANCODES, browserKeepsKey } from './keymap.js';
+import * as store from './store.js';
+import { Sound } from './audio.js';
+
+const W = 320, H = 200;
+const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
+const SAVE_FILE = /^(SETUP\.INI|CHAR\d{4}\.FIL)$/;
+// What the registered v1.2 data consists of.  FILE_ID.DIZ counts as required although it looks
+// like a leftover: the game compares it with a copy inside FILE0000.GLB at start-up and quits with
+// "Critical file FILE_ID.DIZ missing or modified" (exit code 1) when it is not there.
+const REQUIRED_FILES = ['FILE0000.GLB', 'FILE0001.GLB', 'FILE0002.GLB', 'FILE0003.GLB', 'FILE0004.GLB', 'FILE_ID.DIZ'];
+const missingFiles = (files) => REQUIRED_FILES.filter((n) => !files.has(n));
+// The module comes in two builds that differ only in how the game's busy-wait
+// loops are suspended: JSPI (smaller, faster; Chrome/Edge 137+) and Asyncify
+// (works everywhere).  ?build=jspi|asyncify forces one.
+const requested = new URLSearchParams(location.search).get('build');
+const VARIANT = /^[\w.-]+$/.test(requested || '') ? requested
+  : typeof WebAssembly.Suspending === 'function' ? 'jspi' : 'asyncify';
+const MODULE_DIR = `raptor/${VARIANT}/`;
+const MODULE_URL = `${MODULE_DIR}raptor.js`;
+
+// Same defaults the retail SETUP program writes; the game refuses to start without a SETUP.INI.
+const DEFAULT_SETUP = `[Setup]
+Detail=1
+Control=0
+
+[Music]
+Volume=85
+CardType=8
+MidiPort=330
+
+[SoundFX]
+Volume=85
+CardType=5
+BasePort=220
+Irq=7
+Dma=1
+Channels=8
+
+[Keyboard]
+MoveUp=72
+MoveDn=80
+MoveLeft=75
+MoveRight=77
+Fire=29
+FireSp=56
+ChangeSp=57
+MegaFire=54
+
+[Mouse]
+Fire=0
+FireSp=1
+ChangeSp=2
+
+[JoyStick]
+Fire=0
+FireSp=1
+ChangeSp=2
+MegaFire=3
+`;
+
+const $ = (sel) => document.querySelector(sel);
+const el = {
+  loader: $('#loader'), drop: $('#drop'), status: $('#loader-status'),
+  pickDir: $('#pick-dir'), pickFiles: $('#pick-files'), devLoad: $('#dev-load'),
+  stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
+  overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), smooth: $('#b-smooth'), quick: $('#b-quick'), forget: $('#b-forget'),
+  sound: $('#b-sound'), volume: $('#volume'), soundHint: $('#sound-hint'),
+  stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
+};
+
+// ---- preferences (per browser; the page works without them) ---------------------
+const prefs = {
+  get(key, dflt) { try { const v = localStorage.getItem(`raptor.${key}`); return v === null ? dflt : v; } catch { return dflt; } },
+  set(key, value) { try { localStorage.setItem(`raptor.${key}`, value); } catch { /* private mode etc. */ } },
+};
+
+// ---- log ---------------------------------------------------------------------
+const logLines = [];
+let logDirty = false;
+function log(text, isErr = false) {
+  logLines.push({ text, isErr });
+  if (logLines.length > 400) logLines.shift();
+  if (!logDirty) { logDirty = true; requestAnimationFrame(flushLog); }
+  (isErr ? console.warn : console.log)('[raptor]', text);
+}
+function flushLog() {
+  logDirty = false;
+  el.log.replaceChildren(...logLines.map((l) => {
+    const d = document.createElement('div');
+    d.textContent = l.text;
+    if (l.isErr) d.className = 'err';
+    return d;
+  }));
+  el.log.scrollTop = el.log.scrollHeight;
+}
+function setStatus(text, isError = false) {
+  el.status.textContent = text;
+  el.status.classList.toggle('error', isError);
+}
+
+// ---- game data ------------------------------------------------------------------
+let known = new Map();        // files already kept in this browser: a later pick adds to them
+
+async function filesFromFileList(list) {
+  const out = new Map();
+  for (const f of list) {
+    const name = f.name.toUpperCase();
+    if (!GAME_FILE.test(name)) continue;
+    setStatus(`Reading ${name}…`);
+    out.set(name, new Uint8Array(await f.arrayBuffer()));
+  }
+  return out;
+}
+
+// Directories dropped onto the page: walk them (a few levels) for the game files.
+async function filesFromDrop(dt) {
+  const found = [];
+  const walk = async (entry, depth) => {
+    if (entry.isFile) {
+      if (GAME_FILE.test(entry.name)) found.push(await new Promise((res, rej) => entry.file(res, rej)));
+    } else if (entry.isDirectory && depth < 3) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e, depth + 1);
+      }
+    }
+  };
+  // DataTransfer items are only valid synchronously: grab the entries first.
+  const entries = [...dt.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) for (const e of entries) await walk(e, 0);
+  else found.push(...dt.files);
+  return filesFromFileList(found);
+}
+
+// Tell the player what is missing instead of starting a game that quits a moment later.
+function incompleteMessage(missing) {
+  return `Still missing ${missing.join(', ')}. Pick the folder that holds the game files (the one with FILE0000.GLB), `
+    + 'or choose just the missing ones; what you picked before is kept.';
+}
+
+async function acceptFiles(files) {
+  if (!files.size) {
+    setStatus('None of the selected files are Raptor game files (FILE0000.GLB to FILE0004.GLB, FILE_ID.DIZ, SETUP.INI). Pick the folder that contains them.', true);
+    return;
+  }
+  setStatus(`Saving ${files.size} files in this browser…`);
+  for (const [name, bytes] of files) await store.put(name, bytes);
+  known = new Map([...known, ...files]);
+  const missing = missingFiles(known);
+  if (missing.length) {
+    setStatus(incompleteMessage(missing), true);
+    return;
+  }
+  await boot(known);
+}
+
+// Development convenience: wasm/serve.mjs can expose a local game folder at game/.
+async function probeDevServer() {
+  try {
+    const r = await fetch('game/index.json', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const names = await r.json();
+    return Array.isArray(names) && names.length ? names : null;
+  } catch { return null; }
+}
+async function loadFromDevServer(names) {
+  const files = new Map();
+  for (const n of names) {
+    setStatus(`Fetching ${n}…`);
+    const r = await fetch(`game/${n}`, { cache: 'no-store' });
+    if (r.ok) files.set(n.toUpperCase(), new Uint8Array(await r.arrayBuffer()));
+  }
+  return files;
+}
+
+// ---- running the game -----------------------------------------------------------------
+let M = null;                 // the wasm module
+let sound = null;             // audio output (audio.js)
+let running = false;
+let fbPtr = 0, palPtr = 0, textPtr = 0;
+const img = new ImageData(W, H);
+const px = new Uint32Array(img.data.buffer);
+const pal32 = new Uint32Array(256);
+const ctx = el.canvas.getContext('2d', { alpha: false });
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error(`could not load ${src} (has the web target been built?)`));
+    document.head.append(s);
+  });
+}
+
+async function boot(files) {
+  el.loader.hidden = true;
+  el.stage.hidden = false;
+  try {
+    if (typeof createRaptor === 'undefined') await loadScript(MODULE_URL);
+    M = await createRaptor({
+      print: (t) => { noteOutput(t); log(t); },
+      printErr: (t) => { noteOutput(t); log(t, true); },
+      locateFile: (p) => `${MODULE_DIR}${p}`,
+      onExit: (code) => onGameExit(code),
+    });
+  } catch (e) {
+    showFailure(e);
+    return;
+  }
+
+  const FS = M.FS;
+  FS.mkdir('/game');
+  FS.chdir('/game');
+  for (const [name, bytes] of files) FS.writeFile(`/game/${name}`, bytes);
+  if (!files.has('SETUP.INI')) FS.writeFile('/game/SETUP.INI', DEFAULT_SETUP);
+
+  makeCaseInsensitive(FS, FS.lookupPath('/game').node);
+
+  fbPtr = M._wasm_get_fb();
+  palPtr = M._wasm_get_pal();
+  textPtr = M._wasm_get_text();
+  M._wasm_set_option(0, quickFades ? 1 : 0);
+
+  sound = new Sound(M, { volume, muted, log });
+  await sound.start(files.get('FILE0000.GLB'));
+  updateSoundUi();
+
+  watchSaves(files);
+  attachInput();
+  running = true;
+  requestAnimationFrame(frameLoop);
+  el.canvas.focus();
+
+  try {
+    // Asyncify: returns at the first suspension.  JSPI: a promise that settles when the game exits.
+    Promise.resolve(M.callMain([])).catch((e) => { if (running) showFailure(e); });
+  } catch (e) {
+    if (!(e && e.name === 'ExitStatus')) showFailure(e);
+  }
+}
+
+// DOS file names are case-insensitive and the game mixes cases freely: it tests
+// access("FILE0001.GLB") but opens "FILE0001.glb", and v1.2 reads "setup.ini".
+// The wasm file system is case-sensitive, so a failed lookup inside the game
+// directory is retried against the existing names ignoring case.  Files the
+// game creates keep the case it asked for.
+function makeCaseInsensitive(FS, gameDir) {
+  const lookup = FS.lookupNode;
+  FS.lookupNode = function (parent, name) {
+    try {
+      return lookup.call(FS, parent, name);
+    } catch (err) {
+      if (parent === gameDir && parent.contents) {
+        const wanted = name.toLowerCase();
+        const real = Object.keys(parent.contents).find((n) => n.toLowerCase() === wanted);
+        if (real) return lookup.call(FS, parent, real);
+      }
+      throw err;
+    }
+  };
+}
+
+function showFailure(e) {
+  running = false;
+  log(String((e && e.stack) || e), true);
+  el.overlayTitle.textContent = 'The game stopped unexpectedly';
+  el.overlayText.textContent = String((e && e.message) || e);
+  el.overlay.hidden = false;
+}
+
+// What the game printed (the DOS program's printf output, split into lines).  Its error messages
+// go here, not onto the 80x25 text screen, so a failed start is explained from this.
+const gameOutput = [];
+function noteOutput(text) {
+  if (/^\[(wasm|audio)\]/.test(text)) return;                   // the port's own messages, not the game's
+  // DOS text items end in ^Z; the game prints them as C strings and so runs on into whatever
+  // follows in memory (shown as one line of garbage).  ^Z is where the text ends.
+  for (const line of String(text).split('\x1a')[0].split(/[\r\n]+/)) {
+    const clean = line.replace(/[^\x20-\x7e]/g, '').trimEnd();
+    if (clean) gameOutput.push(clean);
+  }
+  if (gameOutput.length > 200) gameOutput.splice(0, gameOutput.length - 200);
+}
+const outputTail = (n) => gameOutput.slice(-n).join('\n');
+
+function onGameExit(code) {
+  running = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (sound) sound.stop();
+  drawFrame(true);
+  el.overlayTitle.textContent = code === 0 ? 'Game ended' : `Game ended (exit code ${code})`;
+  // A normal exit leaves the credits on the text screen; a failure explains itself in the game's output.
+  el.overlayText.textContent = (code !== 0 && outputTail(10)) || readTextScreen();
+  el.overlayText.hidden = !el.overlayText.textContent.trim();
+  el.overlay.hidden = false;
+  saveNow();
+}
+
+// What the game left on the 80x25 text screen when it quit (credits, error messages).
+function readTextScreen() {
+  if (!M || !textPtr) return '';
+  const mem = M.HEAPU8;
+  const lines = [];
+  for (let row = 0; row < 25; row++) {
+    let s = '';
+    for (let col = 0; col < 80; col++) {
+      const c = mem[textPtr + (row * 80 + col) * 2];
+      s += c >= 32 && c < 127 ? String.fromCharCode(c) : ' ';
+    }
+    lines.push(s.trimEnd());
+  }
+  return lines.join('\n').trimEnd();
+}
+
+// ---- video: scan the emulated VGA memory out on every animation frame ----------------------
+// The game produces a new picture a few dozen times a second but the display
+// refreshes at 60-240 Hz, so most animation frames find the same VGA contents:
+// those are detected with a cheap hash and not converted and uploaded again.
+let lastHash = -1;
+function screenHash(mem) {
+  let h = 2166136261;
+  if ((fbPtr & 3) === 0) {
+    const words = new Uint32Array(mem.buffer, fbPtr, W * H / 4);
+    for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i], 16777619);
+  } else {
+    for (let i = 0; i < W * H; i += 3) h = Math.imul(h ^ mem[fbPtr + i], 16777619);
+  }
+  for (let i = 0; i < 768; i++) h = Math.imul(h ^ mem[palPtr + i], 16777619);
+  return h >>> 0;
+}
+
+function drawFrame(force = false) {
+  const mem = M.HEAPU8;                       // re-read: memory growth replaces the buffer
+  const hash = screenHash(mem);
+  if (!force && hash === lastHash) return;
+  lastHash = hash;
+  for (let i = 0; i < 256; i++) {
+    const o = palPtr + i * 3;
+    const r = mem[o] & 63, g = mem[o + 1] & 63, b = mem[o + 2] & 63;
+    pal32[i] = 0xff000000 | (((b << 2) | (b >> 4)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 2) | (r >> 4));
+  }
+  for (let i = 0; i < W * H; i++) px[i] = pal32[mem[fbPtr + i]];
+  ctx.putImageData(img, 0, 0);
+}
+
+let statT = 0, statPresents = 0;
+function frameLoop(t) {
+  if (!M) return;
+  if (running) requestAnimationFrame(frameLoop);
+  drawFrame();
+  if (t - statT >= 1000) {
+    const presents = M._wasm_stat(1);
+    const dt = (t - statT) / 1000;
+    if (statT) {
+      const fps = Math.round((presents - statPresents) / dt);
+      el.stats.textContent = fps > 0 ? `${fps} fps` : 'static screen';
+    }
+    statT = t; statPresents = presents;
+  }
+}
+
+// ---- saves: SETUP.INI and CHARxxxx.FIL are copied to IndexedDB when they change ------------------
+const savedSig = new Map();
+let saveTimer = 0;
+function watchSaves(initial) {
+  for (const name of initial.keys()) if (SAVE_FILE.test(name)) savedSig.set(name, sigOf(name));
+  saveTimer = setInterval(saveNow, 2000);
+  addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+}
+function sigOf(name) {
+  try {
+    const st = M.FS.stat(`/game/${name}`);
+    return `${st.mtime.getTime()}:${st.size}`;
+  } catch { return null; }
+}
+function saveNow() {
+  if (!M) return;
+  const present = new Set(M.FS.readdir('/game').filter((n) => SAVE_FILE.test(n)));
+  for (const name of present) {
+    const sig = sigOf(name);
+    if (sig && savedSig.get(name) !== sig) {
+      savedSig.set(name, sig);
+      store.put(name, M.FS.readFile(`/game/${name}`)).catch((e) => log(`could not save ${name}: ${e}`, true));
+    }
+  }
+  for (const name of [...savedSig.keys()]) {
+    if (!present.has(name)) { savedSig.delete(name); store.remove(name).catch(() => {}); }
+  }
+}
+
+// ---- input ----------------------------------------------------------------------------------------
+let inputAttached = false;
+const keysDown = new Set();
+let captureWanted = false, locked = false;
+let remX = 0, remY = 0;
+let buttons = 0;
+
+function attachInput() {
+  if (inputAttached) return;
+  inputAttached = true;
+
+  // Browsers only start audio after a click or key press.
+  addEventListener('keydown', () => sound && sound.unlock(), true);
+  addEventListener('pointerdown', () => sound && sound.unlock(), true);
+
+  const gameHasKeyboard = (e) => running && el.overlay.hidden && !(e.target instanceof HTMLInputElement);
+
+  addEventListener('keydown', (e) => {
+    if (!gameHasKeyboard(e)) return;
+    const sc = SCANCODES[e.code];
+    if (!sc) return;
+    if (!browserKeepsKey(e)) e.preventDefault();
+    keysDown.add(e.code);
+    M._wasm_key_event(sc, 1);               // auto-repeat is forwarded: the real keyboard repeats too
+  }, true);
+
+  addEventListener('keyup', (e) => {
+    const sc = SCANCODES[e.code];
+    if (!sc || !running) return;
+    if (!browserKeepsKey(e)) e.preventDefault();
+    keysDown.delete(e.code);
+    M._wasm_key_event(sc, 0);
+  }, true);
+
+  // Losing focus must not leave keys or buttons "held" inside the game.
+  addEventListener('blur', releaseAll);
+
+  const rect = () => el.canvas.getBoundingClientRect();
+  const sendAbs = (e) => {
+    const r = rect();
+    const x = Math.min(639, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * 640)));
+    const y = Math.min(199, Math.max(0, Math.round(((e.clientY - r.top) / r.height) * 200)));
+    M._wasm_pointer_event(0, x, y, buttons);
+  };
+  const sendRel = (e) => {
+    const r = rect();
+    remX += e.movementX * (640 / r.width);
+    remY += e.movementY * (200 / r.height);
+    const dx = Math.trunc(remX), dy = Math.trunc(remY);
+    remX -= dx; remY -= dy;
+    M._wasm_pointer_event(1, dx, dy, buttons);
+  };
+
+  el.canvas.addEventListener('pointermove', (e) => {
+    if (!running) return;
+    (locked ? sendRel : sendAbs)(e);
+  });
+  el.canvas.addEventListener('pointerdown', (e) => {
+    if (!running) return;
+    el.canvas.focus();
+    if (captureWanted && !locked) capturePointer();
+    el.canvas.setPointerCapture(e.pointerId);
+    buttons = e.buttons & 7;
+    (locked ? sendRel : sendAbs)(e);
+    e.preventDefault();
+  });
+  const up = (e) => {
+    if (!running) return;
+    buttons = e.buttons & 7;
+    (locked ? sendRel : sendAbs)(e);
+  };
+  el.canvas.addEventListener('pointerup', up);
+  el.canvas.addEventListener('pointercancel', up);
+  el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  document.addEventListener('pointerlockchange', () => {
+    locked = document.pointerLockElement === el.canvas;
+    el.frame.classList.toggle('capture', locked);
+    if (!locked) { captureWanted = false; el.capture.setAttribute('aria-pressed', 'false'); }
+  });
+  document.addEventListener('pointerlockerror', () => captureFailed('the browser refused'));
+}
+
+// Pointer lock turns the mouse into relative motion, like the DOS mouse driver
+// the game was written for.  Without it the pointer is absolute and the game's
+// cursor simply follows the pointer over the canvas.
+async function capturePointer() {
+  try {
+    await el.canvas.requestPointerLock();      // older browsers return nothing and report via pointerlockerror
+  } catch (e) {
+    captureFailed(e.message);
+  }
+}
+function captureFailed(why) {
+  captureWanted = false;
+  el.capture.setAttribute('aria-pressed', 'false');
+  log(`mouse capture unavailable: ${why}`, true);
+}
+
+function releaseAll() {
+  if (!M || !running) return;
+  for (const code of keysDown) M._wasm_key_event(SCANCODES[code], 0);
+  keysDown.clear();
+  if (buttons) { buttons = 0; M._wasm_pointer_event(1, 0, 0, 0); }
+}
+
+// ---- toolbar ---------------------------------------------------------------------------------------
+function toggle(btn, on) { btn.setAttribute('aria-pressed', String(on)); return on; }
+
+el.full.addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else el.frame.requestFullscreen?.().catch((e) => log(`fullscreen: ${e.message}`, true));
+  el.canvas.focus();
+});
+el.capture.addEventListener('click', () => {
+  captureWanted = !captureWanted;
+  toggle(el.capture, captureWanted);
+  if (captureWanted) capturePointer(); else if (document.pointerLockElement) document.exitPointerLock();
+  el.canvas.focus();
+});
+// Shape of the picture.  The game draws 320x200 for a 4:3 monitor (tall pixels);
+// 16:10 shows square pixels; "fill" stretches to the whole window (an ultrawide
+// screen gets a very wide picture).
+const ASPECTS = [
+  { id: '4:3', label: 'Shape: 4:3 (original)', cls: '' },
+  { id: '16:10', label: 'Shape: 16:10 (square pixels)', cls: 'square' },
+  { id: 'fill', label: 'Shape: stretch to fill', cls: 'fill' },
+];
+let aspectIndex = Math.max(0, ASPECTS.findIndex((a) => a.id === prefs.get('aspect', '4:3')));
+function applyAspect() {
+  const a = ASPECTS[aspectIndex];
+  el.frame.classList.remove('square', 'fill');
+  if (a.cls) el.frame.classList.add(a.cls);
+  el.aspect.textContent = a.label;
+  prefs.set('aspect', a.id);
+}
+applyAspect();
+el.aspect.addEventListener('click', () => {
+  aspectIndex = (aspectIndex + 1) % ASPECTS.length;
+  applyAspect();
+  el.canvas.focus();
+});
+
+// Sound: mute switch and volume, remembered per browser.
+let volume = Math.min(1, Math.max(0, Number(prefs.get('volume', '80')) / 100));
+let muted = prefs.get('muted', '0') === '1';
+el.volume.value = String(Math.round(volume * 100));
+function updateSoundUi() {
+  el.sound.setAttribute('aria-pressed', String(!muted));
+  el.sound.textContent = muted ? 'Sound: off' : 'Sound: on';
+  // Browsers only start audio after a click or key press: say so instead of leaving silence unexplained.
+  el.soundHint.hidden = muted || !sound || !sound.ctx || sound.ctx.state === 'running';
+}
+el.sound.addEventListener('click', () => {
+  muted = !muted;
+  prefs.set('muted', muted ? '1' : '0');
+  if (sound) { sound.setMuted(muted); sound.unlock(); }
+  updateSoundUi();
+  el.canvas.focus();
+});
+el.volume.addEventListener('input', () => {
+  volume = Number(el.volume.value) / 100;
+  prefs.set('volume', String(el.volume.value));
+  if (sound) { sound.setVolume(volume); sound.unlock(); }
+});
+el.volume.addEventListener('change', () => el.canvas.focus());
+setInterval(updateSoundUi, 500);
+
+// Quick fades: skip palette loads that change nothing on screen (see patches.mjs).
+let quickFades = prefs.get('quickFades', '1') === '1';
+el.quick.setAttribute('aria-pressed', String(quickFades));
+el.quick.addEventListener('click', () => {
+  quickFades = !quickFades;
+  el.quick.setAttribute('aria-pressed', String(quickFades));
+  prefs.set('quickFades', quickFades ? '1' : '0');
+  if (M) M._wasm_set_option(0, quickFades ? 1 : 0);
+  el.canvas.focus();
+});
+el.smooth.addEventListener('click', () => {
+  el.frame.classList.toggle('smooth', toggle(el.smooth, el.smooth.getAttribute('aria-pressed') !== 'true'));
+  el.canvas.focus();
+});
+el.forget.addEventListener('click', async () => {
+  if (!confirm('Delete the game files and saved games stored in this browser?')) return;
+  await store.clear();
+  location.reload();
+});
+el.restart.addEventListener('click', () => location.reload());
+
+// ---- loader UI ---------------------------------------------------------------------------------------
+el.pickDir.addEventListener('change', async () => acceptFiles(await filesFromFileList(el.pickDir.files)));
+el.pickFiles.addEventListener('change', async () => acceptFiles(await filesFromFileList(el.pickFiles.files)));
+for (const ev of ['dragenter', 'dragover']) el.drop.addEventListener(ev, (e) => { e.preventDefault(); el.drop.classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) el.drop.addEventListener(ev, () => el.drop.classList.remove('over'));
+el.drop.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  acceptFiles(await filesFromDrop(e.dataTransfer));
+});
+addEventListener('dragover', (e) => e.preventDefault());     // a missed drop must not navigate away
+addEventListener('drop', (e) => e.preventDefault());
+
+// ---- start ----------------------------------------------------------------------------------------------
+(async function main() {
+  let stored = new Map();
+  try { stored = await store.loadAll(); } catch (e) { log(`storage unavailable: ${e}`, true); }
+
+  window.__raptor = {   // debugging / automated tests
+    get module() { return M; }, get running() { return running; },
+    stat: (i) => M && M._wasm_stat(i),
+    key: (code, down) => M._wasm_key_event(SCANCODES[code], down ? 1 : 0),
+    text: readTextScreen,
+    get audio() { return sound; },
+  };
+
+  known = stored;
+  const missing = missingFiles(stored);
+  if (!missing.length) { await boot(stored); return; }
+  // Data kept by an earlier visit that is not complete (for instance only the .GLB files were picked):
+  // say what to add rather than starting a game that quits at once.
+  if ([...stored.keys()].some((n) => n.endsWith('.GLB'))) setStatus(incompleteMessage(missing), true);
+
+  const devNames = await probeDevServer();
+  if (devNames) {
+    el.devLoad.hidden = false;
+    el.devLoad.addEventListener('click', async () => acceptFiles(await loadFromDevServer(devNames)));
+    // The dev server only exists on a developer's machine, and it only offers files when it has been given a
+    // game folder: start from them without asking, unless the picker is wanted (?manual).
+    if (!new URLSearchParams(location.search).has('manual')) acceptFiles(await loadFromDevServer(devNames));
+  }
+})();
