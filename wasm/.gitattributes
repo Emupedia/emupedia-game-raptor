@@ -1,0 +1,3 @@
+# Byte-exact: Apogee requires the shareware package to be distributed without modification
+# (VENDOR.DOC, 3.A.1), so no line-ending conversion or diffing of these files.
+web/shareware/** -text -diff

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Local development server for the browser build.
 //
-//   node wasm/serve.mjs [--port=8123] [--base=RAP12R-rel] [--game=<folder with FILE0000.GLB>]
+//   node wasm/serve.mjs [--port=8123] [--base=RAP12R-rel] [--shareware-base=RAP12S-rel] [--game=<folder with FILE0000.GLB>]
 //
-// Serves wasm/web/ at /, the wasm builds (build.mjs --target=web, with and
-// without --yield=jspi) at /raptor/jspi/ and /raptor/asyncify/, and, if there is a game
+// Serves wasm/web/ at / (with the shareware package from web/shareware/ at /shareware/), the
+// wasm builds (build.mjs --target=web, with and without --yield=jspi) of the registered and the
+// shareware game at /raptor/registered|shareware/jspi|asyncify/, and, if there is a game
 // folder (--game, RAPTOR_GAME_DIR, or a copy in wasm/gamedata/), your own game files
 // read-only at /game/, which the page loads by itself when the browser holds no
 // game data yet (add ?manual to get the file picker instead).  It only listens on
@@ -23,8 +24,13 @@ const opt = (name, dflt) => {
   return a ? a.slice(name.length + 3) : dflt;
 };
 const port = Number(opt('port', '8123'));
-const base = opt('base', 'RAP12R-rel');       // build tag without the -web suffix
-const VARIANTS = { asyncify: `${base}-web`, jspi: `${base}-web-jspi` };
+const base = opt('base', 'RAP12R-rel');       // build tag without the -web suffix (registered game)
+const swBase = opt('shareware-base', 'RAP12S-rel');   // the same for the shareware game
+const EDITIONS = { registered: base, shareware: swBase };
+// raptor/<edition>/<variant>/: asyncify and jspi are the two builds of that edition; any other
+// variant name is read as a build tag under wasm/build/ (?build=<tag> on the page)
+const tagFor = (edition, variant) => (variant === 'asyncify' ? `${EDITIONS[edition]}-web`
+  : variant === 'jspi' ? `${EDITIONS[edition]}-web-jspi` : variant);
 // Game files: --game=, else RAPTOR_GAME_DIR, else wasm/gamedata/ (a gitignored copy for local testing)
 const localCopy = path.join(here, 'gamedata');
 const gameDir = opt('game', process.env.RAPTOR_GAME_DIR
@@ -60,11 +66,12 @@ http.createServer((req, res) => {
   }
   let m;
   if ((m = /^\/game\/([^/\\]+)$/.exec(p)) && GAME_FILE.test(m[1]) && gameDir) return sendFile(res, path.join(gameDir, m[1]));
-  // /raptor/<variant>/raptor.js|wasm: jspi and asyncify map to the two builds of --base; any other
-  // name is read as a build tag under wasm/build/ (?build=<tag> on the page)
-  if ((m = /^\/raptor\/([\w.-]+)\/(raptor\.js|raptor\.wasm)$/.exec(p))) {
-    const tag = VARIANTS[m[1]] || m[1];
-    return sendFile(res, path.join(here, 'build', tag, m[2]));
+  if ((m = /^\/raptor\/(registered|shareware)\/([\w.-]+)\/(raptor\.js|raptor\.wasm)$/.exec(p))) {
+    return sendFile(res, path.join(here, 'build', tagFor(m[1], m[2]), m[3]));
+  }
+  // the shareware package that ships with the page (web/shareware/, Apogee's files as released)
+  if ((m = /^\/shareware\/([\w.-]+)$/.exec(p)) && fs.existsSync(path.join(webDir, 'shareware', m[1]))) {
+    return sendFile(res, path.join(webDir, 'shareware', m[1]));
   }
 
   // static page files: a flat directory, no traversal possible
@@ -72,6 +79,6 @@ http.createServer((req, res) => {
   if (/^[\w.-]+$/.test(name) && fs.existsSync(path.join(webDir, name))) return sendFile(res, path.join(webDir, name));
   send(res, 404, 'not found');
 }).listen(port, '127.0.0.1', () => {
-  console.log(`Raptor web builds ${Object.values(VARIANTS).join(', ')} at http://127.0.0.1:${port}/`);
+  console.log(`Raptor web builds ${Object.keys(EDITIONS).flatMap((e) => ['asyncify', 'jspi'].map((v) => tagFor(e, v))).join(', ')} at http://127.0.0.1:${port}/`);
   console.log(gameDir ? `game data: ${gameDir} (served read-only at /game/)` : 'no game folder given: the page will ask for one');
 });

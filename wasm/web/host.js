@@ -19,14 +19,20 @@ const SAVE_FILE = /^(SETUP\.INI|CHAR\d{4}\.FIL)$/;
 // "Critical file FILE_ID.DIZ missing or modified" (exit code 1) when it is not there.
 const REQUIRED_FILES = ['FILE0000.GLB', 'FILE0001.GLB', 'FILE0002.GLB', 'FILE0003.GLB', 'FILE0004.GLB', 'FILE_ID.DIZ'];
 const missingFiles = (files) => REQUIRED_FILES.filter((n) => !files.has(n));
-// The module comes in two builds that differ only in how the game's busy-wait
+// The shareware package that ships next to this page (Apogee's unmodified release, episode 1).  It is
+// a different game build from the registered one (the shareware EXE, the same sources built with their
+// shareware switches), so each edition has its own module.  The saves of the two are kept apart.
+const SHAREWARE_DIR = 'shareware/';
+const SHAREWARE_FILES = ['FILE0000.GLB', 'FILE0001.GLB'];
+const SHAREWARE_SAVE_PREFIX = 'sw/';
+let edition = 'registered';           // or 'shareware'; decided before the module is loaded
+// Each module comes in two builds that differ only in how the game's busy-wait
 // loops are suspended: JSPI (smaller, faster; Chrome/Edge 137+) and Asyncify
 // (works everywhere).  ?build=jspi|asyncify forces one.
 const requested = new URLSearchParams(location.search).get('build');
 const VARIANT = /^[\w.-]+$/.test(requested || '') ? requested
   : typeof WebAssembly.Suspending === 'function' ? 'jspi' : 'asyncify';
-const MODULE_DIR = `raptor/${VARIANT}/`;
-const MODULE_URL = `${MODULE_DIR}raptor.js`;
+const moduleDir = () => `raptor/${edition}/${VARIANT}/`;
 
 // Same defaults the retail SETUP program writes; the game refuses to start without a SETUP.INI.
 const DEFAULT_SETUP = `[Setup]
@@ -72,6 +78,7 @@ const $ = (sel) => document.querySelector(sel);
 const el = {
   loader: $('#loader'), drop: $('#drop'), status: $('#loader-status'),
   pickDir: $('#pick-dir'), pickFiles: $('#pick-files'), devLoad: $('#dev-load'),
+  shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
   full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), smooth: $('#b-smooth'), quick: $('#b-quick'), forget: $('#b-forget'),
@@ -206,15 +213,54 @@ function loadScript(src) {
   });
 }
 
-async function boot(files) {
+// Does this page come with the shareware package?  Not every host has it (a build made without it, a
+// server that does not serve it); then the loader just keeps its other options.
+async function hasShareware() {
+  try {
+    const r = await fetch(`${SHAREWARE_DIR}${SHAREWARE_FILES[0]}`, { method: 'HEAD', cache: 'no-store' });
+    return r.ok;
+  } catch { return false; }
+}
+async function loadShareware() {
+  const files = new Map();
+  for (const n of SHAREWARE_FILES) {
+    setStatus(`Fetching ${n}…`);
+    const r = await fetch(`${SHAREWARE_DIR}${n}`);
+    if (!r.ok) throw new Error(`${SHAREWARE_DIR}${n}: HTTP ${r.status}`);
+    files.set(n, new Uint8Array(await r.arrayBuffer()));
+  }
+  // saves of an earlier shareware session, kept under their own names
+  try {
+    for (const [key, bytes] of await store.loadAll()) {
+      if (key.startsWith(SHAREWARE_SAVE_PREFIX)) files.set(key.slice(SHAREWARE_SAVE_PREFIX.length), bytes);
+    }
+  } catch (e) { log(`storage unavailable: ${e}`, true); }
+  return files;
+}
+async function playShareware() {
+  try {
+    await boot(await loadShareware(), 'shareware');
+  } catch (e) {
+    setStatus(`Could not load the shareware files: ${e.message || e}`, true);
+  }
+}
+
+// Where the player's saves go in IndexedDB: the registered game's under their own names, the
+// shareware game's under a prefix so the two never overwrite or read each other.
+const saveKey = (name) => (edition === 'shareware' ? SHAREWARE_SAVE_PREFIX : '') + name;
+
+async function boot(files, which = 'registered') {
+  edition = which;
+  document.body.dataset.edition = which;
   el.loader.hidden = true;
   el.stage.hidden = false;
   try {
-    if (typeof createRaptor === 'undefined') await loadScript(MODULE_URL);
+    const dir = moduleDir();
+    if (typeof createRaptor === 'undefined') await loadScript(`${dir}raptor.js`);
     M = await createRaptor({
       print: (t) => { noteOutput(t); log(t); },
       printErr: (t) => { noteOutput(t); log(t, true); },
-      locateFile: (p) => `${MODULE_DIR}${p}`,
+      locateFile: (p) => `${dir}${p}`,
       onExit: (code) => onGameExit(code),
     });
   } catch (e) {
@@ -395,11 +441,11 @@ function saveNow() {
     const sig = sigOf(name);
     if (sig && savedSig.get(name) !== sig) {
       savedSig.set(name, sig);
-      store.put(name, M.FS.readFile(`/game/${name}`)).catch((e) => log(`could not save ${name}: ${e}`, true));
+      store.put(saveKey(name), M.FS.readFile(`/game/${name}`)).catch((e) => log(`could not save ${name}: ${e}`, true));
     }
   }
   for (const name of [...savedSig.keys()]) {
-    if (!present.has(name)) { savedSig.delete(name); store.remove(name).catch(() => {}); }
+    if (!present.has(name)) { savedSig.delete(name); store.remove(saveKey(name)).catch(() => {}); }
   }
 }
 
@@ -591,6 +637,9 @@ el.forget.addEventListener('click', async () => {
   location.reload();
 });
 el.restart.addEventListener('click', () => location.reload());
+// From the shareware game back to the loader, to hand the page the full game's files.  A reload, because
+// each edition is its own module and one page loads only one of them.
+el.ownFiles.addEventListener('click', () => { location.search = '?manual'; });
 
 // ---- loader UI ---------------------------------------------------------------------------------------
 el.pickDir.addEventListener('change', async () => acceptFiles(await filesFromFileList(el.pickDir.files)));
@@ -608,6 +657,8 @@ addEventListener('drop', (e) => e.preventDefault());
 (async function main() {
   let stored = new Map();
   try { stored = await store.loadAll(); } catch (e) { log(`storage unavailable: ${e}`, true); }
+  // the shareware game's saves are not part of the registered game's files (loadShareware reads them itself)
+  for (const key of [...stored.keys()]) if (key.startsWith(SHAREWARE_SAVE_PREFIX)) stored.delete(key);
 
   window.__raptor = {   // debugging / automated tests
     get module() { return M; }, get running() { return running; },
@@ -616,6 +667,14 @@ addEventListener('drop', (e) => e.preventDefault());
     text: readTextScreen,
     get audio() { return sound; },
   };
+
+  const query = new URLSearchParams(location.search);
+  const shareware = await hasShareware();
+  el.shareware.hidden = !shareware;
+  el.playShareware.addEventListener('click', playShareware);
+  // ?shareware starts the bundled shareware game at once (no click: handy for tests; sound then waits for
+  // the first key press, as always).
+  if (shareware && query.has('shareware')) { await playShareware(); return; }
 
   known = stored;
   const missing = missingFiles(stored);
@@ -630,6 +689,6 @@ addEventListener('drop', (e) => e.preventDefault());
     el.devLoad.addEventListener('click', async () => acceptFiles(await loadFromDevServer(devNames)));
     // The dev server only exists on a developer's machine, and it only offers files when it has been given a
     // game folder: start from them without asking, unless the picker is wanted (?manual).
-    if (!new URLSearchParams(location.search).has('manual')) acceptFiles(await loadFromDevServer(devNames));
+    if (!query.has('manual')) acceptFiles(await loadFromDevServer(devNames));
   }
 })();

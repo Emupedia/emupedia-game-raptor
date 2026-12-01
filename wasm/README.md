@@ -5,8 +5,9 @@ game**: the unmodified C is compiled with clang (via Emscripten) and the DOS
 hardware underneath it is emulated at port level. Two front ends share that
 core:
 
-* **Browser** (`wasm/web/`): canvas, keyboard, mouse, your own game files kept in
-  the browser. Playable, with sound.
+* **Browser** (`wasm/web/`): canvas, keyboard, mouse. Playable, with sound. It
+  comes with the shareware episode (Apogee's package, see below); the full game
+  uses your own files, kept in the browser.
 * **Headless** (`wasm/run.mjs`): runs under Node on virtual time and dumps frames
   as PNGs. Used for regression checks.
 
@@ -17,14 +18,20 @@ Requires Node and an Emscripten SDK (`EMSDK`, default `C:\emsdk`).
 ```powershell
 node wasm/build.mjs --version=RAP12R --release --target=web                # Asyncify build (any browser)
 node wasm/build.mjs --version=RAP12R --release --target=web --yield=jspi    # JSPI build (Chrome/Edge 137+, smaller)
+node wasm/build.mjs --version=RAP12S --release --target=web                # the same two for the shareware game
+node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
 
 node wasm/serve.mjs                                                         # then open http://127.0.0.1:8123/ (see below for the game files)
 ```
 
 The page picks JSPI when the browser has it and falls back to Asyncify
-(`?build=jspi|asyncify` forces one). Drop your Raptor folder on the page (or use
-"Choose folder"); the game files are copied into the browser's IndexedDB so
-this happens once. The page needs `FILE0000.GLB` to `FILE0004.GLB` and
+(`?build=jspi|asyncify` forces one). **Play shareware** needs nothing else: the
+shareware package is in `wasm/web/shareware/` and the page runs it with the
+shareware build of the game (`/?shareware` starts it without the click). For the
+full game, drop your Raptor folder on the page (or use "Choose folder"); the game
+files are copied into the browser's IndexedDB so this happens once. The two games
+are separate modules, so a page runs one of them; "Use my own game files" in the
+shareware game reloads into the loader. The page needs `FILE0000.GLB` to `FILE0004.GLB` and
 `FILE_ID.DIZ` (the game compares that file with a copy inside `FILE0000.GLB` at
 start-up and quits with "Critical file FILE_ID.DIZ missing or modified" without
 it); `SETUP.INI` and `CHAR*.FIL` are used if present. If something is missing the
@@ -43,11 +50,38 @@ $g = "D:\...\Raptor - Call of the Shadows"; New-Item -ItemType Directory -Force 
 node wasm/serve.mjs
 ```
 
-The server is a development tool; the game data is not ours to distribute, so
-`wasm/gamedata/` stays out of git and out of `pack-web.mjs`'s `wasm/dist/`.
+The server is a development tool; the registered game's data is not ours to
+distribute, so `wasm/gamedata/` stays out of git and out of `pack-web.mjs`'s
+`wasm/dist/`.
 
-To deploy, `node wasm/pack-web.mjs` writes a static `wasm/dist/` (page + both
-builds, no game data): any static host works, no special headers needed.
+To deploy, `node wasm/pack-web.mjs` writes a static `wasm/dist/` (the page, the
+shareware package and the builds of both games, but no registered data): any static
+host works, no special headers needed.
+
+### The shareware package
+
+`wasm/web/shareware/` holds Apogee's shareware release of v1.2 (episode 1)
+unmodified: `RAP.EXE`, `SETUP.EXE`, `RAP-HELP.EXE`, `FILE0000.GLB`, `FILE0001.GLB`,
+`CATALOG.EXE`, `DEALERS.EXE`, `ORDER.FRM`, `SWCBBS.EXE` and `VENDOR.DOC`. Its
+`VENDOR.DOC` lets anyone pass the program around online without written permission,
+on the conditions that every file of it is included and unchanged (3.A.1), no
+unauthorized changes are made to the game such as extra or different levels (3.A.3),
+and any advertising says "Apogee" (the page does).
+The page only reads the two `.GLB` files; the rest ships because the terms ask for
+the whole package. `wasm/.gitattributes` keeps git from converting line endings in
+it, and `pack-web.mjs` copies it byte for byte.
+
+Provenance: copied from the `web/shareware/` folder of a checkout of
+`arielkuzminski/raptor-web`. The five files `VENDOR.DOC` requires match its listed
+sizes (the 1994-10-01 build, which is the date of this repo's RAP12S sources);
+`CATALOG.EXE`, `DEALERS.EXE` and `ORDER.FRM` differ in size from the listed ones,
+which `VENDOR.DOC` allows for those four files (they are updated periodically). I
+have not compared any of it with Apogee's own archive. MD5: `FILE0000.GLB`
+`ce147893f54c1251c8c45aff7f312738`, `FILE0001.GLB` `370dade4b5f7153838e9bc8d150bacad`.
+The installer-made `SETUP.INI` and `APOGEE.BAT` are not part of the release and are
+not included; the page writes the same default `SETUP.INI` it uses for the full game.
+A missing `FILE_ID.DIZ` is harmless in the shareware game: it runs the same check as
+the full game but ignores a failure.
 
 Controls: the game's own. Arrows move, `Ctrl` fires, `Alt` special weapon,
 `Space` switches weapon (all rebindable in `SETUP.INI`), or steer with the mouse.
@@ -87,7 +121,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and `nuked-opl2-lite/`: the third-party Nuked OPL2 Lite (YM3812) emulator, unmodified (LGPL-2.1+, see its `NOTICE.md`). |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
-| `web/` | `index.html`, `host.js` (boot, video, input, saves), `keymap.js`, `store.js` (IndexedDB), `style.css`. |
+| `web/` | `index.html`, `host.js` (boot, video, input, saves), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
 
 ### Time and yielding
@@ -181,7 +215,9 @@ they took on a VGA card.
   module's in-memory file system at boot. DOS file names are case-insensitive and
   the game mixes cases (`FILE0001.GLB` vs `FILE0001.glb`, `setup.ini`), so lookups
   inside the game directory fall back to a case-insensitive match. `SETUP.INI` and
-  `CHARxxxx.FIL` are written back to IndexedDB when they change.
+  `CHARxxxx.FIL` are written back to IndexedDB when they change. The shareware
+  game keeps its own under an `sw/` key prefix, so the two games never read or
+  overwrite each other's settings and pilots.
 
 ### Edits to the original sources
 
@@ -202,4 +238,10 @@ would otherwise alias wasm linear memory.
   development refuses it ("root document not valid for pointer lock").
 * **Touch**: a finger acts as a left-button mouse; there are no on-screen keys.
 * `rand()` parity with Watcom's CRT (demo playback), golden-frame regression
-  tests, a Safari/Firefox pass (Asyncify path), per-version modules in the page.
+  tests, a Safari/Firefox pass (Asyncify path), modules for the 1.0 and 1.1 versions
+  in the page (v1.2 shareware and registered are there; the older ones need their
+  own data, whose GLB item ids differ).
+* **Shareware**: driven through the intro, menus, pilot creation and the hangar in a
+  Chromium browser (JSPI) and booted under Asyncify; the headless build reaches
+  mission frames. A mission has not been played by hand in the browser, and a saved
+  pilot file has not been round-tripped through the `sw/` store.
