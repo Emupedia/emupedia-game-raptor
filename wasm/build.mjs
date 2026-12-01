@@ -103,6 +103,10 @@ const units = [
   ...(web ? [
     { src: 'wasm/platform/web_host.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl2-lite/opl2.c', group: 'platform' },
+    { src: 'wasm/platform/audio/nuked-opl3/opl3.c', group: 'platform' },
+    { src: 'wasm/platform/audio/own-opl2/own_opl2.c', group: 'platform' },
+    { src: 'wasm/platform/audio/skynettx-opl3/sk_opl3.c', group: 'platform' },
+    { src: 'wasm/platform/audio/tinysoundfont/tsf_synth.c', group: 'platform' },
     { src: 'wasm/platform/audio/audio_engine.c', group: 'platform' },
     { src: 'wasm/platform/audio/audio_exports.c', group: 'platform' },
   ] : []),

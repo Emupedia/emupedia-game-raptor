@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Offline test bench for the audio engine (wasm/platform/audio): builds the
-// Nuked OPL2 Lite emulator, the MUS sequencer and the sample mixer for Node, then
-//   - checks the chip as driven here against known facts (pitch, multiplier, level,
-//     envelope), which also guards the register map and output scaling,
+// Nuked OPL2 Lite and Nuked OPL3 emulators plus skynettx/raptor's older copy of Nuked OPL3, the port's own OPL2 model and the
+// TinySoundFont synth (when a SoundFont is given), the MUS sequencer and the sample mixer for Node, then
+//   - checks each chip as driven here against known facts (pitch, multiplier, level,
+//     envelope), which also guards the register map and output scaling, that the
+//     chips are about equally loud, and that switching chips mid-note / mid-song works,
 //   - renders every song of FILE0000.GLB and reports length / level,
 //   - renders sound effects and checks length and panning,
 //   - writes WAV files and spectrograms to wasm/run/audio/ for inspection.
 //
-//   node wasm/tools/audio-test.mjs [--game=<folder with FILE0000.GLB>] [--seconds=30] [--wav]
+//   node wasm/tools/audio-test.mjs [--game=<folder with FILE0000.GLB>] [--soundfont=<.sf2>] [--seconds=30] [--wav]
 //
-// Needs the retail game data (read-only) for the song / effect checks.
+// Needs the retail game data (read-only) for the song / effect checks.  The SoundFont chip is checked
+// when a SoundFont is given (--soundfont, or wasm/gamedata/SoundFont.sf2); without one it is skipped.
 
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,10 +39,11 @@ fs.mkdirSync(buildDir, { recursive: true });
 const exported = ['malloc', 'free', 'ae_init', 'ae_set_rate', 'ae_set_genmidi', 'ae_set_gains', 'ae_mus_register',
   'ae_mus_unregister', 'ae_mus_play', 'ae_mus_stop', 'ae_mus_fadeout', 'ae_mus_chain', 'ae_mus_playing', 'ae_mus_master',
   'ae_sfx_channels', 'ae_sfx_play', 'ae_sfx_playing', 'ae_sfx_stop', 'ae_render', 'ae_stat',
-  'ae_test_opl_reset', 'ae_test_opl_write', 'ae_test_opl_mono'].map((n) => `_${n}`).join(',');
+  'ae_set_chip', 'ae_get_chip', 'ae_set_soundfont', 'ae_soundfont_loaded', 'ae_test_opl_reset', 'ae_test_opl_write', 'ae_test_opl_mono'].map((n) => `_${n}`).join(',');
 await new Promise((resolve, reject) => {
   const p = spawn(emcc, [
-    'wasm/platform/audio/nuked-opl2-lite/opl2.c', 'wasm/platform/audio/audio_engine.c', '-O2', '-o', path.join(buildDir, 'audio.js'),
+    'wasm/platform/audio/nuked-opl2-lite/opl2.c', 'wasm/platform/audio/nuked-opl3/opl3.c', 'wasm/platform/audio/own-opl2/own_opl2.c', 'wasm/platform/audio/skynettx-opl3/sk_opl3.c',
+    'wasm/platform/audio/tinysoundfont/tsf_synth.c', 'wasm/platform/audio/audio_engine.c', '-O2', '-o', path.join(buildDir, 'audio.js'),
     '-sMODULARIZE=1', '-sEXPORT_NAME=createAudio', '-sENVIRONMENT=node', '-sALLOW_MEMORY_GROWTH=1',
     `-sEXPORTED_FUNCTIONS=${exported}`, '-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF32',
   ], { cwd: root, env, stdio: 'inherit' });
@@ -47,9 +51,24 @@ await new Promise((resolve, reject) => {
 });
 const A = await createRequire(import.meta.url)(path.join(buildDir, 'audio.js'))();
 
+// The SoundFont chip is only checked when a SoundFont is given.
+const sfPath = opt('soundfont', path.join(root, 'wasm/gamedata/SoundFont.sf2'));
+let sfLoaded = false;
+if (fs.existsSync(sfPath)) {
+  const sf = fs.readFileSync(sfPath);
+  const sp = A._malloc(sf.length);
+  A.HEAPU8.set(sf, sp);
+  sfLoaded = A._ae_set_soundfont(sp, sf.length) === 1;
+  A._free(sp);
+  console.log(`SoundFont ${path.relative(root, sfPath)}: ${sfLoaded ? 'loaded' : 'NOT usable'} (${(sf.length / 1048576).toFixed(1)} MB)`);
+} else {
+  console.log('(no SoundFont: the SoundFont chip is not checked; pass --soundfont=<.sf2>)');
+}
+
 // ---- helpers -------------------------------------------------------------------------
 let failures = 0;
-const check = (ok, what, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}${detail ? '  ' + detail : ''}`); if (!ok) failures++; };
+let tag = '';                           // names the chip a check ran on
+const check = (ok, what, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'}  ${tag}${what}${detail ? '  ' + detail : ''}`); if (!ok) failures++; };
 
 function fft(re, im) {
   const n = re.length;
@@ -157,16 +176,26 @@ function spectrogram(file, mono, rate, maxWidth = 1400) {
 // The page asks for samples as soon as its audio device runs, which can be before the game has
 // called DMX_Init.  A chip that was never reset has a resampling ratio of 0 and used to hang the
 // whole page, so this runs in a child process with a time limit.
-{
+for (const kind of [0, 1, 2, 3]) {
   const code = `
     const A = await require(${JSON.stringify(path.join(buildDir, 'audio.js'))})();
+    A._ae_set_chip(${kind});
     A._ae_set_rate(44100);
     const p = A._malloc(1024 * 8);
     A._ae_render(p, 1024);
     process.stdout.write('rendered');
   `;
   const r = spawnSync(process.execPath, ['--input-type=commonjs', '-e', `(async () => { ${code} })()`], { timeout: 10000, encoding: 'utf8' });
-  check(r.status === 0 && r.stdout === 'rendered', 'rendering before any init call returns (no hang)', r.error ? String(r.error.code || r.error.message) : `exit ${r.status}`);
+  check(r.status === 0 && r.stdout === 'rendered', `rendering before any init call returns (no hang), chip ${kind}`, r.error ? String(r.error.code || r.error.message) : `exit ${r.status}`);
+}
+
+{
+  const code = `
+    const A = await require(${JSON.stringify(path.join(buildDir, 'audio.js'))})();
+    process.stdout.write(A._ae_set_chip(4) + ':' + A._ae_get_chip() + ':' + A._ae_soundfont_loaded());
+  `;
+  const r = spawnSync(process.execPath, ['--input-type=commonjs', '-e', `(async () => { ${code} })()`], { timeout: 10000, encoding: 'utf8' });
+  check(r.stdout === '0:0:0', 'the SoundFont chip is refused until a SoundFont is loaded, and the chip stays', r.stdout || String(r.error));
 }
 
 // ---- chip checks ------------------------------------------------------------------
@@ -183,50 +212,94 @@ function simpleTone({ fnum, block, mult = 1, carrierWave = 0, modTL = 63, fb = 0
   w(0xA0, fnum & 255); w(0xB0, 0x20 | (block << 2) | (fnum >> 8));
 }
 
-console.log('== OPL chip as driven here');
-chip(() => simpleTone({ fnum: 580, block: 4 }));
-let s = oplSamples(32768);
-let f = dominant(s, 49716, 4096);
-check(Math.abs(f - 440) < 3, 'A4 (fnum 580, block 4) sounds at 440 Hz', `measured ${f.toFixed(1)} Hz`);
-check(peak(s.subarray(4096)) > 0.1 && peak(s) < 0.14, 'full-level carrier peaks near 0.125', `peak ${peak(s).toFixed(3)}`);
+const CHIPS = [{ kind: 0, name: 'OPL2 Lite' }, { kind: 1, name: 'OPL3' }, { kind: 2, name: 'own model' },
+  { kind: 3, name: 'OPL3 (skynettx)' }, { kind: 4, name: 'SoundFont' }];   // index = kind
+const OPL_CHIPS = CHIPS.filter((c) => c.kind !== 4);          // the ones driven by OPL registers
+const ACTIVE = sfLoaded ? CHIPS : OPL_CHIPS;                  // the ones that can play a song here
+function chipChecks({ kind, name }) {
+  tag = `[${name}] `;
+  A._ae_set_chip(kind);
+  console.log('== OPL chip as driven here');
+  chip(() => simpleTone({ fnum: 580, block: 4 }));
+  let s = oplSamples(32768);
+  let f = dominant(s, 49716, 4096);
+  check(Math.abs(f - 440) < 3, 'A4 (fnum 580, block 4) sounds at 440 Hz', `measured ${f.toFixed(1)} Hz`);
+  check(peak(s.subarray(4096)) > 0.1 && peak(s) < 0.14, 'full-level carrier peaks near 0.125', `peak ${peak(s).toFixed(3)}`);
 
-chip(() => simpleTone({ fnum: 580, block: 4, mult: 2 }));
-s = oplSamples(32768);
-f = dominant(s, 49716, 4096);
-check(Math.abs(f - 880) < 6, 'multiplier 2 doubles the frequency', `measured ${f.toFixed(1)} Hz`);
+  chip(() => simpleTone({ fnum: 580, block: 4, mult: 2 }));
+  s = oplSamples(32768);
+  f = dominant(s, 49716, 4096);
+  check(Math.abs(f - 880) < 6, 'multiplier 2 doubles the frequency', `measured ${f.toFixed(1)} Hz`);
 
-chip(() => simpleTone({ fnum: 580, block: 4 }));
-s = oplSamples(8192);
-const level = rms(s.subarray(4096));
-w(0x40, 63 - 0);                                            // quiet modulator stays quiet
-w(0x43, 0x10);                                              // carrier TL 16 -> 12 dB down
-s = oplSamples(8192);
-const level2 = rms(s.subarray(4096));
-check(Math.abs(20 * Math.log10(level2 / level) + 12) < 1.0, 'carrier total level 16 attenuates 12 dB', `${(20 * Math.log10(level2 / level)).toFixed(1)} dB`);
+  chip(() => simpleTone({ fnum: 580, block: 4 }));
+  s = oplSamples(8192);
+  const level = rms(s.subarray(4096));
+  w(0x40, 63 - 0);                                            // quiet modulator stays quiet
+  w(0x43, 0x10);                                              // carrier TL 16 -> 12 dB down
+  s = oplSamples(8192);
+  const level2 = rms(s.subarray(4096));
+  check(Math.abs(20 * Math.log10(level2 / level) + 12) < 1.0, 'carrier total level 16 attenuates 12 dB', `${(20 * Math.log10(level2 / level)).toFixed(1)} dB`);
 
-chip(() => simpleTone({ fnum: 580, block: 4, modTL: 0, fb: 0 }));
-s = oplSamples(32768);
-let fm = 0;
-{ const re = new Float64Array(16384), im = new Float64Array(16384); for (let i = 0; i < 16384; i++) re[i] = s[4096 + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 16384)); fft(re, im); let tot = 0, fund = 0; for (let i = 1; i < 8192; i++) { const m = Math.hypot(re[i], im[i]); tot += m; if (Math.abs((i * 49716) / 16384 - 440) < 30) fund += m; } fm = 1 - fund / tot; }
-check(fm > 0.3, 'strong FM modulation spreads energy into sidebands', `${(fm * 100).toFixed(0)}% outside the fundamental`);
+  chip(() => simpleTone({ fnum: 580, block: 4, modTL: 0, fb: 0 }));
+  s = oplSamples(32768);
+  let fm = 0;
+  { const re = new Float64Array(16384), im = new Float64Array(16384); for (let i = 0; i < 16384; i++) re[i] = s[4096 + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 16384)); fft(re, im); let tot = 0, fund = 0; for (let i = 1; i < 8192; i++) { const m = Math.hypot(re[i], im[i]); tot += m; if (Math.abs((i * 49716) / 16384 - 440) < 30) fund += m; } fm = 1 - fund / tot; }
+  check(fm > 0.3, 'strong FM modulation spreads energy into sidebands', `${(fm * 100).toFixed(0)}% outside the fundamental`);
 
-// envelope: slow decay then release
-chip(() => {
-  simpleTone({ fnum: 580, block: 4 });
-  w(0x63, 0xA8);                                            // attack 10, decay 8
-  w(0x83, 0x4A);                                            // sustain level 4, release 10
-  w(0xB0, 0x20 | (4 << 2) | (580 >> 8));
-});
+  // envelope: slow decay then release
+  chip(() => {
+    simpleTone({ fnum: 580, block: 4 });
+    w(0x63, 0xA8);                                            // attack 10, decay 8
+    w(0x83, 0x4A);                                            // sustain level 4, release 10
+    w(0xB0, 0x20 | (4 << 2) | (580 >> 8));
+  });
+  {
+    w(0xB0, 0x00 | (4 << 2) | (580 >> 8)); w(0xB0, 0x20 | (4 << 2) | (580 >> 8));   // retrigger
+    const seg = (n) => rms(oplSamples(n));
+    const early = seg(2000); seg(20000);
+    const late = seg(8000);
+    check(late < early, 'decay lowers the level after the attack', `${early.toFixed(4)} -> ${late.toFixed(4)}`);
+    w(0xB0, (4 << 2) | (580 >> 8));
+    seg(60000);
+    const rel = seg(4000);
+    check(rel < late * 0.2, 'release fades the note after key-off', `${late.toFixed(4)} -> ${rel.toFixed(4)}`);
+  }
+}
+for (const c of OPL_CHIPS) chipChecks(c);
+tag = '';
+A._ae_set_chip(0);
+
+console.log('\n== the chips against each other');
 {
-  w(0xB0, 0x00 | (4 << 2) | (580 >> 8)); w(0xB0, 0x20 | (4 << 2) | (580 >> 8));   // retrigger
-  const seg = (n) => rms(oplSamples(n));
-  const early = seg(2000); seg(20000);
-  const late = seg(8000);
-  check(late < early, 'decay lowers the level after the attack', `${early.toFixed(4)} -> ${late.toFixed(4)}`);
-  w(0xB0, (4 << 2) | (580 >> 8));
-  seg(60000);
-  const rel = seg(4000);
-  check(rel < late * 0.2, 'release fades the note after key-off', `${late.toFixed(4)} -> ${rel.toFixed(4)}`);
+  A._ae_set_rate(49716);                                      // the chip's native rate: no resampling
+  const tone = (kind) => { A._ae_set_chip(kind); A._ae_init(); A._ae_test_opl_reset(49716); simpleTone({ fnum: 580, block: 4 }); };
+  const level = [];
+  for (const c of OPL_CHIPS) { tone(c.kind); oplSamples(8192); level.push(rms(oplSamples(16384))); }
+  for (const c of OPL_CHIPS.slice(1)) {
+    const dB = 20 * Math.log10(level[c.kind] / level[0]);
+    check(Math.abs(dB) < 1.0, `${c.name} is as loud as OPL2 Lite for the same tone`, `${dB.toFixed(2)} dB`);
+  }
+
+  for (const [from, to] of [[0, 1], [1, 0], [0, 2], [2, 0], [1, 2], [2, 1], [0, 3], [3, 0], [1, 3], [3, 2]]) {
+    tone(from); oplSamples(12000);
+    const before = rms(oplSamples(8192));
+    A._ae_set_chip(to);
+    check(A._ae_get_chip() === to, `ae_get_chip reports chip ${to} after switching from ${from}`);
+    oplSamples(8192);                                         // the sounding note starts again from its attack
+    const after = oplSamples(32768);
+    const hz = dominant(after, 49716, 4096);
+    const dd = 20 * Math.log10(rms(after.subarray(4096)) / before);
+    check(Math.abs(hz - 440) < 3 && Math.abs(dd) < 1.0, `switching ${CHIPS[from].name} -> ${CHIPS[to].name} keeps the sounding note`, `${hz.toFixed(1)} Hz, ${dd.toFixed(2)} dB`);
+  }
+
+  tone(0);
+  for (let i = 0; i < 300; i++) { A._ae_set_chip(i % 4); oplSamples(97); }
+  check(A._ae_get_chip() === 3 && peak(oplSamples(4096)) > 0.01, 'switching 300 times while rendering completes and leaves the note sounding');
+  A._ae_set_chip(2); A._ae_init();
+  check(A._ae_get_chip() === 2, 'the chosen chip survives ae_init');
+  A._ae_set_chip(7);
+  check(A._ae_get_chip() === 0, 'an unknown chip number selects OPL2 Lite');
+  A._ae_set_rate(44100);
 }
 
 // ---- game data -----------------------------------------------------------------------------------
@@ -265,7 +338,9 @@ for (const it of songs) {
 }
 
 console.log('\n== chunking and cost');
-{
+for (const c of ACTIVE) {
+  tag = `[${c.name}] `;
+  A._ae_set_chip(c.kind);
   const rap3 = glb.read(glb.items.find((x) => x.name === 'RAP3_MUS'));
   const fresh = () => {
     A._ae_init(); A._ae_set_rate(RATE); A._ae_set_genmidi(toHeap(gm), gm.length); A._ae_set_gains(musicGain, 0.55);
@@ -294,7 +369,44 @@ console.log('\n== chunking and cost');
   fresh();
   const t0 = performance.now();
   renderStereo(RATE * 4);
-  console.log(`      render cost: ${((performance.now() - t0) / 4).toFixed(1)} ms of CPU per second of audio (Node, music + OPL)`);
+  console.log(`      render cost: ${((performance.now() - t0) / 4).toFixed(1)} ms of CPU per second of audio (Node, music + ${c.name})`);
+}
+tag = '';
+A._ae_set_chip(0);
+
+
+console.log('\n== the chips on real songs');
+{
+  const secs = 10;
+  const play = (name, kind, switchAt = -1, kindAfter = 0) => {
+    const data = glb.read(glb.items.find((x) => x.name === name));
+    A._ae_set_chip(kind); A._ae_init(); A._ae_set_rate(RATE); A._ae_set_genmidi(toHeap(gm), gm.length); A._ae_set_gains(musicGain, 0.55);
+    A._ae_mus_play(A._ae_mus_register(toHeap(data)), 127, 0);
+    const first = renderStereo(Math.floor((switchAt < 0 ? secs : switchAt) * RATE)).L;
+    if (switchAt < 0) return first;
+    A._ae_set_chip(kindAfter);
+    const rest = renderStereo(Math.floor((secs - switchAt) * RATE)).L;
+    return Float32Array.from([...first, ...rest]);
+  };
+  const half = (a) => a.subarray(a.length >> 1);
+  for (const name of ['MAINMENU_MUS', 'RAP1_MUS', 'RAP3_MUS']) {
+    const rendered = ACTIVE.map((c) => play(name, c.kind));
+    for (const c of ACTIVE.slice(1)) {
+      const dB = 20 * Math.log10(rms(rendered[c.kind]) / rms(rendered[0]));
+      // The OPL emulations agree closely; a General MIDI font is a different instrument set, so it only has to be
+      // in the same ballpark per song (its trim centres the median of all 16 songs, within about a dB).
+      const tol = c.kind === 4 ? 14 : 2.0;
+      check(Math.abs(dB) < tol && peak(rendered[0]) > 0.05 && peak(rendered[c.kind]) > 0.05 && peak(rendered[c.kind]) <= 1.0, `${name.padEnd(13)} ${c.name} is ${c.kind === 4 ? 'in the same ballpark as' : 'about as loud as'} OPL2 Lite`, `${dB.toFixed(2)} dB, peaks ${peak(rendered[0]).toFixed(2)} / ${peak(rendered[c.kind]).toFixed(2)}`);
+    }
+  }
+  const pairs = [[0, 1], [1, 2], [2, 3], [3, 0], ...(sfLoaded ? [[0, 4], [4, 2], [3, 4], [4, 0]] : [])];
+  for (const [from, to] of pairs) {
+    const ref = play('RAP3_MUS', to);
+    const sw = play('RAP3_MUS', from, secs / 2, to);
+    const dd = 20 * Math.log10(rms(half(sw)) / rms(half(ref)));
+    check(peak(half(sw)) > 0.05 && Math.abs(dd) < 2.0, `RAP3_MUS keeps playing after a switch ${CHIPS[from].name} -> ${CHIPS[to].name} mid-song`, `second half ${dd.toFixed(2)} dB from ${CHIPS[to].name} alone`);
+  }
+  A._ae_set_chip(0);
 }
 
 console.log('\n== effects');
