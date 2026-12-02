@@ -24,10 +24,13 @@ enum {
     SC_DEPIXEL,     /* Depixelizing Pixel Art (Kopf, Lischinski; Kreuzer; Esser), 2x here */
     SC_DEPIXEL4,    /* the same at 4x: smoother, and about twice as slow */
     SC_CLEANEDGE,   /* cleanEdge by torcado (MIT): clean diagonals and 2:1 slopes, 2x here */
+    SC_HQ3X,        /* hq3x (Maxim Stepin), 3x */
+    SC_HQ4X,        /* hq4x (Maxim Stepin), 4x */
     SC_COUNT
 };
 
-/* dst gets 2w x 2h pixels (4w x 4h for SC_DEPIXEL4); w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size is not supported. */
+/* dst gets 2w x 2h pixels (3w x 3h for SC_HQ3X, 4w x 4h for SC_HQ4X and SC_DEPIXEL4); w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size
+ * is not supported. */
 int sc_scale(int algo, const uint32_t *src, int w, int h, uint32_t *dst);
 
 /* Depixelizing Pixel Art (depixel.c): the result is scale x scale times as large (1 to 4); w and h at least 2.  Returns 0 when it cannot. */
