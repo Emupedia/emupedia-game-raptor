@@ -193,7 +193,7 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 /* ---- The bar over the bottom of the picture (web/bar.js) -------------------------------------------------------------------------
  * One row of icon buttons on a gradient, as in EmulatorJS: it shows when the pointer is near the bottom edge and hides a few seconds
  * later.  A button's explanation is a bubble above it; the settings (the dropdowns of the page) are a panel that opens above the bar. */
-/* The UI size (the slider of the settings, web/bar.js, kept in the browser): --ui on the frame is 1 at 100%; every size of the bar, its bubbles and the panel is a
+/* The UI Scale (the slider of the settings, web/bar.js, kept in the browser): --ui on the frame is 1 at 100%; every size of the bar, its bubbles and the panel is a
  * number of --u, which is one pixel times that, so the whole of it grows and shrinks together (real sizes, not a transform: what the page measures stays true). */
 .frame { --u: calc(1px * var(--ui, 1)); }
 .bar {
@@ -254,8 +254,18 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .tip-help { display: block; margin-top: calc(2 * var(--u)); font-size: calc(12 * var(--u)); font-weight: 400; color: #4a545b; }
 
 .vol-group { display: flex; align-items: center; flex: none; }
-.vol { width: 0; height: calc(16 * var(--u)); margin: 0; opacity: 0; accent-color: var(--accent); transition: width .25s ease, opacity .25s ease, margin .25s ease; }
-.vol-group:hover .vol, .vol-group:focus-within .vol { width: calc(84 * var(--u)); margin: 0 calc(6 * var(--u)) 0 calc(2 * var(--u)); opacity: 1; }
+.vol { width: 0; height: calc(20 * var(--u)); margin: 0; opacity: 0; pointer-events: none; transition: width .25s ease, opacity .25s ease, margin .25s ease; }   /* (closed, its thumb sticks out of the zero width over the sound button: it takes no mouse events then) */
+.vol-group:hover .vol, .vol-group:focus-within .vol { width: calc(84 * var(--u)); margin: 0 calc(6 * var(--u)) 0 calc(2 * var(--u)); opacity: 1; pointer-events: auto; }
+
+
+/* The range inputs (the volume in the bar, the UI Scale in the settings), drawn here so that the track, the thumb and the filled part grow with the UI Scale: a native one keeps
+ * its own thin size.  The filled part is --p of the input (a percentage that bar.js keeps).  One rule for each engine: a selector one engine does not know drops the whole rule. */
+.vol, .pop .prange input { --track: calc(6 * var(--u)); --thumb: calc(16 * var(--u)); -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+.vol::-webkit-slider-runnable-track, .pop .prange input::-webkit-slider-runnable-track { height: var(--track); border-radius: var(--track); background: linear-gradient(to right, var(--accent) var(--p, 0%), rgba(255, 255, 255, .24) var(--p, 0%)); }
+.vol::-webkit-slider-thumb, .pop .prange input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--track) - var(--thumb)) / 2); border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 calc(2 * var(--u)) rgba(0, 0, 0, .4); }
+.vol::-moz-range-track, .pop .prange input::-moz-range-track { height: var(--track); border-radius: var(--track); background: rgba(255, 255, 255, .24); }
+.vol::-moz-range-progress, .pop .prange input::-moz-range-progress { height: var(--track); border-radius: var(--track); background: var(--accent); }
+.vol::-moz-range-thumb, .pop .prange input::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 calc(2 * var(--u)) rgba(0, 0, 0, .4); }
 
 /* the settings panel */
 .pop {
@@ -279,12 +289,20 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .pop .rv { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8d97a5; }
 .pop .prow:hover .rv, .pop .prow:focus-visible .rv { color: inherit; }
 .pop .prow[aria-disabled="true"]:hover .rv { color: #8d97a5; }
+/* the switch of a toggle row (Widescreen filler, Quick fades, Sub-pixel scroll, Keep game bar visible): aria-checked of the row says whether it is on */
+.pop .sw { position: relative; flex: none; width: calc(38 * var(--u)); height: calc(22 * var(--u)); margin-left: auto; border-radius: calc(11 * var(--u)); background: rgba(255, 255, 255, .24); transition: background .15s ease; }
+.pop .sw::after { content: ""; position: absolute; top: calc(3 * var(--u)); left: calc(3 * var(--u)); width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: #fff; box-shadow: 0 1px calc(2 * var(--u)) rgba(0, 0, 0, .4); transition: transform .15s ease, background .15s ease; }
+.pop [aria-checked="true"] .sw { background: var(--accent); }
+.pop [aria-checked="true"] .sw::after { transform: translateX(calc(16 * var(--u))); }
+.pop .prow:hover .sw, .pop .prow:focus-visible .sw { background: rgba(26, 19, 5, .3); }
+.pop .prow:hover[aria-checked="true"] .sw, .pop .prow:focus-visible[aria-checked="true"] .sw { background: var(--accent-ink); }
+.pop .prow:hover[aria-checked="true"] .sw::after, .pop .prow:focus-visible[aria-checked="true"] .sw::after { background: var(--accent); box-shadow: none; }
 .pop .pinfo { display: flex; align-items: baseline; gap: calc(10 * var(--u)); min-height: calc(28 * var(--u)); padding: calc(5 * var(--u)) calc(10 * var(--u)); border-radius: calc(5 * var(--u)); }
 .pop .pinfo:hover { background: rgba(255, 255, 255, .06); }
 .pop .pinfo .rv { color: #cfd4da; font-variant-numeric: tabular-nums; }
 .pop .prange { display: flex; align-items: center; gap: calc(10 * var(--u)); min-height: calc(32 * var(--u)); padding: calc(5 * var(--u)) calc(10 * var(--u)); border-radius: calc(5 * var(--u)); }
 .pop .prange:hover { background: rgba(255, 255, 255, .06); }
-.pop .prange input { flex: 1; min-width: 0; height: calc(18 * var(--u)); margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pop .prange input { flex: 1; min-width: 0; height: calc(24 * var(--u)); margin: 0; }
 .pop .prange input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pop .prange .rv { flex: none; min-width: 3.4em; margin-left: 0; text-align: right; color: #cfd4da; font-variant-numeric: tabular-nums; }
 .pop .listen .rv { color: var(--accent); font-weight: 600; }
@@ -353,7 +371,7 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 }
 @media (hover: none) {
   .tip { display: none; }
-  .vol { width: calc(64 * var(--u)); margin: 0 calc(6 * var(--u)) 0 calc(2 * var(--u)); opacity: 1; }
+  .vol { width: calc(64 * var(--u)); margin: 0 calc(6 * var(--u)) 0 calc(2 * var(--u)); opacity: 1; pointer-events: auto; }
 }
 
 /* The frames-per-second counter (host.js; data-fps of the frame is off, bar, tl, tr, bl or br).  Over the picture it shows for the four corners, always;
