@@ -104,6 +104,7 @@ const units = [
   ...(web ? [
     { src: 'wasm/platform/web_host.c', group: 'platform' },
     { src: 'wasm/platform/scalers/scalers.c', group: 'platform' },
+    { src: 'wasm/platform/scalers/depixel.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl2-lite/opl2.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl3/opl3.c', group: 'platform' },
     { src: 'wasm/platform/audio/own-opl2/own_opl2.c', group: 'platform' },

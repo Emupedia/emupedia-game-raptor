@@ -127,7 +127,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
 | `platform/platform.c` | Emulated hardware: VGA DAC and a 70 Hz retrace bit, keyboard controller + IRQ1 vector, INT 10h/33h (mouse driver position and callback), DPMI memory, and the timer-service scheduler. |
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
-| `platform/scalers/` | The pixel-art scalers of the Scaling dropdown (EPX, MMPX, xBR, HQ2x, bilinear): C ports of the JavaScript in quadplay's `tools/scalepix.html`, `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares them with that JavaScript, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`. |
+| `platform/scalers/` | The pixel-art scalers of the Scaling dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
@@ -201,10 +201,33 @@ they took on a VGA card.
     (scalepix's, shifted half a pixel, and the unbiased one that is averaged with the
     picture) make new colours. scalepix's "nearest" is Sharp scaling itself, and its half-size
     scalers shrink and have no use here.
+  - **More classic scalers** (the same group): *Eagle* (Dirk Stevens: a corner takes the colour of
+    the three pixels around it when they agree, so it only uses colours of the picture) and the
+    three of Derek Liauw Kie Fa ("Kreed"), *2xSaI*, *Super 2xSaI* and *Super Eagle*, which look
+    along the diagonals and blend (they make new colours). They are translations of DOSBox's `render_templates_sai.h` and give the same pixels
+    as it on opaque pictures; with transparency (the information bar) the blends weigh a colour
+    by its alpha, which DOSBox's code, made for opaque screens, has no rule for.
+  - **Depixelizing Pixel Art** (its own group, *2x* and *4x*): Kopf and Lischinski's
+    algorithm (SIGGRAPH 2011) does not look at a pixel's neighbours for a rule but turns the
+    whole picture into smooth shapes: it links pixels of similar colour (including the diagonals,
+    removing the ones that cross by the heuristics of the paper: curves, islands, sparse pixels),
+    draws the borders between the regions as splines whose points are moved to make them as
+    smooth as possible, and renders the regions with a Gaussian weighting at the size asked for.
+    `platform/scalers/depixel.c` follows Jimb Esser's JavaScript, depixel-js (itself Felix Kreuzer's
+    GPU version of the paper's algorithm), and gave the same pixels as it on 46 pictures at 2x and 9
+    each at 1x, 3x and 4x. The 4x choice is the same algorithm drawn four times as large per side:
+    smoother curves, for twice the work. **It is slow**: about 90 to 160 ms for a 320x200 picture at 2x
+    and 235 to 330 ms at 4x in Node (rasterizing is 85% of it), against 1 to 12 ms for the others.
+    There is no incremental path as for the others, because where it joins pixels depends on curves of any
+    length: a changed place cannot be redone alone, so a picture is made as a whole or, when it is the
+    same as the last one, not at all. Menus and other still screens cost nothing after the first
+    picture. In a mission the page makes a few pictures a second (the game's demo mission in Chromium under
+    test automation: 3 a second at 2x, 1 to 2 at 4x, with the game at 7 and 2 to 5 steps a second instead of 23), and the game itself slows down with it because it runs on the same thread:
+    this is for looking at the art, not for playing. A worker would free the game (not done).
   - The scalers are C in the module (`platform/scalers/scalers.c`), not JavaScript, because
     they run for every picture at the display rate. Each is meant to give the very same
     pixels as the JavaScript it comes from, and `node wasm/tools/scaler-test.mjs` checks
-    that: all seven were identical on 61 pictures (random pictures of few colours at odd
+    that: all of them were identical on 61 pictures (random pictures of few colours at odd
     sizes, drawn ones with transparency and half-transparent pixels, and 14 frames of the
     game's own demo missions). The information bar of the sub-pixel scroll goes through the
     same scaler on its own, with transparency, once per game tick.
@@ -216,21 +239,42 @@ they took on a VGA card.
     (mean 11.7; 30 ms in one picture of ten, when the ground steps). With Smooth (display rate) at 144 Hz
     everything but xBR kept up (144 pictures a second; xBR about 72). The page also does not
     make pictures so often that it spends more than two thirds of its time on them (the game
-    runs on the same thread), so a slow scaler means fewer pictures, not a slower game. In
+    runs on the same thread), so a slow scaler means fewer pictures, not a slower game (up to depixelizing,
+    whose single picture takes longer than that rule can make up for). In
     Node, outside the incremental path, a picture costs 0.6 / 3 / 11 / 5 ms (EPX / MMPX / xBR /
     HQ2x).
   - What is not here: xBR's 3x and 4x, which the same JavaScript has but scalepix does not use,
-    and any GPU path. The reference JavaScript is read from your own `quadplay.git` checkout
-    when the test is run; it is not copied into this repository, but the code ported from it
-    is (see `NOTICE.md`; HQ2x is LGPL 3 or later, the others MIT).
+    the vectorized (SVG-like) output of the depixelizing paper, and any GPU path. The references
+    (scalepix, DOSBox's header, depixel-js) are read from your own checkouts when the test is run
+    (`--scalepix=`, `--dosbox-sai=`, `--depixel-js=`); they are not copied into this repository,
+    but the code ported from them is (see `NOTICE.md`; HQ2x is LGPL 3 or later, 2xSaI and its
+    relatives GPL 2 or later, the others MIT).
 * **Scanlines** (a dropdown, remembered per browser, off by default; the old on/off button's
   "on" became the first choice):
   - *CRT scanlines (soft)* draw a dark gap in the lower part of every row of the game's picture
     over the finished picture, as a CRT showed it. They are drawn on the big canvas (at least
     4 canvas rows to a game row, so the lines line up with the game's rows at any size), after
-    the playfield has been moved by the sub-pixel scroll, so the lines stay where they are while
-    the ground slides under them. The browser's smoothing is turned on for them whatever the
-    Scaling choice, or the lines would come out uneven.
+    the playfield has been moved by the sub-pixel scroll. The playfield's lines move down with the
+    ground (a user found that lines fixed to the screen seemed to be lost while the ground
+    scrolled: measured, the mask was intact in every picture, 0.442 between the darkest and the
+    brightest row of the playfield for any shift, so that was how it looked, with the ground
+    cutting through the fixed lines at a new place each picture; on the monitor the game was made
+    for, the ground moved a whole row at a time and its rows always had their own gap). The
+    sides, the few rows the moved playfield leaves at the top and the information bar keep lines
+    fixed on the picture's own grid; the bar gets its lines once per game tick in an offscreen
+    canvas. The darkest row of the playfield was checked to follow the shift in all 36 pictures
+    sampled. With the sub-pixel scroll off the ground steps by whole rows, and lines that stay on
+    those steps are fixed on the screen, which is no different from the first version (the user
+    saw the same loss there): so there the lines glide with the ground's average movement,
+    `wasm_interp_phase()` (how far through one row of ground movement the picture is), while the
+    ground itself still steps; they are a little out of step with the rows in between. To get
+    the playfield apart from the information bar, the module makes its pictures in layers
+    whenever the sub-pixel scroll is on or the page has asked for them (`wasm_interp_follow`,
+    for these lines), with the playfield not moved when the scroll is off. The lines stay fixed
+    when the frame rate is Original (nothing scrolls between the game's own frames) and when the
+    screen shakes. The fake and aperture-grille choices below are fixed to the
+    screen by design. The browser's smoothing is turned on for the CRT lines whatever the Scaling
+    choice, or the lines would come out uneven.
   - *Fake scanlines 50 / 75 / 100 %* make every other row of your screen black, at that
     strength, as a mask over whatever is shown. *Aperture grille 50 / 75 / 100 %* are the same
     scanlines plus the vertical red, green and blue stripes of a Trinitron-type tube at the same
@@ -256,7 +300,12 @@ they took on a VGA card.
   its own shape (4:3 or 16:10) in the middle and a blurred, darkened copy of it fills the
   sides, the way raptor-web presents the game. The copy is a 64x40 canvas the page draws
   from the picture each time it changes and the browser blurs; fullscreen uses the whole
-  screen whatever its shape. "Stretch to fill" shows no sides, by definition.
+  screen whatever its shape. "Stretch to fill" shows no sides, by definition. (Fullscreen
+  with Widescreen once showed only the blurred copy over the whole screen: out of fullscreen the
+  picture is absolutely positioned and so paints over the also positioned backdrop, in fullscreen
+  it sits in the grid and the backdrop painted over it; `style.css` now positions it there too.
+  Headless Chromium refuses fullscreen, so this was reproduced and checked with the
+  `:fullscreen` rules copied to a class, not in a real fullscreen.)
 * **Frame rate** (a dropdown, remembered per browser, *Smooth (display rate)* by default) draws
   more than the game's 23.3 pictures a second during a mission: *Smooth 60 fps*, *120 fps*
   or *display rate*; *Original (23 fps)* shows only what the game presents. The game logic is untouched and presents when it always did; this is the

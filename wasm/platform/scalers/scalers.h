@@ -17,10 +17,19 @@ enum {
     SC_HQ2X,        /* hq2x (Maxim Stepin) */
     SC_BILINEAR,    /* bilinear, shifted half a pixel down and right as in scalepix */
     SC_UBILINEAR,   /* bilinear without the shift, averaged with the picture */
+    SC_EAGLE,       /* Eagle 2x (Dirk Stevens) */
+    SC_2XSAI,       /* 2xSaI (Derek Liauw Kie Fa, "Kreed") */
+    SC_SUPER2XSAI,  /* Super 2xSaI (Kreed) */
+    SC_SUPEREAGLE,  /* Super Eagle (Kreed) */
+    SC_DEPIXEL,     /* Depixelizing Pixel Art (Kopf, Lischinski; Kreuzer; Esser), 2x here */
+    SC_DEPIXEL4,    /* the same at 4x: smoother, and about twice as slow */
     SC_COUNT
 };
 
-/* dst gets 2w x 2h pixels; w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size is not supported. */
+/* dst gets 2w x 2h pixels (4w x 4h for SC_DEPIXEL4); w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size is not supported. */
 int sc_scale(int algo, const uint32_t *src, int w, int h, uint32_t *dst);
+
+/* Depixelizing Pixel Art (depixel.c): the result is scale x scale times as large (1 to 4); w and h at least 2.  Returns 0 when it cannot. */
+int sc_depixel(const uint32_t *src, int w, int h, int scale, uint32_t *dst);
 
 #endif
