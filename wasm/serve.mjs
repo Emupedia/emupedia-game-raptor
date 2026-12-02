@@ -71,6 +71,8 @@ http.createServer((req, res) => {
   if ((m = /^\/raptor\/(registered|shareware)\/([\w.-]+)\/(raptor\.js|raptor\.wasm)$/.exec(p))) {
     return sendFile(res, path.join(here, 'build', tagFor(m[1], m[2]), m[3]));
   }
+  // the module of the depixelizing worker (web/depixel-worker.js loads it; node wasm/build-depixel.mjs makes it)
+  if (p === '/depixel.js') return sendFile(res, path.join(here, 'build', 'depixel', 'depixel.js'));
   // the shareware package that ships with the page (web/shareware/, Apogee's files as released)
   if ((m = /^\/shareware\/([\w.-]+)$/.exec(p)) && fs.existsSync(path.join(webDir, 'shareware', m[1]))) {
     return sendFile(res, path.join(webDir, 'shareware', m[1]));

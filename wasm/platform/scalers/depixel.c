@@ -15,6 +15,13 @@
 #include <string.h>
 #include "scalers.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#define DP_EXPORT EMSCRIPTEN_KEEPALIVE
+#else
+#define DP_EXPORT
+#endif
+
 #define EDGE_HORVERT        16
 #define EDGE_DIAGONAL_ULLR  32
 #define EDGE_DIAGONAL_LLUR  64
@@ -1555,6 +1562,38 @@ static void gauss_rasterize(const uint32_t *src, int w, int h, const sim_t *sim,
 }
 
 /* ---- entry point --------------------------------------------------------------------------------------------------------------- */
+
+/* The graph stages alone (everything before the rendering), for a renderer that draws the result on the graphics card: the card gets the
+ * final similarity graph (the g channel of the (2w+1) x (2h+1) grid), and the nodes of the cell graph with their corrected positions, flags and
+ * neighbours, which is all the rendering below reads.  Returns the number of nodes, 0 when the picture does not fit. */
+static int dp_graph_count;
+
+DP_EXPORT int sc_depixel_graph(const uint32_t *src, int w, int h)
+{
+    sim_t s0, s1, s2;
+    cell_t cell;
+
+    if (w < 2 || h < 2 || w > SC_MAXW || h > SC_MAXH)
+        return 0;
+    s0.r = sim_buf_r[0]; s0.g = sim_buf_g[0];
+    s1.r = sim_buf_r[1]; s1.g = sim_buf_g[1];
+    s2.r = sim_buf_r[2]; s2.g = sim_buf_g[2];
+    build_similarity(src, w, h, 255.0 / 255, &s0);
+    valence_update(&s0, &s1);
+    eliminate_crossings(&s1, &s2);
+    valence_update(&s2, &s0);
+    compute_cell_graph(src, w, h, &s0, &cell);
+    optimize_cell_graph(&cell);
+    compute_corrected_positions(&cell, cg_opt);
+    dp_graph_count = cell.count;
+    return dp_graph_count;
+}
+
+DP_EXPORT const uint8_t *sc_depixel_sim(void)   { return sim_buf_g[0]; }    /* (2w+1) x (2h+1) bytes: the edges of every pixel */
+DP_EXPORT const float *sc_depixel_pos(void)     { return cg_cor; }          /* x, y of every node */
+DP_EXPORT const int *sc_depixel_flags(void)     { return cg_flags; }
+DP_EXPORT const int *sc_depixel_nb(void)        { return cg_nb; }           /* north, east, south, west neighbour of every node (-1: none) */
+DP_EXPORT int sc_depixel_count(void)            { return dp_graph_count; }
 
 int sc_depixel(const uint32_t *src, int w, int h, int scale, uint32_t *dst)
 {

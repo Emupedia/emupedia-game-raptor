@@ -23,6 +23,7 @@ enum {
     SC_SUPEREAGLE,  /* Super Eagle (Kreed) */
     SC_DEPIXEL,     /* Depixelizing Pixel Art (Kopf, Lischinski; Kreuzer; Esser), 2x here */
     SC_DEPIXEL4,    /* the same at 4x: smoother, and about twice as slow */
+    SC_CLEANEDGE,   /* cleanEdge by torcado (MIT): clean diagonals and 2:1 slopes, 2x here */
     SC_COUNT
 };
 

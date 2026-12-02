@@ -38,6 +38,7 @@
         <canvas id="backdrop" width="64" height="40" aria-hidden="true"></canvas>
         <canvas id="screen" width="320" height="200" tabindex="0" aria-label="Raptor game screen"></canvas>
         <canvas id="scanmask" aria-hidden="true"></canvas>
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
         <div id="overlay" class="overlay" hidden>
           <h2 id="overlay-title">Game ended</h2>
           <pre id="overlay-text"></pre>
@@ -59,15 +60,15 @@
           </select>
         </label>
         <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the whole playfield is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid, the information bar stays still). Needs a Smooth frame rate.">Sub-pixel scroll</button>
-        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses). The pixel-art scalers (MMPX, EPX, xBR, HQ2x, bilinear: the algorithms of quadplay's scalepix; Eagle, 2xSaI, Super 2xSaI and Super Eagle from the 1990s emulators) first enlarge the picture 2x by their own rules, rounding corners and diagonals instead of copying pixels, and then go through the same sharp step. MMPX, EPX and Eagle only use colours of the picture; xBR can blend edges; HQ2x, the SaI scalers and the bilinear ones make new colours. Depixelizing Pixel Art (Kopf and Lischinski 2011, in the GPU form of Kreuzer) turns the pixels into smooth vector regions and draws those at 2x or 4x: the most faithful of all to the shapes in the sprites, but it takes 100 to 300 ms a picture, so it suits the menus and a slow, patient look at a mission, not fast play (the pictures per second drop to a handful).">
-          <span>Scaling</span>
-          <select id="scaling" aria-label="Scaling">
+        <label class="pick" title="How the 320x200 picture is enlarged (numpad + and - go to the next and the previous choice). Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses). The pixel-art scalers (MMPX, EPX, xBR, HQ2x, bilinear: the algorithms of quadplay's scalepix; Eagle, 2xSaI, Super 2xSaI and Super Eagle from the 1990s emulators; cleanEdge by torcado, made for rotating sprites; xBRZ, Super-xBR and ScaleFX from the shaders of libretro, which need the WebGL, WebGL 2 or WebGPU renderer; ScaleFX, Sp00kyFox's edge interpolation for pixel art, fills 3x3 pixels for each pixel with copies of the pixel itself or of a neighbour, so it only uses colours of the picture and needs float textures) first enlarge the picture by their own rules (as many times as the Scale choice says), rounding corners and diagonals instead of copying pixels, and then go through the same sharp step. MMPX, EPX, Eagle and cleanEdge only use colours of the picture; xBR can blend edges; HQ2x, the SaI scalers and the bilinear ones make new colours. Depixelizing Pixel Art (Kopf and Lischinski 2011, in the GPU form of Kreuzer) turns the pixels into smooth vector regions and draws those at the Scale you choose: the most faithful of all to the shapes in the sprites, but it takes 100 to 300 ms a picture, so the (worker) choice makes it in a background worker: the game keeps its speed and the picture is updated a few times a second (8 to 9 at 2x, 3 to 4 at 4x on the CPU), a little behind the game. The frame rate and sub-pixel scroll settings do not apply to it. Good for the menus and a look at the art, not for fast play. With the WebGL, WebGL 2 or WebGPU renderer the last stage (85% of the work) is done by the graphics card and it is several times faster (about 23 pictures a second at 2x, 16 at 4x, on a 2013 laptop card). The (page thread) choice makes the same pictures on the page's own thread instead, which holds the game up for every picture (they are there to compare).">
+          <span>Scaler</span>
+          <select id="scaling" aria-label="Scaler">
             <optgroup label="Browser filters">
               <option value="pixel">Pixelated (nearest)</option>
               <option value="smooth">Smooth scaling</option>
               <option value="sharp">Sharp scaling</option>
             </optgroup>
-            <optgroup label="Pixel-art scalers (2x, then sharp)">
+            <optgroup label="Pixel-art scalers (then sharp)">
               <option value="mmpx">MMPX</option>
               <option value="epx">EPX (Scale2x)</option>
               <option value="xbr">xBR</option>
@@ -79,11 +80,35 @@
               <option value="sai2x">2xSaI</option>
               <option value="supersai">Super 2xSaI</option>
               <option value="supereagle">Super Eagle</option>
+              <option value="cleanedge">cleanEdge</option>
+              <option value="xbrz" data-gpu>xBRZ (GPU renderers)</option>
+              <option value="superxbr" data-gpu>Super-xBR (GPU renderers)</option>
+              <option value="superxbr3" data-gpu>Super-xBR, smoother (GPU renderers)</option>
+              <option value="scalefx" data-gpu>ScaleFX (GPU renderers)</option>
             </optgroup>
             <optgroup label="Depixelizing (vector curves, slow)">
-              <option value="depixel">Depixelizing Pixel Art, 2x</option>
-              <option value="depixel4">Depixelizing Pixel Art, 4x</option>
+              <option value="depixel">Depixelizing Pixel Art (worker)</option>
+              <option value="depixelmain">Depixelizing Pixel Art (page thread)</option>
             </optgroup>
+          </select>
+        </label>
+        <label class="pick" title="How many times as large as the 320x200 picture the scaler makes its result (2x is 640x400, 8x is 2560x1600), before the sharp step shows it on the canvas: the larger, the finer the corners and curves the scaler can draw, and the more work for the graphics card. EPX, MMPX, xBR, HQ2x, Eagle, the SaI scalers, bilinear and Super-xBR make 2x and are run again on their own result for 4x and 8x (3x and 6x are greyed out for them). xBRZ, cleanEdge and Depixelizing Pixel Art make any of the sizes at once (the last one only from the graphics card, which needs float textures; on the CPU it makes 2x to 4x). ScaleFX makes 3x. The 2D canvas has the scalers of the game's own wasm, which make 2x (Depixelizing 2x to 4x): the larger sizes need the WebGL, WebGL 2 or WebGPU renderer. Not used by the browser filters (Pixelated, Smooth, Sharp).">
+          <span>Scale</span>
+          <select id="scale" aria-label="Scale">
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+            <option value="6">6x</option>
+            <option value="8">8x</option>
+          </select>
+        </label>
+        <label class="pick" title="What draws the picture (numpad 0, 1, 2, 3 choose Canvas 2D, WebGL, WebGL 2, WebGPU; the first of WebGPU, WebGL 2, WebGL and the 2D canvas that the browser has is used until you choose). Canvas 2D: the page's 2D canvas, with the pixel-art scalers made by the game's own wasm on the CPU. WebGL, WebGL 2 and WebGPU: the picture goes to the graphics card as a texture, the pixel-art scalers run there as shaders (Depixelizing makes its graph on the CPU and is drawn by the card), and the frame is drawn on a canvas of its own. They should look the same; the point is to compare how fast they are. A renderer your browser does not have is greyed out.">
+          <span>Renderer</span>
+          <select id="renderer" aria-label="Renderer">
+            <option value="canvas2d">Canvas 2D</option>
+            <option value="webgl">WebGL</option>
+            <option value="webgl2">WebGL 2</option>
+            <option value="webgpu">WebGPU</option>
           </select>
         </label>
         <label class="pick" title="Scanlines over the picture. CRT scanlines: a dark gap in the lower part of every row of the game's picture, drawn into the picture at a finer grid (it stays still while the ground scrolls). Fake scanlines: every other row of your screen is made black as a mask on top of whatever is shown, at 50, 75 or 100% strength. With aperture grille: the same, plus vertical red, green and blue stripes as on a Trinitron tube, at the same strength.">
