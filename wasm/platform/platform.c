@@ -635,10 +635,16 @@ volatile int *wasm_poll_ref(volatile int *p)
     return p;
 }
 
+/* Set while the frame interpolation puts a picture of its own through TILE_DisplayScreen: that is not a frame of the game. */
+int wasm_present_quiet;
+
 /* Called whenever a frame has been copied to the VGA aperture. */
 void wasm_present(void)
 {
     int dump = 0, i;
+
+    if (wasm_present_quiet)
+        return;
 
     if (!cfg_done)
         cfg_init();

@@ -71,6 +71,7 @@ code, kbd {
 .btn:hover { border-color: #3a4452; }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .btn.danger { color: #f0a5a2; }
 .btn.danger:hover { border-color: var(--danger); }
@@ -104,6 +105,13 @@ code, kbd {
   cursor: none;
 }
 .frame.smooth #screen { image-rendering: auto; }
+
+/* The mask of the fake scanlines and the aperture grille: one pixel for each pixel of the screen (host.js sizes and places it
+ * over the picture), multiplied with whatever is under it, and out of the way of the mouse. */
+#scanmask {
+  display: none; position: absolute; left: 0; top: 0;
+  mix-blend-mode: multiply; pointer-events: none; image-rendering: pixelated;
+}
 .frame.capture #screen { cursor: none; }
 
 /* Widescreen: a 16:9 stage; the picture keeps its own shape in the middle and a blurred copy of it fills the sides. */
