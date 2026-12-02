@@ -20,6 +20,7 @@ node wasm/build.mjs --version=RAP12R --release --target=web                # Asy
 node wasm/build.mjs --version=RAP12R --release --target=web --yield=jspi    # JSPI build (Chrome/Edge 137+, smaller)
 node wasm/build.mjs --version=RAP12S --release --target=web                # the same two for the shareware game
 node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
+node wasm/build-depixel.mjs                                                 # the module of the Depixelizing scaler's worker (wasm/build/depixel/depixel.js)
 
 node wasm/serve.mjs                                                         # then open http://127.0.0.1:8123/ (see below for the game files)
 ```
@@ -127,7 +128,9 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
 | `platform/platform.c` | Emulated hardware: VGA DAC and a 70 Hz retrace bit, keyboard controller + IRQ1 vector, INT 10h/33h (mouse driver position and callback), DPMI memory, and the timer-service scheduler. |
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
-| `platform/scalers/` | The pixel-art scalers of the Scaling dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
+| `platform/scalers/` | The pixel-art scalers of the Scaler dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
+| `web/depixel-shaders.js`, `web/depixel-graph.js` | The rendering stage of Depixelizing Pixel Art as a shader (GLSL ES 1.00 / 3.00, WGSL), and the packing of the C code's graph for it (`sc_depixel_graph` in `depixel.c`). |
+| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the table of hq2x's cases (`tools/gen-hq2x-table.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
@@ -135,6 +138,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
 | `web/` | `index.html`, `host.js` (boot, video, input, saves), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
+| `build-depixel.mjs`, `web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
 
 ### Time and yielding
@@ -180,7 +184,7 @@ they took on a VGA card.
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
   of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
-* **Scaling** (a dropdown, remembered per browser) is how the 320x200 picture is enlarged:
+* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged:
   *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
   non-integer sizes); *Smooth scaling* lets the browser enlarge it bilinearly straight
   from 320x200; *Sharp scaling* is skynettx/raptor's method (`i_video.cpp`, from Chocolate
@@ -190,10 +194,11 @@ they took on a VGA card.
   down to fit, which keeps pixels crisp without the shimmer of pixelated at odd sizes. The
   canvas follows the window, shape and fullscreen changes.
   - **Pixel-art scalers** (the second group of the dropdown) start from Sharp scaling: the
-    320x200 picture is first enlarged 2x by one of the algorithms of quadplay's `scalepix`,
+    320x200 picture is first enlarged by one of the algorithms of quadplay's `scalepix`
+    (2x, or what the **Scale** dropdown says, see below),
     which rounds corners and diagonals instead of copying pixels, and the 640x400 result is
     then drawn with nearest pixels onto a canvas that is a whole multiple of it (an even
-    multiple of 320x200) and smoothed down by the browser. *MMPX* (Morgan McGuire and Mara
+    multiple of 320x200 at 2x) and smoothed down by the browser. *MMPX* (Morgan McGuire and Mara
     Gagiu, JCGT 2021: keeps square corners and handles 2:1 slopes, built for small sprites and
     fonts) and *EPX / Scale2x* (Eric Johnston, Andrea Mazzoleni) only use colours of the
     picture; *xBR* (Hyllian) too, or with blended edges (*xBR, blended edges*: the
@@ -207,7 +212,80 @@ they took on a VGA card.
     along the diagonals and blend (they make new colours). They are translations of DOSBox's `render_templates_sai.h` and give the same pixels
     as it on opaque pictures; with transparency (the information bar) the blends weigh a colour
     by its alpha, which DOSBox's code, made for opaque screens, has no rule for.
-  - **Depixelizing Pixel Art** (its own group, *2x* and *4x*): Kopf and Lischinski's
+  - **Depixelizing on the graphics card** (with the WebGL, WebGL 2 or WebGPU renderer, either Depixelizing choice, at any Scale): the rendering stage,
+    which is 85% of the time of the C code (every pixel of the result works out which of the four nearest pixels it can see past the splines
+    of its cell and blends the pixels reachable from those with Gaussian weights), is a fragment shader (`web/depixel-shaders.js`, in the same
+    dialect as the scalers, with integers, arrays and loops added: GLSL ES 1.00, ES 3.00 and WGSL come from the one text). The stages before it
+    (similarity graph, removing the crossings, the graph of the cells, moving the nodes) are still the C code, in the worker (or the game's
+    module for the page-thread choices): `sc_depixel_graph` leaves the final similarity graph and the nodes with their corrected positions, flags and
+    neighbours in static arrays, and `web/depixel-graph.js` (the worker does the same by itself) packs them into the two float textures
+    and the byte texture the shader reads. The shader is a translation of `gauss_rasterize` and `build_cell_segments` of `depixel.c`, so it has
+    depixel-js's behaviour (and not the older rendering of Kreuzer's `GaussRasterizer.frag`, which has no window of reachable pixels and no
+    smoothing of the blend). Kreuzer's own graph stages (a geometry shader and transform feedback) are not ported: neither WebGL nor WebGPU has
+    geometry shaders, so they would have to be rewritten as compute or fragment passes; the C code's 17 ms (a game picture, packing
+    included) is what is left on the CPU.
+    - **Accuracy**: `tools/scaler-gpu-check.js`, `__depixelCheck('webgl2')` in the running page, compares it with the whole C version on game frames, blocks, a
+      picture with transparent blocks and noise: 0.02% to 0.05% of the pixels differ (about 120 to 260 of 512,000 at 2x on game frames, 650 of
+      3 million at 4x), a few of them by a lot (a different decision at an exact tie of a line and a spline, with the card's floats instead of the C code's
+      doubles), the same in WebGL, WebGL 2 and WebGPU.
+    - **Speed** (Chrome 158, NVIDIA Quadro K5100M, a 2013 laptop card; medians of 6 mission pictures; the first number is the time until the card is done,
+      including the upload of the 4 MB of graph): 2x: the whole C version 114 ms on the page's thread, the graph stages 17 ms, the card 24 ms (WebGL), 21 (WebGL 2),
+      24 (WebGPU), of which the page's thread spends 0.7, 0.8 and 2 ms; 4x: the whole C version 326 ms, the card 66, 64 and 67 ms. The card, which does
+      the same work in all three APIs, is now what takes the time on this old part, so a newer one should do much better.
+      In the demo mission with the worker choices: the game at its 23 steps a second and **23 pictures a second at 2x (7 to 9 before) and 16 to 17 at 4x
+      (3 to 4 before)**: every picture the game makes is depixelized now, up to what the card can do; with the page-thread choices the game goes at 18 to 21 steps
+      and 18 to 21 pictures a second at 2x (9 steps and 3 pictures before), 20 to 22 steps and 8 pictures at 4x (8 steps and 1 before), the
+      information bar being made the same way.
+  - **cleanEdge** (torcado, MIT; <https://torcado.com/cleanEdge/>, made for rotating sprites and good at scaling too): for every pixel of the
+    result it looks at the pixel it is in and the neighbours on its side, checks three "slices" (corner, back, up) that can reach into
+    this quarter of the pixel, and where the colours make a 45 degree edge, a 2:1 slope or a corner it takes the colour of the
+    side of a line that it is on; so it only uses colours of the picture, and it cleans the diagonals and slopes without blurring or
+    inventing colours. This is the gist's shader for a 2x result (the result pixels at 0.25 and 0.75 of their pixel) with its
+    defaults: slopes and cleanup on, white as the colour of the highest priority, a similar colour threshold of 0 (only the same
+    colours are similar), a line width of 1 (none of them is a control here). The C port (`scalers.c`, in float arithmetic) is
+    **identical to cleanEdge's own shader** (run unchanged in WebGL2 by `tools/scaler-gpu-check.js` from the copy in
+    `tools/cleanedge-original.glsl`) on 6 game frames, blocks, a picture with transparent blocks, half-transparent noise and noise: 0 pixels
+    differ in 2,816,000 (11 pictures). It is much the slowest of the CPU scalers: about 52 to 60 ms for a picture in Node, 66 ms in the
+    browser's saturating loop, so on Canvas 2D it holds the game back (15 steps a second, 11 pictures a second in a demo mission;
+    xBR, the next slowest, does not); with the WebGL, WebGL 2 or WebGPU renderer it is a shader and the game keeps its speed (see the benchmark).
+  - **xBRZ** (Zenju; here the "xbrz-freescale" shader of libretro's common-shaders, which is the 4xBRZ shader of the DeSmuME team with
+    Hyllian's texel mapping): the same family as xBR, but it finds a "dominant gradient" at every corner of a pixel, takes a line through the pixel
+    for each blended corner and weighs the neighbours by the distance to that line (an antialiased edge instead of xBR's hard
+    choice), so diagonals come out smooth and slopes of other angles (2:1, 3:2) get their own line. The shader is told the factor
+    (`K`) and computes the position of every result pixel inside its source pixel and the blend width from it, so it makes **any** of the scales at
+    once (3x, 6x too, not only the powers of two). It exists only as a shader (the 2D canvas has no C version): greyed out there. The alpha
+    channel goes into its distances and tests (the original has rgb only), which makes no difference for an opaque picture. The colour
+    distance is rounded to 1/65536, which the original does not do: its decisions compare sums of five distances that are exact ties in many
+    places (dithering, mirrored neighbours), and the cards round such a sum differently, so without the rounding WebGL and WebGPU differed
+    in 2% to 8% of the pixels of a busy game picture (by up to 41 levels); with it a tie is a tie on every card and the two differ in at
+    most 8 of 256,000 pixels (by 1). WebGL and WebGL 2 are identical.
+  - **Super-xBR** (Hyllian, MIT, 2015; the passes of libretro's `super-xbr`, `Super-xBR` and `Super-xBR, smoother` in the dropdown): a
+    multi-pass scaler (`web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
+    weights and the strength of the edge, pass 1 does the same on the diamond around the remaining two pixels of every 2x2, and in
+    the smoother form (the preset `super-xbr-3p-smoother`) a third pass filters the 2x result again, which also moves the picture
+    half a pixel back (the 2-pass form leaves it half a pixel of the 2x result up and left, as the original preset does). The passes are
+    ported line by line (default parameters of the `#pragma` lines; the last stage of the 2-pass preset, a resampler to the screen,
+    is the sharp step of this page); on an opaque picture the result is the original's pixel for pixel (checked in WebGL and
+    WebGL 2 on game frames and nine synthetic pictures, WebGPU is within one level in a channel on a few dozen pixels); transparency (the
+    information bar) goes through premultiplied, so there is no dark fringe.
+  - **ScaleFX** (Sp00kyFox, MIT, 2016; the five passes of libretro's `scalefx` preset): an edge interpolation made for pixel art. It finds the corners
+    and the edges of the picture, slopes of up to six pixels included, and fills the 3x3 sub-pixels of every pixel with a copy of the pixel itself or
+    of a neighbour (up, down, left or right, one or two pixels away), so the result has only the colours of the picture, as EPX and cleanEdge do, but
+    follows long slopes. It makes **3x** (the Scale dropdown has only 3x for it). Its first two passes draw into float textures (`float: true` in
+    `web/scaler-passes.js`; the metric must not be quantized), so it needs float render targets: WebGL 2 with `EXT_color_buffer_float`, WebGL with
+    `OES_texture_float` and `WEBGL_color_buffer_float`, WebGPU's `rgba32float`; a renderer that lacks them greys it out (all three have them on the
+    test machine; the missing-extension path was not run). The passes are ported line by line (default parameters: SFX_CLR 0.50, SFX_SAA 1.00,
+    SFX_SCN 1.0); the dialect has no boolean vectors, so those are floats of 0 or 1. Checked against the five Cg passes of the original translated to
+    GLSL ES 3.00 and run in WebGL 2 (float textures for passes 0 and 1): the intermediate textures of every pass and the result are the same bit for
+    bit on 24 pictures (11 frames of the game, 13 synthetic ones: lines of every slope, circles, blocks, noise, dithered gradients), in WebGL and
+    WebGL 2, and the result is the same in WebGPU on all of them; on pictures of other sizes (100x60, 97x53, 640x400, 64x256) WebGPU differs
+    in 10 pixels of 2 pictures (a dithered gradient and a doubled game frame, by up to 8 levels), and in a run of 40 random pictures of 48 to 197 pixels
+    in 277 of 5.9 million pixels, all in dithered gradients, by up to 12 levels (WGSL evaluates a product as written and ANGLE's compiler regroups it,
+    which flips an exact tie to another neighbour; WebGL and WebGL 2 had no differing pixel). Alpha: the last pass copies a pixel as it is, so nothing is blended and a
+    transparent pixel stays what it is (the information bar has no fringe); only the metric of the first pass looks at alpha (the picture on
+    black, and at least the difference of the alphas), which makes no difference for an opaque picture. It looks like a clean redrawing on the ships and the
+    text; the dithered ground and the flames, which have nothing to follow, turn into smooth blobs.
+  - **Depixelizing Pixel Art** (its own group: *(worker)* and *(page thread)*, at the Scale you choose): Kopf and Lischinski's
     algorithm (SIGGRAPH 2011) does not look at a pixel's neighbours for a rule but turns the
     whole picture into smooth shapes: it links pixels of similar colour (including the diagonals,
     removing the ones that cross by the heuristics of the paper: curves, islands, sparse pixels),
@@ -215,15 +293,49 @@ they took on a VGA card.
     smooth as possible, and renders the regions with a Gaussian weighting at the size asked for.
     `platform/scalers/depixel.c` follows Jimb Esser's JavaScript, depixel-js (itself Felix Kreuzer's
     GPU version of the paper's algorithm), and gave the same pixels as it on 46 pictures at 2x and 9
-    each at 1x, 3x and 4x. The 4x choice is the same algorithm drawn four times as large per side:
+    each at 1x, 3x and 4x. A Scale of 4x is the same algorithm drawn four times as large per side:
     smoother curves, for twice the work. **It is slow**: about 90 to 160 ms for a 320x200 picture at 2x
     and 235 to 330 ms at 4x in Node (rasterizing is 85% of it), against 1 to 12 ms for the others.
     There is no incremental path as for the others, because where it joins pixels depends on curves of any
     length: a changed place cannot be redone alone, so a picture is made as a whole or, when it is the
-    same as the last one, not at all. Menus and other still screens cost nothing after the first
-    picture. In a mission the page makes a few pictures a second (the game's demo mission in Chromium under
-    test automation: 3 a second at 2x, 1 to 2 at 4x, with the game at 7 and 2 to 5 steps a second instead of 23), and the game itself slows down with it because it runs on the same thread:
-    this is for looking at the art, not for playing. A worker would free the game (not done).
+    same as the last one, not at all.
+  - **The depixelizer runs in a Web Worker** (`web/depixel-worker.js`, with `depixel.c` built on its
+    own into `depixel.js` by `node wasm/build-depixel.mjs`: one file, the wasm inside). On the page's
+    own thread a picture would stall the game: in the game's demo mission in Chromium under test
+    automation that gave 3 pictures a second at 2x with the game at 7 steps a second instead of 23
+    (and 1 to 2, with 2 to 5 steps, at 4x). In the worker the page hands over the newest picture of
+    the game whenever the worker is free, drops the ones in between, and shows what comes back: the
+    game stays at its 23 steps a second and the picture is made 8 to 9 times a second at 2x and 3
+    to 4 times at 4x (the same run), a little behind the game. Playing with it is like watching a
+    slide show of the real picture: fine for the art, not for dodging. While it is chosen the page
+    makes no pictures of its own, so the frame rate and the sub-pixel scroll have no effect; the
+    CRT scanlines and Widescreen work as with the other scalers. The worker's picture is the same as
+    the one the page makes itself (checked at 2x and 4x). If the worker cannot start (no
+    `depixel.js`, a page opened from a file) the page says so in the log and makes the pictures on its
+    own thread, slow as that is. Menus and other still screens cost nothing after the first
+    picture. The *(page thread)* choice makes the pictures on the page's own thread on purpose, with the
+    sub-pixel scroll and frame interpolation as usual, to compare with the worker.
+  - **Benchmark, worker against page thread** (Chromium under test automation, the demo mission, 15 s each
+    after 4 s of warm-up, medians of per-second readings; the page's own frame-rate counter for steps and
+    pictures; "blocked" is the sum of the browser's long tasks, 50 ms or more, on the page's thread):
+
+    | | game steps/s | depixel pictures/s | page thread blocked | worst gap between two frames |
+    |---|---|---|---|---|
+    | Sharp scaling (baseline) | 23 | 144 (display rate) | 0 ms | 7 ms |
+    | 2x, worker | 23 | 5 to 9 | 0 ms | 7 ms |
+    | 2x, page thread | 9 | 2 to 3 | 12.0 s of 15 s (44 tasks, up to 430 ms) | 313 ms |
+    | 4x, worker | 23 | 3 to 4 | 0 ms | 7 ms |
+    | 4x, page thread | 8 | 1 | 12.1 s of 15 s (19 tasks, up to 690 ms) | 674 ms |
+
+    The same pictures one at a time (6 mission pictures, ms): on the page thread the call itself takes
+    112 (2x) and 285 (4x), all of it with the page held; through the worker the round trip takes
+    124 (2x) and 300 to 420 (4x), the page spends 0.1 to 0.2 for copying and sending the picture and 0.3 to 0.6
+    for putting the result on a canvas (the first pictures are slower while the worker's wasm warms up).
+    So the worker costs the picture a little latency and nothing else, and the page thread
+    version spends 80% of its time on depixelizing and makes about a third of the pictures. Readings of the
+    game's steps dip for a few seconds once in every two minutes or so (14, 10, 10, 5, 6 a second) in
+    any mode, Sharp scaling included: that is the demo itself, not the scaler. Not measured: other
+    machines, other browsers (the worker should help the same way anywhere a worker runs), a whole mission.
   - The scalers are C in the module (`platform/scalers/scalers.c`), not JavaScript, because
     they run for every picture at the display rate. Each is meant to give the very same
     pixels as the JavaScript it comes from, and `node wasm/tools/scaler-test.mjs` checks
@@ -239,16 +351,127 @@ they took on a VGA card.
     (mean 11.7; 30 ms in one picture of ten, when the ground steps). With Smooth (display rate) at 144 Hz
     everything but xBR kept up (144 pictures a second; xBR about 72). The page also does not
     make pictures so often that it spends more than two thirds of its time on them (the game
-    runs on the same thread), so a slow scaler means fewer pictures, not a slower game (up to depixelizing,
-    whose single picture takes longer than that rule can make up for). In
+    runs on the same thread), so a slow scaler means fewer pictures, not a slower game (the depixelizer, whose
+    single picture takes longer than that rule can make up for, has a worker of its own: see below). In
     Node, outside the incremental path, a picture costs 0.6 / 3 / 11 / 5 ms (EPX / MMPX / xBR /
     HQ2x).
-  - What is not here: xBR's 3x and 4x, which the same JavaScript has but scalepix does not use,
-    the vectorized (SVG-like) output of the depixelizing paper, and any GPU path. The references
+  - What is not here: xBR's 3x and 4x as such (the Scale dropdown gets 4x and 8x by running it again on its own result),
+    the vectorized (SVG-like) output of the depixelizing paper, and Kreuzer's graph stages on the card
+    (they need geometry shaders, which neither WebGL nor WebGPU has; only the rendering stage is on the card). The references
     (scalepix, DOSBox's header, depixel-js) are read from your own checkouts when the test is run
     (`--scalepix=`, `--dosbox-sai=`, `--depixel-js=`); they are not copied into this repository,
     but the code ported from them is (see `NOTICE.md`; HQ2x is LGPL 3 or later, 2xSaI and its
     relatives GPL 2 or later, the others MIT).
+* **Scale** (a dropdown, remembered per browser: 2x, 3x, 4x, 6x, 8x) is how many times as large as the 320x200 picture the scaler makes its
+  result before the sharp step shows it: 2x is 640x400 (the size every scaler made until now), 8x is 2560x1600. The canvas is a whole multiple of
+  both 320x200 and the Scale (3 times the picture and 3x, up to 12 by 20 times the picture, or the largest multiple of the Scale that is
+  below that), so a pixel of the result is a whole number of canvas pixels. What can be chosen depends on the scaler and the renderer; the
+  rest is greyed out, and a choice a scaler cannot make is replaced by the nearest one it can (the smaller when two are as near) without
+  forgetting yours, so going back to a scaler that can do it gives it back:
+  - EPX, MMPX, xBR, HQ2x, Eagle, 2xSaI, Super 2xSaI, Super Eagle, the bilinear ones and Super-xBR make 2x: **4x is the same scaler run again on
+    its own 2x result and 8x a third time** (so 3x and 6x are greyed out). That is how 4x is made in the emulators too (Scale4x is EPX twice),
+    and the second run sees the first run's smoothed edges, not the game's pixels, so xBR twice is not xBR at 4x.
+    A run reads a texture of any size (the shader gets the size as a uniform, `uSize`, and the factor as a constant).
+  - **xBRZ and cleanEdge make any of the five at once**: the shader is told the factor and puts every result pixel at its place inside the source pixel.
+    cleanEdge at 3x or more is torcado's own shader at that factor: on blocks, a transparent-block picture and half-transparent pixels WebGPU
+    has no pixel that differs from it, and on game frames 0.006% of the pixels (WebGL and WebGL 2: up to 0.02%) differ, where a distance is a tie of
+    the floats and the card breaks it the other way.
+  - **Depixelizing Pixel Art** makes any of the five with the WebGL, WebGL 2 or WebGPU renderer (the graph comes from the C code, in the worker
+    or on the page's thread, and the card draws the picture from it at any size: the work grows with the number of pixels, so it takes
+    several times longer at 8x than at 2x). On the 2D canvas the C code makes 2x to 4x in the worker (3x too) and 2x or 4x on the page's thread.
+  - On the 2D canvas the C scalers make 2x (and the depixelizer 2x to 4x as said): the other sizes need a GPU renderer.
+  - The browser filters (Pixelated, Smooth, Sharp) have no scale: the dropdown is greyed out.
+  - **What the scales cost** (Chrome 158, NVIDIA Quadro K5100M; the saturating loop of the renderer benchmark below: a new picture every frame, forced
+    to finish, so the number is the time of the card for the scaler runs and the draw onto the canvas, which grows with the Scale: in the pane
+    used here 1280x800 pixels at 2x and 4x, 1920x1200 at 3x and 6x, 2560x1600 at 8x; milliseconds a frame, one run of 20 to 30 pictures after
+    a warm-up, EPX the median of three: the first scaler measured after switching renderer reads up to three times too slow while the card
+    clocks up):
+
+    | | WebGPU 2x | 4x | 8x | WebGL 2 2x | 8x | WebGL 2x | 8x |
+    |---|---|---|---|---|---|---|---|
+    | EPX | 0.5 | 0.6 | 1.8 | 0.5 | 1.9 | 0.5 | 1.9 |
+    | xBR | 3.3 | 9.6 | 35.1 | 2.6 | 18.0 | 2.3 | 17.4 |
+    | xBRZ | 1.1 | 2.8 | 7.0 | 1.4 | 8.9 | 1.5 | 8.9 |
+    | cleanEdge | 4.1 | 10.9 | 40.8 | 6.1 | 68.6 | 6.2 | 68.3 |
+    | Super-xBR | 0.8 | 2.1 | 7.8 | 0.7 | 5.0 | 0.6 | 5.0 |
+
+    xBRZ at 3x and 6x takes 2.2 and 6.0 ms in WebGPU; ScaleFX at 3x 0.7 ms in WebGPU, 0.9 in WebGL 2 and 0.8 in WebGL. A scaler run again on its own result
+    costs the work of every level (xBR at 8x is a 2x run on 320x200, one on 640x400 and one on 1280x800), a scaler that is told the factor
+    (xBRZ, cleanEdge) one run on the whole size. Depixelizing's card stage (the graph, 19 ms on the CPU, is the same at every scale): 2x 16 to 19 ms,
+    3x 33, 4x 55 to 58, 6x 120 to 126, 8x 210 to 222 ms (WebGPU and WebGL 2), so 8x gives about 4 pictures a second at best: fine for a still
+    screen, too slow for play. Measured with the game running its menu; not measured: other cards, a mission.
+  - A choice made when the Depixelizing worker is at work is shown as soon as the next picture arrives (the old size is shown until then).
+  - The stored choice of the earlier *Depixelizing Pixel Art, 4x* entries is now that scaler with a Scale of 4x.
+* **Renderer** (a dropdown) is what draws the picture. Until you choose one it is the best the browser has: *WebGPU*, else *WebGL 2*, else *WebGL*, else
+  *Canvas 2D* (a renderer that cannot start falls back the same way, down the list; the automatic choice is not remembered, only a choice
+  of yours is, in `raptor.renderer.pick`). **Numpad 0, 1, 2, 3 choose Canvas 2D, WebGL, WebGL 2, WebGPU** at any time (and numpad + and - go to the next and the
+  previous choice of the Scaler dropdown, skipping the ones greyed out, with the name shown over the picture for a moment); the page takes these keys
+  before the game does, which has them too:
+  - *Canvas 2D* is the page's own 2D canvas, with the pixel-art scalers made by the game's wasm
+    on the CPU (everything above). *WebGL*, *WebGL 2* and *WebGPU* draw on a canvas of their own that the page puts over
+    the 2D one (which stays under it for the keyboard focus, the pointer and the pointer lock, drawn with nothing and
+    made invisible; a renderer that the browser does not have is greyed out, and one that fails to start is
+    left with a message in the log). The picture goes to the card as a 320x200 texture, the pixel-art scaler runs there as a
+    shader into a texture of the size of the Scale (640x400 at 2x), and the frame is drawn onto the canvas, which is a whole multiple of 320x200, with nearest pixels
+    (`gl-renderer.js` for WebGL and WebGL 2, `gpu-renderer.js` for WebGPU, loaded when chosen). They are meant to look
+    the same as Canvas 2D, and they do: the frame of every renderer for Sharp scaling, EPX, HQ2x and Super 2xSaI, with
+    and without CRT scanlines, is pixel for pixel the same as the 2D canvas's (the menu screen, read back and compared).
+  - `host.js` works out what a frame is, as a list of draws (the picture, the playfield again lower by the sub-pixel scroll, the
+    CRT scanlines as black with the alpha of the row, the information bar), the same for all three; a renderer
+    only carries the list out. The palette is still turned into colours in JavaScript (about 0.2 ms a picture). The
+    Frame rate, Sub-pixel scroll, Widescreen, Scanlines (all of them) and Shape settings work as before, and so does
+    Depixelizing (its worker's, or the page thread's, result goes to the card as a texture).
+  - **The scalers as shaders** (`web/scaler-shaders.js`, and `web/scaler-passes.js` for the ones of several passes): the twelve scalers of the C module except
+    Depixelizing, and xBRZ, which has no C version, are written once in a small
+    dialect of GLSL (floats, vectors and booleans, braces everywhere, no integers) and turned into GLSL ES 1.00 (WebGL), ES 3.00
+    (WebGL 2) and WGSL (WebGPU) by a few rewriting rules; a shader makes one pixel of the 2x result from the neighbours it reads.
+    HQ2x's 256 cases are a table (`hq2x-table.js`, which `tools/gen-hq2x-table.mjs` makes from `hq2x_cases.inc`). The
+    C scalers are the reference: `tools/scaler-gpu-check.js` (load it into the running page, call `__gpuCheck('webgl2')`) runs both on
+    game frames and on random pictures and counts the pixels that differ (`__scaleCheck('webgl2')` does it for the scales above 2x: a 4x or 8x result must be what
+    the 2x shader makes of the result before it, and cleanEdge is compared with its own shader at that factor). Result on this machine (Chrome 158, NVIDIA
+    Quadro K5100M; 6 game frames, blocks, a picture with transparent blocks like the information bar, random half-transparent
+    pixels, noise): EPX, MMPX, HQ2x, Eagle, 2xSaI, Super 2xSaI and Super Eagle are **identical** to the C scalers on all of
+    them in WebGL, WebGL 2 and WebGPU (even the half-transparent pixels the game never makes). **xBR** and *xBR, blended edges*
+    differ on game frames by about 10 and 30 pixels of 256,000 a picture (0.004% and 0.012%): where two distances are equal in exact
+    arithmetic the C code's doubles and the card's floats can break the tie differently (a different neighbour is taken); the same
+    in all three renderers (in the menu comparison above 4 pixels of xBR differ from the 2D canvas's).
+    **cleanEdge** is identical to its original shader in WebGPU on all of them, and in WebGL and WebGL 2 on all but 1 pixel of one
+    game frame (a distance that the card's float arithmetic rounds the other way). **Bilinear** and **Unbiased bilinear** differ by 1 in one colour channel at some blended edge pixels of the information bar in WebGL
+    and WebGL 2 (the same kind of tie: a rounding of exactly .5, 450 and 1188 pixels of 256,000 in the test picture); WebGPU gets
+    bilinear exactly and has 85 such pixels with random half-transparent pixels. Random half-transparent pictures also differ in the blended
+    xBR (about 4%), which the game never has. Not done on the card: Depixelizing (it stays the CPU's worker or page-thread
+    version, whose result is uploaded as a texture) and the palette lookup.
+  - **Benchmark, the renderers** (Chrome 158 under test automation, NVIDIA Quadro K5100M, a still menu screen at 1280x800 with
+    a completely different picture for every frame, 150 frames after 25 of warm-up, the work forced to finish at the end;
+    milliseconds per frame, the first number the time until the GPU is done, the second what the page's thread spent
+    on it; 0.21 ms of each is the page converting the palette indexes):
+
+    | scaler | Canvas 2D | WebGL | WebGL 2 | WebGPU |
+    |---|---|---|---|---|
+    | none (Sharp) | 0.25 / 0.18 | 0.35 / 0.21 | 0.32 / 0.20 | 0.47 / 0.40 |
+    | EPX | 1.05 / 0.98 | 0.32 / 0.24 | 0.28 / 0.21 | 0.43 / 0.34 |
+    | MMPX | 2.89 / 2.82 | 2.36 / 0.23 | 2.33 / 0.21 | 0.84 / 0.40 |
+    | xBR | 7.70 / 7.61 | 2.16 / 0.30 | 2.19 / 0.34 | 2.52 / 0.96 |
+    | xBR, blended edges | 8.65 / 8.59 | 2.31 / 0.21 | 2.28 / 0.21 | 3.13 / 1.15 |
+    | HQ2x | 5.61 / 5.55 | 0.60 / 0.21 | 0.62 / 0.23 | 0.69 / 0.38 |
+    | Bilinear 2x | 1.49 / 1.42 | 0.36 / 0.20 | 0.35 / 0.20 | 0.43 / 0.37 |
+    | Unbiased bilinear 2x | 3.43 / 3.33 | 0.67 / 0.20 | 0.63 / 0.20 | 0.46 / 0.33 |
+    | Eagle | 1.16 / 1.05 | 0.33 / 0.21 | 0.42 / 0.23 | 0.46 / 0.34 |
+    | 2xSaI | 2.86 / 2.76 | 0.63 / 0.20 | 0.65 / 0.23 | 0.65 / 0.38 |
+    | Super 2xSaI | 2.52 / 2.42 | 0.59 / 0.20 | 0.67 / 0.31 | 0.66 / 0.33 |
+    | Super Eagle | 3.71 / 3.63 | 0.51 / 0.22 | 0.58 / 0.24 | 0.56 / 0.50 |
+    | cleanEdge | 66.5 / 66.2 | 6.12 / 0.25 | 5.93 / 0.22 | 4.30 / 1.54 |
+
+    What it says: with no scaler the 2D canvas is the cheapest (it has nothing to hand to the card); with a scaler the
+    page's own thread goes from 1 to 8.6 ms to 0.2 to 0.4 ms in WebGL, WebGL 2 (about 1 ms for xBR in WebGPU, whose API takes
+    more JavaScript to drive), and the time to a finished picture from up to 8.7 ms to 0.3 to 0.7 ms for most scalers. MMPX
+    (about 2.3 ms in WebGL, 0.8 in WebGPU) and xBR (2.2 to 3.1 ms everywhere) are shaders with a lot of branches and take
+    the card longer than the rest; xBR is still 3 to 4 times faster than the CPU's. WebGL and WebGL 2 are the same within
+    the noise (they run the same shaders and the same ANGLE underneath); WebGPU is a little more work for the page and, on this
+    old card, a little slower except for MMPX. In a demo mission with Smooth (display rate) at 144 Hz, Sharp scaling, MMPX, xBR and
+    HQ2x (the ones tried) keep up on every renderer (144 pictures a second) except xBR on Canvas 2D (72). Measured on one machine and one
+    browser; the card here is a 2013 laptop part, so a newer one should show the shader scalers cheaper still. Not
+    measured: the power drawn, other browsers, high DPI.
 * **Scanlines** (a dropdown, remembered per browser, off by default; the old on/off button's
   "on" became the first choice):
   - *CRT scanlines (soft)* draw a dark gap in the lower part of every row of the game's picture
@@ -273,7 +496,7 @@ they took on a VGA card.
     for these lines), with the playfield not moved when the scroll is off. The lines stay fixed
     when the frame rate is Original (nothing scrolls between the game's own frames) and when the
     screen shakes. The fake and aperture-grille choices below are fixed to the
-    screen by design. The browser's smoothing is turned on for the CRT lines whatever the Scaling
+    screen by design. The browser's smoothing is turned on for the CRT lines whatever the Scaler
     choice, or the lines would come out uneven.
   - *Fake scanlines 50 / 75 / 100 %* make every other row of your screen black, at that
     strength, as a mask over whatever is shown. *Aperture grille 50 / 75 / 100 %* are the same

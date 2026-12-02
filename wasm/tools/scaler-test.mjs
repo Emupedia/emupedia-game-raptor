@@ -30,7 +30,7 @@ const args = process.argv.slice(2);
 const opt = (name, dflt) => { const a = args.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : dflt; };
 const scalepixPath = opt('scalepix', '../quadplay.git/tools/scalepix.html');
 const framesDir = opt('frames', path.join(root, 'wasm/run/RAP12R-rel/out'));
-const depixelJs = opt('depixel-js', 'C:/Users/Dell/AppData/Local/Temp/claude/cc0d7ab72cfecc36/baaf1697-da33-41d6-984e-bd2a14e91997/scratchpad/dl-jimbly/repo/lib.js');
+const depixelJs = opt('depixel-js', '../depixel-js.git/lib.js');   // a checkout of https://github.com/Jimbly/depixel-js
 const saiHeader = opt('dosbox-sai', '../dosbox-wasm.git/vendor/dosbox/src/gui/render_templates_sai.h');
 let seed = Number(opt('seed', '1')) >>> 0;
 const buildDir = path.join(root, 'wasm/build/scaler-test');
@@ -47,7 +47,7 @@ await new Promise((resolve, reject) => {
 });
 const S = await createRequire(import.meta.url)(path.join(buildDir, 'scalers.js'))();
 
-const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12 };
+const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, cleanedge: 14 };
 const MAXW = 320, MAXH = 200;
 const srcPtr = S._malloc(MAXW * MAXH * 4);
 const GUARD = 64, GUARD_WORD = 0xDEADBEEF;
@@ -159,6 +159,7 @@ if (fs.existsSync(depixelJs)) {
 }
 
 function refFor(algo) {
+  if (algo === 'cleanedge') return null;          // no JavaScript to compare with: the original shader is the reference (scaler-gpu-check.js)
   if (algo === 'depixel') return depixelRef;
   if (algo === 'eagle') return eagleRef;
   if (algo in SAI_WHICH) return saiRef ? (src, w, h) => saiRef(SAI_WHICH[algo], src, w, h) : null;
