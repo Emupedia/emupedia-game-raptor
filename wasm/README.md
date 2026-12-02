@@ -88,7 +88,8 @@ the full game but ignores a failure.
 Controls: the game's own. The game reads `Control=` of `SETUP.INI` when it starts (0 keyboard,
 1 mouse) and has no switch of its own; the installers write 1 and so does this page's default
 `SETUP.INI`, so the mouse steers and its buttons fire. With the keyboard, arrows move, `Ctrl`
-fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`). The
+fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`, and in the **Keyboard keys** and **Mouse buttons**
+menus of the page, see the settings below). The
 **Controls** choice on the page rewrites that line and restarts the game. "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
 cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). The
@@ -130,14 +131,14 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
 | `platform/scalers/` | The pixel-art scalers of the Scaler dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
 | `web/depixel-shaders.js`, `web/depixel-graph.js` | The rendering stage of Depixelizing Pixel Art as a shader (GLSL ES 1.00 / 3.00, WGSL), and the packing of the C code's graph for it (`sc_depixel_graph` in `depixel.c`). |
-| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the table of hq2x's cases (`tools/gen-hq2x-table.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page. |
+| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js`, `web/hqx-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the tables of the cases of hq2x (`tools/gen-hq2x-table.mjs`), hq3x and hq4x (`tools/gen-hqx.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
 | `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
-| `web/` | `index.html`, `host.js` (boot, video, input, saves), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
+| `web/` | `index.html`, `host.js` (boot, video, input, saves), `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `setup-ini.js` (reads and writes the keys of `SETUP.INI` for them), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
 | `build-depixel.mjs`, `web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
 
@@ -177,6 +178,43 @@ they took on a VGA card.
 
 ### Video, input, files
 
+* **The page is the picture**: there is no title, no notes and no log box around it (the frame takes the whole window), so what used to be written
+  there is in the settings (*How to play*, *About*) or said for a moment over the picture (the hint that sound starts after the first click or key
+  press, and the warning, kept in the settings panel too, that this browser keeps no game files or saves). What the page and the game print
+  goes to the browser's console, each line starting with `[raptor]`.
+* **The bar** is one row over the bottom of the picture, like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): icon
+  buttons for *Capture mouse*, *Widescreen* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
+  that opens when the pointer is on it, the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
+  name and explanation show in a bubble above it when the pointer rests on it. The bar comes when the pointer is within about 40 pixels of the
+  bottom edge of the picture (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
+  left it; it stays while the pointer is on it, while the settings are open, and when *Keep the bar visible* (in the settings, remembered per
+  browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
+  to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
+  (the F1 help), and only the buttons, the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it.
+  The **settings** (the gear) are a panel above the bar with a row for each of *Scaler*, *Scale*, *Renderer*, *Scanlines*, *Frame rate*,
+  *FPS counter*, *Controls* and *Music chip*, each showing its choice, then *Keyboard keys* and *Mouse buttons*; a row opens the list of that dropdown's choices (greyed ones stay greyed, a tick marks the
+  current one, the list stays open so scalers can be compared one after the other, and the arrow at the top goes back), then *Quick fades*,
+  *Sub-pixel scroll* (greyed while the frame rate is Original), *Keep the bar visible*, *How to play* and *About* (texts: how the ship is steered, the shortcut keys, what the page is, and for the shareware game
+  what it is), *SoundFont…*, *Use my own game files* (shareware only) and *Forget data*. On a window narrower than 560 pixels the panel
+  is a sheet at the bottom of the window (tap outside to close it). The arrow keys, Home, End, Enter, Left and Escape work it, and the game does not
+  see keys typed while the bar has the focus. Every row of the panel has a bubble like the buttons of the bar (at the left of the panel, level
+  with the row: the name in bold and what it does under it), and so has every choice of every dropdown: what each scaler, scale, renderer, scanline
+  mode, frame rate, way of steering and music chip does. The texts are `data-help` attributes of the `<option>`s in `index.html`; there is no browser
+  tooltip on the rows.
+  How it is made: the dropdowns and the buttons that are not on the bar stay in the page as real controls (`#settings-model`, hidden), which
+  `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
+  rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
+* **Remapping the keys and the mouse buttons** (the *Keyboard keys* and *Mouse buttons* rows of the settings): the game has its own bindings, in
+  `SETUP.INI` (`IPT_LoadPrefs` in `SOURCE/INPUT.C`: `[Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire` as set 1 scancodes in
+  decimal, defaults 72, 80, 75, 77, 29, 56, 57, 54; `[Mouse] Fire, FireSp, ChangeSp` as the number of the game button that the left, right and middle
+  button press: 0 guns, 1 special weapon, 2 change special weapon, 3 mega bomb), so the menus edit that file (`web/setup-ini.js`, which the page attaches
+  to the file in the module's file system and in the browser's storage). *Keyboard keys* lists the eight actions with their keys; a click on one waits
+  for a key (Esc leaves it as it is; F11 and F12, which are the browser's, and keys the game has no scancode for are refused; the arrows and the keypad
+  keys that share a scancode are one key to the game, as on a real keyboard), and a key that another action has changes places with it, so no key is
+  bound twice. *Mouse buttons* lists the three buttons, each opening the list of the four actions. *Reset the keys* and *Reset the buttons* write the game's
+  defaults. The game reads the file only when it starts, so a change shows a note and a *Restart the game* row (the page asks first: a mission in
+  progress is lost), as the Controls choice does. While a key is waited for every key goes to the menu first, the numpad shortcuts included
+  (`bar.js` is loaded before `host.js`).
 * **Video**: the page scans the emulated VGA aperture and DAC out to a 320x200
   canvas on every animation frame (a CRT scans out continuously). A cheap hash
   of the VGA contents skips the conversion and upload when nothing changed, which
@@ -184,7 +222,9 @@ they took on a VGA card.
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
   of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
-* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged:
+* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged. A new browser gets **ScaleFX** (with
+  a Scale of 3x and fake scanlines at 100%, see below); one whose renderer cannot run it (the 2D canvas, or a card without float render targets)
+  gets *Pixelated* instead, without that being kept, so a later visit with a better renderer starts with ScaleFX again:
   *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
   non-integer sizes); *Smooth scaling* lets the browser enlarge it bilinearly straight
   from 320x200; *Sharp scaling* is skynettx/raptor's method (`i_video.cpp`, from Chocolate
@@ -202,7 +242,8 @@ they took on a VGA card.
     Gagiu, JCGT 2021: keeps square corners and handles 2:1 slopes, built for small sprites and
     fonts) and *EPX / Scale2x* (Eric Johnston, Andrea Mazzoleni) only use colours of the
     picture; *xBR* (Hyllian) too, or with blended edges (*xBR, blended edges*: the
-    antialias switch of scalepix); *HQ2x* (Maxim Stepin) and the two *bilinear 2x* versions
+    antialias switch of scalepix); *HQ2x*, *HQ3x* and *HQ4x* (Maxim Stepin: the same 256 patterns for 2x2, 3x3 and 4x4 pixels of result for each
+    pixel) and the two *bilinear 2x* versions
     (scalepix's, shifted half a pixel, and the unbiased one that is averaged with the
     picture) make new colours. scalepix's "nearest" is Sharp scaling itself, and its half-size
     scalers shrink and have no use here.
@@ -268,6 +309,18 @@ they took on a VGA card.
     is the sharp step of this page); on an opaque picture the result is the original's pixel for pixel (checked in WebGL and
     WebGL 2 on game frames and nine synthetic pictures, WebGPU is within one level in a channel on a few dozen pixels); transparency (the
     information bar) goes through premultiplied, so there is no dark fringe.
+  - **HQ3x and HQ4x** (Maxim Stepin's hqx, LGPL; the cases come from `js-hqx`, a JavaScript port of hqx's own C code): the same method as HQ2x,
+    with a table of 256 patterns for each size: the 8 neighbours that differ from the pixel (by the YUV test of hqx) make the pattern, and the
+    pattern says how each of the 9 (or 16) pixels of the result is mixed from the 3x3 pixels around the source pixel (the pixel itself, or a weighted
+    mix of two or three of them; ten weightings in all). `tools/gen-hqx.mjs` reads the cases from `js-hqx` and writes both versions: the switches
+    of the C code (`hq3x_cases.inc`, `hq4x_cases.inc`) and the tables of the shaders (`web/hqx-table.js`, 18 and 32 rows of 256 cases, like
+    `hq2x-table.js`). The mixes and the colour test are those of the HQ2x port, so a picture with transparency is treated as HQ2x treats it (the alpha
+    byte goes through the same signed shifts, and a different alpha counts as a different colour); `js-hqx` itself takes the alpha of one pixel, so
+    it is only compared on opaque pictures. Checked: the C versions give the same pixels as `js-hqx` on all 55 opaque test pictures (the game's
+    frames, noise, drawn and gradient pictures, odd sizes down to 1x1) and an incremental run equals a full one (`tools/scaler-test.mjs`, 1355 checks
+    in all); the shaders give the same pixels as the C versions on game frames, blocks, a picture with transparent blocks, random half-transparent
+    pixels and noise in WebGL, WebGL 2 and WebGPU, with no differing pixel (`__gpuCheck`). On the 2D canvas the C versions make the
+    picture (about 5 ms for HQ3x and 7 ms for HQ4x under Node, against 5 ms for HQ2x).
   - **ScaleFX** (Sp00kyFox, MIT, 2016; the five passes of libretro's `scalefx` preset): an edge interpolation made for pixel art. It finds the corners
     and the edges of the picture, slopes of up to six pixels included, and fills the 3x3 sub-pixels of every pixel with a copy of the pixel itself or
     of a neighbour (up, down, left or right, one or two pixels away), so the result has only the colours of the picture, as EPX and cleanEdge do, but
@@ -313,7 +366,7 @@ they took on a VGA card.
     makes no pictures of its own, so the frame rate and the sub-pixel scroll have no effect; the
     CRT scanlines and Widescreen work as with the other scalers. The worker's picture is the same as
     the one the page makes itself (checked at 2x and 4x). If the worker cannot start (no
-    `depixel.js`, a page opened from a file) the page says so in the log and makes the pictures on its
+    `depixel.js`, a page opened from a file) the page says so in the browser console and makes the pictures on its
     own thread, slow as that is. Menus and other still screens cost nothing after the first
     picture. The *(page thread)* choice makes the pictures on the page's own thread on purpose, with the
     sub-pixel scroll and frame interpolation as usual, to compare with the worker.
@@ -364,13 +417,17 @@ they took on a VGA card.
     (`--scalepix=`, `--dosbox-sai=`, `--depixel-js=`); they are not copied into this repository,
     but the code ported from them is (see `NOTICE.md`; HQ2x is LGPL 3 or later, 2xSaI and its
     relatives GPL 2 or later, the others MIT).
-* **Scale** (a dropdown, remembered per browser: 2x, 3x, 4x, 6x, 8x) is how many times as large as the 320x200 picture the scaler makes its
+* **Scale** (a dropdown, remembered per browser, 3x until you choose: 2x, 3x, 4x, 6x, 8x) is how many times as large as the 320x200 picture the scaler makes its
   result before the sharp step shows it: 2x is 640x400 (the size every scaler made until now), 8x is 2560x1600. The canvas is a whole multiple of
   both 320x200 and the Scale (3 times the picture and 3x, up to 12 by 20 times the picture, or the largest multiple of the Scale that is
   below that), so a pixel of the result is a whole number of canvas pixels. What can be chosen depends on the scaler and the renderer; the
   rest is greyed out, and a choice a scaler cannot make is replaced by the nearest one it can (the smaller when two are as near) without
   forgetting yours, so going back to a scaler that can do it gives it back:
-  - EPX, MMPX, xBR, HQ2x, Eagle, 2xSaI, Super 2xSaI, Super Eagle, the bilinear ones and Super-xBR make 2x: **4x is the same scaler run again on
+  - **The HQ family**: HQ2x makes 2x (and only 2x), **HQ3x makes 3x and 6x, HQ4x makes 4x and 8x**. 6x and 8x are the 3x and the 4x with every
+    pixel doubled (a second shader, `double2`), the way ScaleFX gets its 6x, so they need a GPU renderer; the 2D canvas has the C versions, which
+    make 2x, 3x and 4x. With the other scalers 4x is a 2x scaler run twice (below), which is not HQ4x: HQ4x looks at the original pixels once and
+    makes 16 pixels of each.
+  - EPX, MMPX, xBR, Eagle, 2xSaI, Super 2xSaI, Super Eagle, the bilinear ones and Super-xBR make 2x: **4x is the same scaler run again on
     its own 2x result and 8x a third time** (so 3x and 6x are greyed out). That is how 4x is made in the emulators too (Scale4x is EPX twice),
     and the second run sees the first run's smoothed edges, not the game's pixels, so xBR twice is not xBR at 4x.
     A run reads a texture of any size (the shader gets the size as a uniform, `uSize`, and the factor as a constant).
@@ -414,7 +471,7 @@ they took on a VGA card.
     on the CPU (everything above). *WebGL*, *WebGL 2* and *WebGPU* draw on a canvas of their own that the page puts over
     the 2D one (which stays under it for the keyboard focus, the pointer and the pointer lock, drawn with nothing and
     made invisible; a renderer that the browser does not have is greyed out, and one that fails to start is
-    left with a message in the log). The picture goes to the card as a 320x200 texture, the pixel-art scaler runs there as a
+    left with a message in the console). The picture goes to the card as a 320x200 texture, the pixel-art scaler runs there as a
     shader into a texture of the size of the Scale (640x400 at 2x), and the frame is drawn onto the canvas, which is a whole multiple of 320x200, with nearest pixels
     (`gl-renderer.js` for WebGL and WebGL 2, `gpu-renderer.js` for WebGPU, loaded when chosen). They are meant to look
     the same as Canvas 2D, and they do: the frame of every renderer for Sharp scaling, EPX, HQ2x and Super 2xSaI, with
@@ -475,7 +532,7 @@ they took on a VGA card.
     HQ2x (the ones tried) keep up on every renderer (144 pictures a second) except xBR on Canvas 2D (72). Measured on one machine and one
     browser; the card here is a 2013 laptop part, so a newer one should show the shader scalers cheaper still. Not
     measured: the power drawn, other browsers, high DPI.
-* **Scanlines** (a dropdown, remembered per browser, off by default; the old on/off button's
+* **Scanlines** (a dropdown, remembered per browser, *Fake scanlines 100%* by default; the old on/off button's
   "on" became the first choice):
   - *CRT scanlines (soft)* draw a dark gap in the lower part of every row of the game's picture
     over the finished picture, as a CRT showed it. They are drawn on the big canvas (at least
@@ -534,7 +591,9 @@ they took on a VGA card.
   `:fullscreen` rules copied to a class, not in a real fullscreen.)
 * **Frame rate** (a dropdown, remembered per browser, *Smooth (display rate)* by default) draws
   more than the game's 23.3 pictures a second during a mission: *Smooth 60 fps*, *120 fps*
-  or *display rate*; *Original (23 fps)* shows only what the game presents. The game logic is untouched and presents when it always did; this is the
+  or *display rate*, which says the rate of your screen in its name (*Smooth (display rate, 144 fps)*): the page measures it from the gaps between the
+  timestamps of its animation frames (the 10th percentile of the last 120 gaps, the best of the last eight readings, so a busy page only
+  makes frames late and never reads high, snapped to the nearest usual rate when it is within 3%: 147 is 144); *Original (23.3 fps)* shows only what the game presents. The game logic is untouched and presents when it always did; this is the
   frame interpolation of raptor-web (`interp.cpp` there). `platform/interp.c` records, for
   every game tick, the drawing calls (sprites, shaded shapes, tiles, shadows, flames, lines,
   boxes) with the identity of the object that made each one, matches them with the previous
@@ -555,7 +614,7 @@ they took on a VGA card.
   - A picture costs about 0.04 ms in the module; the page's colour conversion and painting
     cost more. In the browser the recording found about 100 to 170 operations a tick, 88 % of
     them matched with the previous tick.
-  - **Sub-pixel scroll** (a button, on by default, remembered per browser; it needs a Smooth
+  - **Sub-pixel scroll** (a row of the settings panel, on by default, remembered per browser; it needs a Smooth
     frame rate): the ground moves one whole game pixel per tick, which would still show as
     steps while everything else moves smoothly, and the original picture has no finer grid.
     So, as raptor-web does, the module draws the playfield (every recorded call that is not
@@ -600,9 +659,24 @@ they took on a VGA card.
     while the game ran on: on screen that was a stutter for a second after a bomb, while the
     game itself kept its 23 frames a second (measured through a bomb flash with a test hook:
     22 to 25 game frames a second all the time). It now restores the state it found.
-  - **The fps figure** beside the buttons counts the game's own frames. It used to count
-    every picture put through `TILE_DisplayScreen`, the redraws included, and read about 167 with
-    the frame rate on Smooth; interpolated pictures no longer count (`wasm_present_quiet`).
+  - **The FPS counter** (a dropdown of the settings, remembered per browser) puts that figure over the picture all the time, in the corner you choose:
+    top right (the default), top left, bottom left, bottom right, or off. The bottom corners sit above where the bar comes. While the counter is on the
+    bar does not show the number a second time; with the counter off the bar has it again.
+  - **The fps figure** in the bar is the true frame rate of the page: the animation frames its loop produced in the last second. It is the display's rate
+    when the page keeps up (144 on a 144 Hz screen, a still menu included: it never says "static screen" any more), what the Frame rate dropdown
+    limits it to when that is lower (the same limit as the one that paces the pictures in a mission, in a menu too), and less when the scaler
+    or the renderer takes too long for a frame. With the Depixelizing worker, which makes the pictures on its own a few a second, it is the pictures that came back.
+    It used to be the game's own frames (about 23 in a mission, "static screen" in a menu that does not change, with the pictures drawn in
+    brackets), and before that every picture put through `TILE_DisplayScreen`, the redraws included, about 167 with the frame rate on Smooth;
+    interpolated pictures no longer count in the game's figure (`wasm_present_quiet`, which `wasm_stat(1)` still reports).
+  - **The limit of the Frame rate dropdown is an average that is never exceeded.** `frameLoop` keeps a budget (`nextDraw`): each frame that goes
+    on uses up one interval (1000 / rate ms) and a frame that comes before it is due is skipped (1 ms of slack for the wobble of the animation
+    frames' timestamps; after a stall the budget starts again at the frame, so there is no burst to catch up). It used to wait `1000 / rate - 3` ms
+    after the last picture, which on a 144 Hz screen let *Smooth 60 fps* through every second frame, 72 a second, and *Smooth 120 fps* every
+    frame, 144, as the true fps figure showed. Now, measured on the 144 Hz test screen in a menu and in the demo mission: *display rate* 144,
+    *Smooth 120 fps* 120 and *Smooth 60 fps* 60. Whatever the refresh rate is not a multiple of comes out as frames of two and of three
+    refreshes in turn (60 on 144 Hz: 2, 3, 2, 3, 2 ...), the usual unevenness of a limit on a screen without a variable refresh rate. A picture that
+    takes a long time still holds the next one back by 1.5 times that (`paintMs`), as before.
   - Not done: the display rate is paced by the browser's animation frames, so when the game's
     tick comes late the last picture is held for a frame (the alpha is capped at 1); nobody
     has played a whole mission this way. A test-only build hook (`RAPTOR_TEST_BOMB=1 node

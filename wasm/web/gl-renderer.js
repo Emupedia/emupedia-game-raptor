@@ -9,8 +9,9 @@
 // WebGL2 differs from WebGL in the API it uses (immutable textures, a vertex array object, GLSL ES 3.00 shaders), not in what it draws.
 
 import { glslFragment, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
-import { passDefinition, passNameFor, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
+import { passDefinition, passNameFor, levelName, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
+import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
 import { glslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 const VERT_ES1 = 'attribute vec2 aPos;\nvoid main() { gl_Position = vec4(aPos, 0.0, 1.0); }\n';
@@ -159,8 +160,8 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
   let ext = null, extHud = null;                               // results made elsewhere (the depixelizer), any size
   let srcDirty = true, hudDirty = true, hudPresent = false;
   let scaledAlgo = '', scaledHudAlgo = '';                     // which scaler (at which scale: 'xbr@2') made what scaledSrc / scaledHud hold
-  const hq = makeTex(256, 8);
-  upload(hq, HQ2X_TABLE);
+  const hqTex = {};                                            // the tables of the cases of hq2x, hq3x and hq4x (HQ_ROWS rows of 256 cases)
+  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE]]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
 
   const fbo = gl.createFramebuffer();
   const finishPixel = new Uint8Array(4);
@@ -212,8 +213,9 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
   function runLevel(name, from, slot, level, K) {
     const pname = passNameFor(name, K), def = passDefinition(pname);
     if (def) return runPasses(pname, def, from, slot, level);
+    const sname = levelName(name, level);                              // (the second run of hq3x or hq4x doubles the pixels of the first)
     const to = scaledTex(slot, from.w * K, from.h * K);
-    const sp = scalerProgram(name, K);
+    const sp = scalerProgram(sname, K);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.t, 0);
     gl.viewport(0, 0, to.w, to.h);
@@ -224,9 +226,9 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, from.t);
     gl.uniform1i(sp.u.uTex, 0);
     gl.uniform2f(sp.u.uSize, from.w, from.h);
-    if (name === 'hq2x') {
+    if (hqTex[sname]) {
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, hq.t);
+      gl.bindTexture(gl.TEXTURE_2D, hqTex[sname].t);
       gl.uniform1i(sp.u.uHq, 1);
       gl.activeTexture(gl.TEXTURE0);
     }
@@ -330,7 +332,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     const pic = algo ? scaledSrc : (frame.top === 'ext' && ext ? ext : src);
     const bar = algo ? scaledHud : (extHud || hud);
     setLinear(pic, frame.smooth);
-    setLinear(bar, frame.smooth);
+    if (bar) setLinear(bar, frame.smooth);                            // (none yet: a scaler is on and no picture of the page has had an information bar)
     topLayer.pic = pic;
     topLayer.bar = bar;
 

@@ -1,0 +1,68 @@
+// The page's access to the game's SETUP.INI (the file the game reads its choices from when it starts: IPT_LoadPrefs in SOURCE/INPUT.C reads the
+// keys [Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire (set 1 scancodes, decimal) and [Mouse] Fire, FireSp, ChangeSp
+// (which game button the left, right and middle button of the mouse press: 0 fire, 1 special weapon, 2 change special weapon, 3 mega bomb)).
+//
+// host.js attaches the file (it lives in the module's file system, and is kept in the browser's storage) when the game has been loaded; bar.js, which
+// has the menus that change the keys and the buttons, reads and writes it here.  The game reads the file only when it starts, so a change is used after
+// a restart (restart()).  The game's own reader splits a line at "=" and compares the key as it is, so every line is written as Key=value.
+
+let io = null;
+
+/** host.js: `impl` has text() (the file as a string), write(text) (a promise: the file is changed and kept) and reload() (restarts the game). */
+export function attach(impl) { io = impl; }
+export const available = () => !!io;
+
+const sectionOf = (line) => {
+  const h = /^\s*\[(.+?)\]/.exec(line);
+  return h ? h[1].toLowerCase() : null;
+};
+
+/** The value of `key` in `section` as a string, or `dflt`. */
+export function read(section, key, dflt = '') {
+  if (!io) return dflt;
+  let sec = '';
+  for (const line of io.text().split(/\r?\n/)) {
+    const s = sectionOf(line);
+    if (s !== null) { sec = s; continue; }
+    const m = /^\s*([^=;\s][^=]*?)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && sec === section.toLowerCase() && m[1].toLowerCase() === key.toLowerCase()) return m[2];
+  }
+  return dflt;
+}
+
+/** The same as a whole number (what the game's atol makes of it), or `dflt`. */
+export function readNumber(section, key, dflt) {
+  const v = Number.parseInt(read(section, key, ''), 10);
+  return Number.isFinite(v) ? v : dflt;
+}
+
+function withValue(text, section, key, value) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  let sec = '', start = -1, done = false;
+  for (let i = 0; i < lines.length && !done; i++) {
+    const s = sectionOf(lines[i]);
+    if (s !== null) { sec = s; if (s === section.toLowerCase() && start < 0) start = i; continue; }
+    const m = /^\s*([^=;\s][^=]*?)\s*=/.exec(lines[i]);
+    if (sec === section.toLowerCase() && m && m[1].toLowerCase() === key.toLowerCase()) { lines[i] = `${key}=${value}`; done = true; }
+  }
+  if (!done) {
+    if (start >= 0) lines.splice(start + 1, 0, `${key}=${value}`);           // the section has no such key: first in it
+    else {                                                                   // no such section: a new one at the end
+      while (lines.length && lines[lines.length - 1] === '') lines.pop();
+      lines.push('', `[${section}]`, `${key}=${value}`, '');
+    }
+  }
+  return lines.join(eol);
+}
+
+/** Sets `entries` ([[section, key, value], ...]) in the file and keeps it. */
+export async function write(entries) {
+  if (!io) throw new Error('the game has not started');
+  let text = io.text();
+  for (const [section, key, value] of entries) text = withValue(text, section, key, value);
+  await io.write(text);
+}
+
+/** Restarts the game (it reads SETUP.INI again). */
+export function restart() { if (io) io.reload(); }
