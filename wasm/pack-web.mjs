@@ -8,8 +8,9 @@
 //   node wasm/build.mjs --version=RAP12R --release --target=web --yield=jspi
 //   node wasm/build.mjs --version=RAP12S --release --target=web
 //   node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
+//   node wasm/build-depixel.mjs                                       # the depixelizing worker's module
 //
-// Result: index.html, host.js, ... and shareware/ at the top, raptor/<edition>/jspi/ and
+// Result: index.html, host.js, ..., depixel.js and shareware/ at the top, raptor/<edition>/jspi/ and
 // raptor/<edition>/asyncify/ below, for the registered and the shareware game.  The page picks JSPI
 // when the browser has it and falls back to Asyncify.
 //
@@ -48,4 +49,10 @@ for (const [edition, base] of Object.entries(EDITIONS)) {
     }
   }
 }
+const depixel = path.join(here, 'build', 'depixel', 'depixel.js');
+if (!fs.existsSync(depixel)) {
+  console.error(`missing ${depixel}: node wasm/build-depixel.mjs`);
+  process.exit(1);
+}
+fs.copyFileSync(depixel, path.join(out, 'depixel.js'));
 console.log(`wrote ${out}`);

@@ -10,6 +10,10 @@
 import { SCANCODES, browserKeepsKey, browserOnlyKey } from './keymap.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
+import { createGLRenderer } from './gl-renderer.js';
+import { SCALER_IDS } from './scaler-shaders.js';
+import { packDepixelGraph } from './depixel-graph.js';
+import { passDefinition, scalesOf, SCALE_CHOICES } from './scaler-passes.js';
 
 const W = 320, H = 200;
 const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
@@ -85,9 +89,9 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
   sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), storageNote: $('#storage-note'), soundHint: $('#sound-hint'),
-  stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
+  renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
 };
 
 // ---- preferences (per browser; the page works without them) ---------------------
@@ -217,14 +221,27 @@ const ctx = el.canvas.getContext('2d', { alpha: false });
 //
 // The pixel-art scalers (wasm/platform/scalers/scalers.c: the algorithms of quadplay's scalepix, DOSBox's 2xSaI family, Eagle and
 // Depixelizing Pixel Art) are 'sharp' with an enlargement by their own rules in front: the picture goes through the scaler, and
-// the result (640x400, or 1280x800 for the 4x depixelizer) is drawn with nearest pixels onto the canvas, which is a whole multiple
-// of that size.  The numbers are those of the scalers' enum.
+// the result (640x400 for the default Scale of 2x, up to 2560x1600 for 8x) is drawn with nearest pixels onto the canvas, which is a whole
+// multiple of that size.  The numbers are those of the scalers' enum.
 const SCALERS = {
   epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7,
-  eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, depixel4: 13,
+  eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12,
+  depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
+  cleanedge: 14,
+  superxbr: 15, superxbr3: 16, xbrz: 17, scalefx: 18,             // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
 };
-const scaleOf = (name) => (name === 'depixel4' ? 4 : 2);       // times as large as the picture each scaler's result is
+const C_SCALER_MAX = 14;                                          // the scalers up to this number exist in the module (the 2D canvas); the others only as shaders
 let scaling = prefs.get('scaling', 'pixel');
+// the Scale dropdown: how many times as large as the picture the scaler makes its result (2x, 3x, 4x, 6x, 8x).  What the choice before it called
+// 'Depixelizing Pixel Art, 4x' is now that scaler with a Scale of 4x.
+let scalePick = Number(prefs.get('scale', '2'));
+if (!SCALE_CHOICES.includes(scalePick)) scalePick = 2;
+if (scaling === 'depixel4' || scaling === 'depixel4main') {
+  scalePick = 4;
+  scaling = scaling === 'depixel4' ? 'depixel' : 'depixelmain';
+  prefs.set('scaling', scaling);
+  prefs.set('scale', String(scalePick));
+}
 if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = 'pixel';
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
@@ -235,6 +252,59 @@ const scaledCtx = scaledCanvas.getContext('2d', { alpha: false });
 const hudScaledCanvas = document.createElement('canvas');   // the same for the information bar, with transparency
 hudScaledCanvas.width = W * 2; hudScaledCanvas.height = H * 2;
 const hudScaledCtx = hudScaledCanvas.getContext('2d');
+
+// Depixelizing Pixel Art takes 100 to 300 ms a picture, which on this thread would stall the game, so it is made in a worker
+// (depixel-worker.js, built by wasm/build-depixel.mjs) beside it.  The page then does not make its own pictures (the frame rate
+// and the sub-pixel scroll have no effect): whenever the worker is free it is given the newest picture of the game, and what
+// comes back is shown, a few pictures a second and a little behind the game.  If the worker cannot start, the page falls back to
+// making them here, as the other scalers do ('failed').  'depixelmain' is the same scaler made here on purpose (to compare: the game
+// and the page then wait for every picture).
+const WORKER_SCALERS = new Set(['depixel']);
+let dpWorker = null;
+let dpState = 'none';                                   // 'none', 'loading', 'ready' or 'failed'
+let dpBusy = false;                                     // a picture is on its way through the worker
+let dpSeq = 0, dpSentSeq = 0, dpSentScale = 0;          // the number of the newest picture, and of the one (and its scale) given to the worker last
+let dpSentGraph = false;                                // ... and whether it was asked for the graph only (the GPU renderers draw the rest)
+let dpInflight = null;                                  // the picture the worker's graph is of, kept for the card to draw it from
+let dpMainPic = null, dpMainK = 0;                      // the picture the GPU renderer last depixelized on the page's own thread (depixelmain)
+let dpHave = false;                                     // scaledCanvas holds a result of the worker
+const viaWorker = () => WORKER_SCALERS.has(scaling) && dpState !== 'failed' && typeof Worker === 'function';
+let dpK = 2;                                            // the scale of the worker's last result
+
+// Which scales (times as large as the picture) the scaler `name` can make with the renderer in use, and the one in use: the Scale choice when it
+// can be made, else the nearest one that can (the smaller when two are as near).  The 2D canvas has the C scalers, which make 2x (and the depixelizer
+// 2x to 4x in the worker, 2x and 4x on this thread); the GPU renderers have the shaders (scalesOf in scaler-passes.js) and make the depixelizer's
+// picture at any size from its graph, when the card has float textures.
+const WORKER_SCALES = [2, 3, 4], CPU_SCALES = [2, 4];
+const isShaderScaler = (name) => !!(SCALER_IDS[name] || passDefinition(name));
+function scalesFor(name) {
+  const id = SCALERS[name];
+  if (!id) return [];
+  if (id === 12) {
+    if (rend && rend.depixel) return SCALE_CHOICES;
+    return WORKER_SCALERS.has(name) ? WORKER_SCALES : CPU_SCALES;
+  }
+  if (rend) return isShaderScaler(name) && rend.supports(name) ? scalesOf(name) : [];
+  return id <= C_SCALER_MAX ? [2] : [];
+}
+function effScale() {
+  const have = scalesFor(scaling);
+  let best = have[0] || scalePick;
+  for (const s of have) if (Math.abs(s - scalePick) < Math.abs(best - scalePick)) best = s;
+  return best;
+}
+const cpuId = (id, scale) => (id === 12 && scale === 4 ? 13 : id);      // the C scaler for the depixelizer at 2x / 4x
+
+// The renderer (a dropdown): 'canvas2d' draws with the 2D canvas (the code in paintIndexed); 'webgl', 'webgl2' and 'webgpu' draw on a canvas
+// of their own over it (gl-renderer.js, gpu-renderer.js), do the pixel-art scalers in shaders (scaler-shaders.js) and make the frame
+// from a list of draws that paintGpu builds.  `rend` is the active one (null for the 2D canvas); `renderers` keeps the ones made.
+const RENDERERS = ['canvas2d', 'webgl', 'webgl2', 'webgpu'];
+const RENDER_CHAIN = ['webgpu', 'webgl2', 'webgl', 'canvas2d'];   // the best first; what a renderer that cannot start falls back to, in this order
+let rendPick = prefs.get('renderer.pick', '');                  // what the player chose ('' = nothing yet: then it is the best the browser has)
+let rendName = RENDERERS.includes(rendPick) ? rendPick : RENDER_CHAIN[0];
+let rend = null;
+const renderers = new Map();
+let lastGpuFrame = null;                                // what paintGpu drew last (a result of the depixelizer's worker redraws it)
 
 // Scanlines (a dropdown).  'off'.  'crt': a dark gap in the lower part of every row of the game's picture, drawn over the canvas
 // (which is a whole multiple of 200 rows, so the rows line up) after everything else.  'fakeNN': every other row of the screen
@@ -478,7 +548,11 @@ function drawFrame(force = false) {
 // indexes into the same palette) is put over it, unmoved.
 function paintIndexed(ptr, layer = null) {
   const mem = M.HEAPU8;
-  const algo = (M._wasm_scale_run && SCALERS[scaling]) || 0;      // the pixel-art scaler in use, if any
+  const remote = viaWorker();                                       // depixelizing in the worker: the page only hands it the pictures
+  const scale = effScale();                                         // times as large as the picture the scaler's result is
+  const gpuScaler = rend && isShaderScaler(scaling) && SCALERS[scaling] !== 12 && rend.supports(scaling) ? scaling : '';   // a pixel-art scaler that the GPU renderer does in a shader
+  const extAlgo = rend && !remote && SCALERS[scaling] === 12 ? cpuId(12, scale) : 0;   // the depixelizer on this thread, for the GPU renderer
+  const algo = (!rend && !remote && M._wasm_scale_run && cpuId(SCALERS[scaling], scale)) || 0;     // the pixel-art scaler in use on this thread, if any
   let sig = 0;
   for (let i = 0; i < 256; i++) {
     const o = palPtr + i * 3;
@@ -487,23 +561,56 @@ function paintIndexed(ptr, layer = null) {
     sig = Math.imul(sig ^ pal32[i], 16777619);
   }
   for (let i = 0; i < W * H; i++) px[i] = pal32[mem[ptr + i]];
+  if (remote) {
+    layer = null;                                                   // (frameLoop makes no layered pictures for the worker)
+    dpSeq++;                                                        // px is the newest picture
+    startDepixelWorker();
+    submitDepixel();
+  } else {
+    dpHave = false;
+    if (dpWorker) stopDepixelWorker();
+  }
   const big = el.canvas.width !== W || el.canvas.height !== H;       // a whole multiple of 320x200 (see updateScaling)
   if (layer) {
-    const key = `${layer.tick}:${sig}:${algo}`;
+    const key = `${layer.tick}:${sig}:${algo}:${rend ? rend.kind + extAlgo : ''}:${scale}`;
     if (big && key !== hudKey) {                                    // the bar is the same for the whole step: converted (and scaled) once
       for (let i = 0; i < W * H; i++) hud32[i] = mem[layer.mask + i] ? pal32[mem[layer.hud + i]] : 0;
       hudCtx.putImageData(hudImg, 0, 0);
       if (algo) scaleInto(hud32, 1, algo, hudScaledCtx);
+      if (rend) {
+        rend.setHud(hud32);
+        if (extAlgo) {                                              // the depixelizer on this thread, for the GPU renderer
+          const k = scale, ptr = M._wasm_scale_input(1);
+          new Uint32Array(M.HEAPU8.buffer, ptr, W * H).set(hud32);
+          const g = rend.depixel && M._sc_depixel_graph ? packDepixelGraph(M, ptr) : null;
+          if (g) {                                                  // the graph here, the card draws the bar
+            rend.depixelRender(hud32, g, k, 'extHud');
+          } else {                                                  // the whole of it here, and the result goes to the card as a picture
+            const out = M._wasm_scale_run(1, extAlgo);
+            if (out) rend.setExternalHud(new Uint8Array(M.HEAPU8.buffer, out, W * k * H * k * 4), k);
+          }
+        }
+      }
       hudKey = key;
     } else if (!big) {                                              // cannot move the playfield by a fraction: the bar goes into the picture
       for (let i = 0; i < W * H; i++) if (mem[layer.mask + i]) px[i] = pal32[mem[layer.hud + i]];
     }
+  }
+  if (rend) {
+    if (big || wide) srcCtx.putImageData(img, 0, 0);
+    paintGpu(big, layer, gpuScaler, remote, extAlgo, scale);
+    if (wide) {                                                     // the blurred sides
+      backdropCtx.drawImage(srcCanvas, 0, 0, el.backdrop.width, el.backdrop.height);
+      if (layer && big) backdropCtx.drawImage(hudCanvas, 0, 0, el.backdrop.width, el.backdrop.height);
+    }
+    return;
   }
   if (big || wide) srcCtx.putImageData(img, 0, 0);
   if (big) {
     const cw = el.canvas.width, ch = el.canvas.height, kx = cw / W, ky = ch / H;
     let top = srcCanvas, bar = hudCanvas;                           // what is drawn: the picture and the bar, scaled or not
     if (algo && scaleInto(px, 0, algo, scaledCtx)) { top = scaledCanvas; bar = hudScaledCanvas; }
+    else if (remote && dpHave) top = scaledCanvas;                  // the last picture of the worker (the plain one until the first comes)
     const k = top.width / W;                                        // pixels of `top` for a pixel of the game's picture
     ctx.imageSmoothingEnabled = scaling === 'smooth';             // 'smooth' enlarges bilinearly, the others with nearest pixels
     ctx.drawImage(top, 0, 0, cw, ch);
@@ -569,6 +676,157 @@ function scaleInto(pixels, slot, algo, cctx) {
   return true;
 }
 
+// The frame for the GPU renderer: the same pictures as the 2D code above puts together, as a list of draws (rectangles in pixels of the
+// canvas, parts of a texture in 0..1) that the renderer carries out: the picture, the playfield again lower by the sub-pixel scroll, the
+// CRT scanlines (black with the alpha of the row, the playfield's own moving with it) and the information bar.
+function paintGpu(big, layer, gpuScaler, remote, extAlgo, scale) {
+  const cw = el.canvas.width, ch = el.canvas.height;
+  let top = 'src';
+  if (!(remote && dpHave)) rend.setPicture(px);                      // (the worker's result is what is shown, once there is one)
+  if (!gpuScaler) {
+    if (remote && dpHave) {
+      top = 'ext';
+    } else if (extAlgo && rend.depixel && M._sc_depixel_graph) {
+      // the depixelizer on this thread, the card drawing the result: the graph stages here (and only for a picture it has not drawn yet)
+      const k = scale;
+      let same = dpMainPic && dpMainK === k;
+      for (let i = 0; same && i < px.length; i++) if (px[i] !== dpMainPic[i]) same = false;
+      if (!same) {
+        const ptr = M._wasm_scale_input(0);
+        new Uint32Array(M.HEAPU8.buffer, ptr, W * H).set(px);
+        const g = packDepixelGraph(M, ptr);
+        if (g && rend.depixelRender(px, g, k)) { dpMainPic = px.slice(); dpMainK = k; }
+      }
+      if (dpMainPic) top = 'ext';
+    } else if (extAlgo) {
+      new Uint32Array(M.HEAPU8.buffer, M._wasm_scale_input(0), W * H).set(px);
+      const out = M._wasm_scale_run(0, extAlgo), k = scale;
+      if (out) {
+        rend.setExternal(new Uint8Array(M.HEAPU8.buffer, out, W * k * H * k * 4), k);
+        top = 'ext';
+      }
+    }
+  }
+  const draws = [];
+  const full = [0, 0, cw, ch], all = [0, 0, 1, 1];
+  draws.push({ mode: 0, tex: 'pic', dst: full, src: all });
+  if (big) {
+    const kx = cw / W, ky = ch / H;
+    if (layer) {
+      const off = Math.round(layer.shift * ky), px0 = MAP_LEFT * kx, pw = MAP_WIDTH * kx;
+      if (off > 0) {
+        draws.push({ mode: 0, tex: 'pic', dst: [px0, off, px0 + pw, off + ch], src: [MAP_LEFT / W, 0, (MAP_LEFT + MAP_WIDTH) / W, 1], scissor: [px0, off, pw, ch - off] });
+      }
+      if (scanMode === 'crt') {
+        const moff = Math.round(layer.phase * ky);                  // see the 2D code for why the lines move with the ground
+        const lines = (rect, origin) => draws.push({ mode: 2, tex: 'pic', dst: full, src: all, scissor: rect, crt: { origin, ky } });
+        lines([0, 0, px0, ch], 0);
+        lines([px0 + pw, 0, cw - px0 - pw, ch], 0);
+        if (moff > 0) lines([px0, 0, pw, moff], 0);
+        lines([px0, moff, pw, ch - moff], moff);
+        draws.push({ mode: 1, tex: 'bar', dst: full, src: all, crt: { origin: 0, ky } });
+      } else {
+        draws.push({ mode: 1, tex: 'bar', dst: full, src: all });
+      }
+    } else if (scanMode === 'crt') {
+      draws.push({ mode: 2, tex: 'pic', dst: full, src: all, crt: { origin: 0, ky } });
+    }
+  }
+  lastGpuFrame = { cw, ch, algo: gpuScaler, scale, top, smooth: scaling === 'smooth', draws };
+  rend.draw(lastGpuFrame);
+}
+
+// ---- the depixelizing worker -----------------------------------------------------------------------------------------------
+function startDepixelWorker() {
+  if (dpWorker || dpState === 'failed') return;
+  try {
+    dpWorker = new Worker('depixel-worker.js');
+  } catch (e) {
+    failDepixelWorker(e);
+    return;
+  }
+  dpState = 'loading';
+  dpWorker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'ready') { dpState = 'ready'; submitDepixel(); return; }
+    if (m.type === 'graph') {                                       // the graph stages are done: the card draws the picture from it
+      dpBusy = false;
+      if (viaWorker() && rend && rend.depixel && dpInflight && dpInflight.seq === m.seq) {
+        const g = { sim: new Uint8Array(m.sim), nodeA: new Float32Array(m.nodeA), nodeB: new Float32Array(m.nodeB) };
+        if (rend.depixelRender(dpInflight.pic, g, m.scale)) {
+          dpHave = true;
+          dpK = m.scale;
+          drawn++;
+          if (lastGpuFrame) { lastGpuFrame.top = 'ext'; lastGpuFrame.algo = ''; rend.draw(lastGpuFrame); }
+        }
+      }
+      submitDepixel();
+      return;
+    }
+    dpBusy = false;
+    if (m.type === 'error') { failDepixelWorker(m.message); return; }
+    if (viaWorker()) {                                              // (not if the choice was changed while it worked)
+      const k = m.scale;
+      dpHave = true;
+      dpK = k;
+      drawn++;
+      if (rend) {                                                   // the GPU renderer takes it as a texture and draws the frame again
+        rend.setExternal(new Uint8Array(m.out), k);
+        if (lastGpuFrame) { lastGpuFrame.top = 'ext'; lastGpuFrame.algo = ''; rend.draw(lastGpuFrame); }
+      } else {
+        if (scaledCanvas.width !== W * k || scaledCanvas.height !== H * k) { scaledCanvas.width = W * k; scaledCanvas.height = H * k; }
+        scaledCtx.putImageData(new ImageData(new Uint8ClampedArray(m.out), W * k, H * k), 0, 0);
+        presentScaled();
+      }
+    }
+    submitDepixel();                                                // the game has gone on meanwhile: the newest picture now
+  };
+  dpWorker.onerror = (e) => failDepixelWorker((e && e.message) || 'the worker did not start');
+}
+
+function stopDepixelWorker() {
+  if (dpWorker) dpWorker.terminate();
+  dpWorker = null;
+  if (dpState !== 'failed') dpState = 'none';
+  dpBusy = false;
+  dpSentSeq = dpSentScale = 0;
+  dpSentGraph = false;
+  dpInflight = null;
+}
+
+function failDepixelWorker(why) {
+  stopDepixelWorker();
+  dpState = 'failed';
+  log(`depixelizing in a worker is not available (${why}): it is made on the page's own thread, which slows the game down`, true);
+  if (M && fbPtr) updateScaling(true);                              // draw again, now the way the other scalers do
+}
+
+// Gives the worker the newest picture (the one in `px`) when it is free and has not had it yet.
+function submitDepixel() {
+  if (dpBusy || dpState !== 'ready' || !dpSeq || !viaWorker()) return;
+  const scale = effScale(), graph = !!(rend && rend.depixel);        // with a GPU renderer only the graph is made here, the card draws the rest
+  if (dpSentSeq === dpSeq && dpSentScale === scale && dpSentGraph === graph) return;   // it has this one (or its result has been shown)
+  const copy = px.slice().buffer;
+  dpInflight = graph ? { seq: dpSeq, pic: px.slice() } : null;
+  dpSentSeq = dpSeq;
+  dpSentScale = scale;
+  dpSentGraph = graph;
+  dpBusy = true;
+  dpWorker.postMessage({ seq: dpSeq, scale, pixels: copy, graph }, [copy]);
+}
+
+// Shows the worker's latest result at once (it came between two pictures of the game).
+function presentScaled() {
+  const cw = el.canvas.width, ch = el.canvas.height;
+  if (cw === W && ch === H) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(scaledCanvas, 0, 0, cw, ch);
+  if (scanMode === 'crt') {
+    ctx.fillStyle = scanPattern(ch / H);
+    ctx.fillRect(0, 0, cw, ch);
+  }
+}
+
 // A pattern one pixel wide and `ky` rows high that darkens the lower part of a row of the picture: nothing in the upper
 // half, then more and more towards the gap between two rows.
 function scanPattern(ky) {
@@ -594,16 +852,18 @@ const wantsBig = () => scaling === 'sharp' || !!SCALERS[scaling] || scanMode ===
 
 // The size of the canvas follows the scaling choice: 320x200, or (for 'sharp', the pixel-art scalers, scanlines and the sub-pixel
 // scroll) the next whole multiple of 320x200 above the size the picture has on the screen, in device pixels (each direction on
-// its own, as skynettx/raptor does; a multiple of 2 for the scalers, whose result is twice as large, of 4 for the 4x depixelizer).
-// The sub-pixel scroll and the scanlines need at least 4 rows of canvas for each row of the game's picture.
+// its own, as skynettx/raptor does; a multiple of the scaler's Scale: 2, 3, 4, 6 or 8, up to 12 times 320 wide and 20 times 200 high or the
+// nearest multiple of the Scale below that).  The sub-pixel scroll and the scanlines need at least 4 rows of canvas for each row of the picture.
 function updateScaling(force = false) {
   let w = W, h = H;
   if (wantsBig()) {
     const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const s = SCALERS[scaling] ? scaleOf(scaling) : 1;           // a pixel-art scaler's result must fit a whole number of times
-    const minKy = scanMode === 'crt' || (smoothFps > 0 && subpixel) ? 4 : s;   // at least quarters of a row for the scroll and the scanlines
-    const kx = Math.min(12, Math.max(s, Math.ceil((r.width * dpr) / W / s - 1e-6) * s));
-    const ky = Math.min(20, Math.max(minKy, Math.ceil((r.height * dpr) / H / s - 1e-6) * s));
+    const s = scalesFor(scaling).length ? effScale() : 1;        // a pixel-art scaler's result must fit a whole number of times
+    const quarter = scanMode === 'crt' || (smoothFps > 0 && subpixel) ? 4 : 1;   // at least quarters of a row for the scroll and the scanlines
+    const minKy = Math.ceil(quarter / s) * s;
+    const capX = Math.floor(12 / s) * s || s, capY = Math.floor(20 / s) * s || s;
+    const kx = Math.min(capX, Math.max(s, Math.ceil((r.width * dpr) / W / s - 1e-6) * s));
+    const ky = Math.min(capY, Math.max(minKy, Math.ceil((r.height * dpr) / H / s - 1e-6) * s));
     w = W * kx;
     h = H * ky;
   }
@@ -622,7 +882,7 @@ function frameLoop(t) {
   if (!M) return;
   const t0 = performance.now();
   if (running) requestAnimationFrame(frameLoop);
-  if (smoothFps) {
+  if (smoothFps && !viaWorker()) {
     // in a mission: a picture between the last two steps of the game, at most smoothFps a second; elsewhere the screen as it is
     // (and not so often that making the pictures takes more than two thirds of the page's time: the game runs on it as well, so a
     // slow pixel-art scaler gives fewer pictures a second instead of a slower game)
@@ -1035,8 +1295,16 @@ el.wide.addEventListener('click', () => {
   el.canvas.focus();
 });
 
+// The Scale dropdown shows the scale in use and greys out the ones the scaler cannot make with this renderer (all of them for the browser filters)
+function syncScaleOptions() {
+  const have = scalesFor(scaling), now = effScale();
+  for (const o of el.scale.options) o.disabled = !have.includes(Number(o.value));
+  el.scale.disabled = !have.length;
+  el.scale.value = String(now);
+}
 function applyScaling() {
   el.scaling.value = scaling;
+  syncScaleOptions();
   // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels; the CRT scanlines need that to come out even
   el.frame.classList.toggle('smooth', scaling !== 'pixel' || scanMode === 'crt');
   el.scan.value = scanMode;
@@ -1081,6 +1349,7 @@ function maskPattern(kind, strength) {
   return pat;
 }
 function updateScanMask() {
+  layoutGl();
   const m = /^(fake|grille)(\d+)$/.exec(scanMode), r = el.canvas.getBoundingClientRect(), s = el.scanmask;
   if (!m || r.width < 2 || r.height < 2) { s.style.display = 'none'; return; }
   const dpr = window.devicePixelRatio || 1, f = el.frame, fr = f.getBoundingClientRect();
@@ -1107,6 +1376,150 @@ el.scaling.addEventListener('change', () => {
   applyScaling();
   el.canvas.focus();
 });
+el.scale.addEventListener('change', () => {
+  scalePick = Number(el.scale.value);
+  prefs.set('scale', String(scalePick));
+  applyScaling();
+  el.canvas.focus();
+});
+
+// ---- the renderer dropdown ---------------------------------------------------------------------------------------------------
+// A canvas can have only one kind of context, so each GPU renderer has a canvas of its own, put over the game's 2D canvas (which stays
+// where the mouse, the keyboard focus and the pointer lock are, drawn with nothing and made invisible while a GPU renderer is on).
+const GL_VERSION = { webgl: 1, webgl2: 2 };
+function glCanvasFor(name) {
+  let c = el.frame.querySelector(`canvas.gl-screen[data-renderer="${name}"]`);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.className = 'gl-screen';
+    c.dataset.renderer = name;
+    c.setAttribute('aria-hidden', 'true');
+    c.style.display = 'none';
+    el.canvas.after(c);                                               // under the scanline mask, over the game's canvas
+  }
+  return c;
+}
+// the canvas of the GPU renderer in the place of the 2D canvas (the same box on the page: the 2D canvas is laid out by the CSS, this one follows it)
+function layoutGl() {
+  if (!rend) return;
+  const r = el.canvas.getBoundingClientRect(), f = el.frame, fr = f.getBoundingClientRect(), s = rend.canvas.style;
+  s.left = `${r.left - fr.left - f.clientLeft}px`;
+  s.top = `${r.top - fr.top - f.clientTop}px`;
+  s.width = `${r.width}px`;
+  s.height = `${r.height}px`;
+}
+async function makeRenderer(name) {
+  const cached = renderers.get(name);
+  if (cached && !cached.lost) return cached;
+  let r = null;
+  if (name === 'webgpu') {
+    const mod = await import('./gpu-renderer.js');
+    r = await mod.createGPURenderer(glCanvasFor(name), { onLost: () => rendererLost(name) });
+  } else {
+    r = createGLRenderer(glCanvasFor(name), GL_VERSION[name], { onLost: () => rendererLost(name) });
+  }
+  if (r) renderers.set(name, r);
+  return r;
+}
+function rendererLost(name) {
+  const next = RENDER_CHAIN[RENDER_CHAIN.indexOf(name) + 1] || 'canvas2d';
+  log(`the ${name} renderer lost its device: using ${next}`, true);
+  renderers.delete(name);
+  if (rendName === name) { rendName = next; applyRenderer(); }
+}
+let rendToken = 0;
+// Starts the renderer in rendName, or the next best that the browser has (WebGPU, WebGL 2, WebGL, the 2D canvas).  `explicit`: the player chose it
+// (the dropdown, the numpad): only then is it kept for the next visit; the automatic choice follows what the browser has.
+async function applyRenderer(explicit = false) {
+  const token = ++rendToken;
+  const want = rendName;
+  let next = null, used = 'canvas2d';
+  if (explicit) { rendPick = want; prefs.set('renderer.pick', want); }
+  for (const name of RENDER_CHAIN.slice(RENDER_CHAIN.indexOf(want))) {
+    if (name === 'canvas2d') break;
+    try {
+      next = await makeRenderer(name);
+    } catch (e) {
+      log(`${name} did not start: ${(e && e.message) || e}`, explicit);
+      next = null;
+    }
+    if (token !== rendToken) return;                                  // the choice changed while it started
+    if (next) { used = name; break; }
+  }
+  if (used !== want) log(`${want} is not available here: using ${used}`, explicit);
+  rendName = used;
+  rend = next;
+  el.renderer.value = rendName;
+  syncGpuOnly();
+  syncScaleOptions();
+  el.canvas.classList.toggle('gpu', !!rend);
+  for (const c of el.frame.querySelectorAll('canvas.gl-screen')) c.style.display = rend && c === rend.canvas ? 'block' : 'none';
+  if (rend) log(`renderer: ${rend.kind}, ${rend.info()}`);
+  lastGpuFrame = null;
+  dpMainPic = null;
+  lastHash = -1;
+  layoutGl();
+  updateScaling();                                                    // (the scale in use can differ between the renderers: the size of the canvas follows)
+  if (M && fbPtr) drawFrame(true);
+}
+{
+  const has = { webgl: !!document.createElement('canvas').getContext('webgl'), webgl2: !!document.createElement('canvas').getContext('webgl2'), webgpu: 'gpu' in navigator };
+  for (const o of el.renderer.options) {
+    if (has[o.value] === false) { o.disabled = true; o.textContent += ' (not available)'; }
+  }
+}
+// The scalers that exist only as shaders (no C version for the 2D canvas) are for the GPU renderers: greyed out without one
+function syncGpuOnly() {
+  for (const o of el.scaling.options) if ('gpu' in o.dataset) o.disabled = !rend || !rend.supports(o.value);
+}
+function chooseRenderer(name) {
+  const opt = [...el.renderer.options].find((o) => o.value === name);
+  if (!opt || opt.disabled) { showToast(`${opt ? opt.textContent.replace(' (not available)', '') : name} is not available here`); return; }
+  rendName = name;
+  el.renderer.value = name;
+  applyRenderer(true).then(() => showToast(`Renderer: ${[...el.renderer.options].find((o) => o.value === rendName).textContent}`));
+}
+el.renderer.addEventListener('change', () => {
+  chooseRenderer(el.renderer.value);
+  el.canvas.focus();
+});
+el.renderer.value = rendName;
+syncGpuOnly();
+applyRenderer();
+
+// A line over the picture for a moment (what the shortcut keys just did)
+let toastTimer = 0;
+function showToast(text) {
+  el.toast.textContent = text;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1600);
+}
+// Shortcut keys of the page, taken before the game sees them (the game has these numpad keys too): numpad + and - go to the next and the previous choice
+// of the Scaler dropdown (the ones greyed out are skipped), numpad 0 1 2 3 choose the renderer: Canvas 2D, WebGL, WebGL 2, WebGPU.
+const NUMPAD_RENDERER = { Numpad0: 'canvas2d', Numpad1: 'webgl', Numpad2: 'webgl2', Numpad3: 'webgpu' };
+const isShortcutKey = (e) => e.code in NUMPAD_RENDERER || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract';
+function stepScaling(dir) {
+  const opts = [...el.scaling.options].filter((o) => !o.disabled);
+  if (!opts.length) return;
+  const at = Math.max(0, opts.findIndex((o) => o.value === el.scaling.value));
+  const next = opts[(at + dir + opts.length) % opts.length];
+  el.scaling.value = next.value;
+  el.scaling.dispatchEvent(new Event('change'));
+  showToast(`Scaler: ${next.textContent}${scalesFor(scaling).length ? ` (${effScale()}x)` : ''}`);
+}
+addEventListener('keydown', (e) => {
+  if (!isShortcutKey(e) || e.ctrlKey || e.altKey || e.metaKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.repeat) return;
+  if (e.code === 'NumpadAdd') stepScaling(1);
+  else if (e.code === 'NumpadSubtract') stepScaling(-1);
+  else chooseRenderer(NUMPAD_RENDERER[e.code]);
+}, true);
+addEventListener('keyup', (e) => {
+  if (isShortcutKey(e) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 // The 'sharp' size depends on how big the picture is on the screen.
 new ResizeObserver(() => { if (wantsBig()) updateScaling(); updateScanMask(); }).observe(el.canvas);
 addEventListener('resize', () => { if (wantsBig()) updateScaling(); updateScanMask(); });
@@ -1148,6 +1561,13 @@ addEventListener('drop', (e) => e.preventDefault());
     text: readTextScreen,
     get audio() { return sound; },
     frame: (t) => frameLoop(t),             // one step of the paint loop (tests: a hidden page gets no animation frames)
+    redraw: () => { lastHash = -1; drawFrame(true); },
+    paint: () => paintIndexed(fbPtr),                 // tests and benchmarks: paint the game's VGA memory as it is, once
+   // tests: draw the current picture again, now
+    makeRenderer: (name) => makeRenderer(name),   // tests: a renderer by name without switching to it
+    get renderer() { return rend; },
+    get depixelState() { return { state: dpState, have: dpHave, viaWorker: viaWorker(), k: dpK, busy: dpBusy, sentGraph: dpSentGraph, scaling, scale: effScale(), rend: rend && rend.kind }; },
+    get scales() { return scalesFor(scaling); },
   };
 
   const query = new URLSearchParams(location.search);

@@ -7,6 +7,7 @@
  *   MMPX              Morgan McGuire, Mara Gagiu (JCGT 2021); scalepix implementation (c) 2020 Morgan McGuire, MIT
  *   bilinear          scalepix implementations (c) 2020 Morgan McGuire, MIT
  *   xBR 2x            Hyllian; JavaScript implementation xBRjs (c) 2020 Josep del Rio, MIT
+ *   cleanEdge         torcado; the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
  *   hq2x              Maxim Stepin; hq2x_cases.inc is generated from the JavaScript port in scalepix (javascript-hqx),
  *                     (c) 2003 Maxim Stepin, 2010 Cameron Zemek, 2011 Tamme Schichler, 2012 A. Eduardo Garcia,
  *                     2013 Kevin Kwok, LGPL 3 or later
@@ -784,6 +785,258 @@ static void run_hq2x(int width, int height, uint32_t *dp)
     }
 }
 
+/* ---- cleanEdge -------------------------------------------------------------------------------------------- */
+
+/* cleanEdge by torcado (https://torcado.com/cleanEdge/, MIT, Copyright (c) 2022 torcado): a pixel art upscaler for clean rotations
+ * and scaling.  For every pixel of the result it looks at the pixel the result pixel is in and its neighbours (which are taken from the
+ * quadrant of the pixel it is in), and checks three "slices" (the corner, the back and the up one) that can reach into this quadrant:
+ * where the colours of the neighbours make a diagonal edge, a 2:1 slope or a corner, the pixel takes the colour of the side of a line
+ * that it is on.  This is the shader (cleanEdge.gdshader of the gist, in float arithmetic like the card's) for a 2x result, which puts
+ * the result pixels at (0.25 or 0.75, 0.25 or 0.75) in their pixel, with its defaults: SLOPE and CLEANUP on, white as the colour
+ * with the highest priority, a similar colour threshold of 0 (only the same colours are similar), a line width of 1. */
+
+typedef struct {
+    float r, g, b, a;                       /* 0..1, as a texture is read */
+    uint32_t raw;
+} cev;
+
+static cev pcol[STRIDE * (SC_MAXH + 2 * PAD)];
+
+static void cleanedge_prepare(int w, int h)
+{
+    int n = pad_stride * (h + 2 * PAD), i;
+
+    (void)w;
+    for (i = 0; i < n; i++) {
+        uint32_t c = padbuf[i];
+
+        pcol[i].raw = c;
+        pcol[i].r = (float)(c & 255) / 255.0f;
+        pcol[i].g = (float)((c >> 8) & 255) / 255.0f;
+        pcol[i].b = (float)((c >> 16) & 255) / 255.0f;
+        pcol[i].a = (float)(c >> 24) / 255.0f;
+    }
+}
+
+/* the threshold is 0: colours are similar when they are the same, or when both are transparent */
+static int ce_similar(const cev *p, const cev *q)
+{
+    return p->raw == q->raw || (p->a == 0.0f && q->a == 0.0f);
+}
+static int ce_similar3(const cev *a, const cev *b, const cev *c)
+{
+    return ce_similar(a, b) && ce_similar(b, c);
+}
+static int ce_similar4(const cev *a, const cev *b, const cev *c, const cev *d)
+{
+    return ce_similar(a, b) && ce_similar(b, c) && ce_similar(c, d);
+}
+
+static float ce_white_dist(const cev *c)
+{
+    float x = c->r - 1.0f, y = c->g - 1.0f, z = c->b - 1.0f;
+
+    return sqrtf(x * x + y * y + z * z);
+}
+
+/* is this colour of higher priority than the other: nearer to white, or less transparent */
+static int ce_higher(const cev *t, const cev *o)
+{
+    if (ce_similar(t, o))
+        return 0;
+    if (t->a == o->a)
+        return ce_white_dist(t) < ce_white_dist(o);
+    return t->a > o->a;
+}
+
+static float ce_cd(const cev *p, const cev *q)
+{
+    float r = p->r - q->r, g = p->g - q->g, b = p->b - q->b, a = p->a - q->a;
+
+    return sqrtf(r * r + g * g + b * b + a * a);
+}
+
+/* distToLine of the shader: the signed distance of test to the line through p1 and p2, positive on the side dir looks to */
+static float ce_dist_to_line(float tx, float ty, float x1, float y1, float x2, float y2, float dx, float dy)
+{
+    float lx = x2 - x1, ly = y2 - y1;
+    float px = ly, py = -lx;                        /* perpDir */
+    float ox = x1 - tx, oy = y1 - ty;
+    float len = sqrtf(px * px + py * py);
+    float s = (px * dx + py * dy > 0.0f) ? 1.0f : -1.0f;
+
+    return s * ((px / len) * ox + (py / len) * oy);
+}
+
+typedef struct {
+    const cev *ub, *u, *uf, *uff, *b, *c, *f, *ff, *db, *d, *df, *dff, *ddb, *dd, *ddf;
+} ces_t;
+
+/* sliceDist of the shader, "based on the down-forward direction": the colour a slice gives to the point, or NULL for none */
+static const cev *ce_slice(float lx, float ly, float mdx, float mdy, float pdx, float pdy, const ces_t *s)
+{
+    const cev *ub = s->ub, *u = s->u, *uf = s->uf, *uff = s->uff, *b = s->b, *c = s->c, *f = s->f, *ff = s->ff;
+    const cev *db = s->db, *d = s->d, *df = s->df, *dff = s->dff, *ddb = s->ddb, *dd = s->dd, *ddf = s->ddf;
+    const float minWidth = 0.45f, maxWidth = 1.142f;
+    const float lw = fmaxf(minWidth, fminf(maxWidth, 1.0f));
+    const float ptx = mdx * (lx - 0.5f) + 0.5f, pty = mdy * (ly - 0.5f) + 0.5f;     /* flip point */
+    float distAgainst, distTowards, dist;
+    int shouldSlice, flip = 0;
+
+    /* the point of the line at (a, b) of the pixel's neighbourhood, in the direction pd */
+#define CX(a) (0.5f + (a) * pdx)
+#define CY(b) (0.5f + (b) * pdy)
+
+    /* edge detection */
+    distAgainst = 4.0f * ce_cd(f, d) + ce_cd(uf, c) + ce_cd(c, db) + ce_cd(ff, df) + ce_cd(df, dd);
+    distTowards = 4.0f * ce_cd(c, df) + ce_cd(u, f) + ce_cd(f, dff) + ce_cd(b, d) + ce_cd(d, ddf);
+    shouldSlice = (distAgainst < distTowards) || ((distAgainst < distTowards + 0.001f) && !ce_higher(c, f));
+    if (ce_similar4(f, d, b, u) && ce_similar4(uf, df, db, ub) && !ce_similar(c, f))      /* checkerboard edge case */
+        shouldSlice = 0;
+    if (!shouldSlice)
+        return NULL;
+
+    if (ce_similar3(f, d, db) && !ce_similar3(f, d, b) && !ce_similar(uf, db)) {        /* lower shallow 2:1 slant */
+        if (ce_similar(c, df) && ce_higher(c, f)) {                                     /* single pixel wide diagonal, dont flip */
+        } else {
+            if (ce_higher(c, f))
+                flip = 1;
+            if (ce_similar(u, f) && !ce_similar(c, df) && !ce_higher(c, u))
+                flip = 1;
+        }
+        if (flip)
+            dist = lw - ce_dist_to_line(ptx, pty, CX(1.5f), CY(-1.0f), CX(-0.5f), CY(0.0f), -pdx, -pdy);
+        else
+            dist = ce_dist_to_line(ptx, pty, CX(1.5f), CY(0.0f), CX(-0.5f), CY(1.0f), pdx, pdy);
+        /* cleanup slant transitions */
+        if (!flip && ce_similar(c, uf) && !(ce_similar3(c, uf, uff) && !ce_similar3(c, uf, ff) && !ce_similar(d, uff))) {
+            float dist2 = ce_dist_to_line(ptx, pty, CX(2.0f), CY(-1.0f), CX(-0.0f), CY(1.0f), pdx, pdy);
+
+            dist = fminf(dist, dist2);
+        }
+        dist -= lw / 2.0f;
+        return dist <= 0.0f ? ((ce_cd(c, f) <= ce_cd(c, d)) ? f : d) : NULL;
+    } else if (ce_similar3(uf, f, d) && !ce_similar3(u, f, d) && !ce_similar(uf, db)) { /* forward steep 2:1 slant */
+        if (ce_similar(c, df) && ce_higher(c, d)) {
+        } else {
+            if (ce_higher(c, d))
+                flip = 1;
+            if (ce_similar(b, d) && !ce_similar(c, df) && !ce_higher(c, d))
+                flip = 1;
+        }
+        if (flip)
+            dist = lw - ce_dist_to_line(ptx, pty, CX(0.0f), CY(-0.5f), CX(-1.0f), CY(1.5f), -pdx, -pdy);
+        else
+            dist = ce_dist_to_line(ptx, pty, CX(1.0f), CY(-0.5f), CX(0.0f), CY(1.5f), pdx, pdy);
+        if (!flip && ce_similar(c, db) && !(ce_similar3(c, db, ddb) && !ce_similar3(c, db, dd) && !ce_similar(f, ddb))) {
+            float dist2 = ce_dist_to_line(ptx, pty, CX(1.0f), CY(0.0f), CX(-1.0f), CY(2.0f), pdx, pdy);
+
+            dist = fminf(dist, dist2);
+        }
+        dist -= lw / 2.0f;
+        return dist <= 0.0f ? ((ce_cd(c, f) <= ce_cd(c, d)) ? f : d) : NULL;
+    } else if (ce_similar(f, d)) {                                                      /* 45 diagonal */
+        if (ce_similar(c, df) && ce_higher(c, f)) {
+            if (!ce_similar(c, dd) && !ce_similar(c, ff))                               /* line against triple colour stripe */
+                flip = 1;
+        } else {
+            if (ce_higher(c, f))
+                flip = 1;
+            if (!ce_similar(c, b) && ce_similar4(b, f, d, u))
+                flip = 1;
+        }
+        if (((ce_similar(f, db) && ce_similar3(u, f, df)) || (ce_similar(uf, d) && ce_similar3(b, d, df))) && !ce_similar(c, df))
+            flip = 1;                                                                   /* single pixel 2:1 slope, dont flip */
+        if (flip)
+            dist = lw - ce_dist_to_line(ptx, pty, CX(1.0f), CY(-1.0f), CX(-1.0f), CY(1.0f), -pdx, -pdy);
+        else
+            dist = ce_dist_to_line(ptx, pty, CX(1.0f), CY(0.0f), CX(0.0f), CY(1.0f), pdx, pdy);
+        if (!flip && ce_similar3(c, uf, uff) && !ce_similar3(c, uf, ff) && !ce_similar(d, uff)) {   /* shallow */
+            float dist2 = ce_dist_to_line(ptx, pty, CX(1.5f), CY(0.0f), CX(-0.5f), CY(1.0f), pdx, pdy);
+
+            dist = fmaxf(dist, dist2);
+        }
+        if (!flip && ce_similar3(ddb, db, c) && !ce_similar3(dd, db, c) && !ce_similar(ddb, f)) {   /* steep */
+            float dist2 = ce_dist_to_line(ptx, pty, CX(1.0f), CY(-0.5f), CX(0.0f), CY(1.5f), pdx, pdy);
+
+            dist = fmaxf(dist, dist2);
+        }
+        dist -= lw / 2.0f;
+        return dist <= 0.0f ? ((ce_cd(c, f) <= ce_cd(c, d)) ? f : d) : NULL;
+    } else if (ce_similar3(ff, df, d) && !ce_similar3(ff, df, c) && !ce_similar(uff, d)) {  /* far corner of shallow slant */
+        if (ce_similar(f, dff) && ce_higher(f, ff)) {
+        } else {
+            if (ce_higher(f, ff))
+                flip = 1;
+            if (ce_similar(uf, ff) && !ce_similar(f, dff) && !ce_higher(f, uf))
+                flip = 1;
+        }
+        if (flip)
+            dist = lw - ce_dist_to_line(ptx, pty, CX(1.5f + 1.0f), CY(-1.0f), CX(-0.5f + 1.0f), CY(0.0f), -pdx, -pdy);
+        else
+            dist = ce_dist_to_line(ptx, pty, CX(1.5f + 1.0f), CY(0.0f), CX(-0.5f + 1.0f), CY(1.0f), pdx, pdy);
+        dist -= lw / 2.0f;
+        return dist <= 0.0f ? ((ce_cd(f, ff) <= ce_cd(f, df)) ? ff : df) : NULL;
+    } else if (ce_similar3(f, df, dd) && !ce_similar3(c, df, dd) && !ce_similar(f, ddb)) { /* far corner of steep slant */
+        if (ce_similar(d, ddf) && ce_higher(d, dd)) {
+        } else {
+            if (ce_higher(d, dd))
+                flip = 1;
+            if (ce_similar(db, dd) && !ce_similar(d, ddf) && !ce_higher(d, dd))
+                flip = 1;
+        }
+        if (flip)
+            dist = lw - ce_dist_to_line(ptx, pty, CX(0.0f), CY(-0.5f + 1.0f), CX(-1.0f), CY(1.5f + 1.0f), -pdx, -pdy);
+        else
+            dist = ce_dist_to_line(ptx, pty, CX(1.0f), CY(-0.5f + 1.0f), CX(0.0f), CY(1.5f + 1.0f), pdx, pdy);
+        dist -= lw / 2.0f;
+        return dist <= 0.0f ? ((ce_cd(d, df) <= ce_cd(d, dd)) ? df : dd) : NULL;
+    }
+    return NULL;
+#undef CX
+#undef CY
+}
+
+static void run_cleanedge(int w, int h, uint32_t *dst)
+{
+    int x, y;
+    const int s = pad_stride;
+
+    cleanedge_prepare(w, h);
+    EACH_PIXEL(x, y) {
+        const int pe = (y + PAD) * s + x + PAD;
+        uint32_t out[4];
+        int o;
+
+        for (o = 0; o < 4; o++) {
+            const float pdx = (o & 1) ? 1.0f : -1.0f, pdy = (o & 2) ? 1.0f : -1.0f;      /* which quadrant of the pixel */
+            const float lx = (o & 1) ? 0.75f : 0.25f, ly = (o & 2) ? 0.75f : 0.25f;      /* where in it */
+#define N(dx, dy) (&pcol[pe + (int)((dy) * pdy) * s + (int)((dx) * pdx)])
+            const cev *uub = N(-1, -2), *uu = N(0, -2), *uuf = N(1, -2);
+            const cev *ubb = N(-2, -1), *ub = N(-1, -1), *u = N(0, -1), *uf = N(1, -1), *uff = N(2, -1);
+            const cev *bb = N(-2, 0), *b = N(-1, 0), *c = N(0, 0), *f = N(1, 0), *ff = N(2, 0);
+            const cev *dbb = N(-2, 1), *db = N(-1, 1), *d = N(0, 1), *df = N(1, 1), *dff = N(2, 1);
+            const cev *ddb = N(-1, 2), *dd = N(0, 2), *ddf = N(1, 2);
+            const ces_t cs = { ub, u, uf, uff, b, c, f, ff, db, d, df, dff, ddb, dd, ddf };
+            const ces_t bs = { uf, u, ub, ubb, f, c, b, bb, df, d, db, dbb, ddf, dd, ddb };
+            const ces_t us = { db, d, df, dff, b, c, f, ff, ub, u, uf, uff, uub, uu, uuf };
+            const cev *col = c, *r;
+#undef N
+            r = ce_slice(lx, ly, 1.0f, 1.0f, pdx, pdy, &cs);
+            if (r)
+                col = r;
+            r = ce_slice(lx, ly, -1.0f, 1.0f, pdx, pdy, &bs);
+            if (r)
+                col = r;
+            r = ce_slice(lx, ly, 1.0f, -1.0f, pdx, pdy, &us);
+            if (r)
+                col = r;
+            out[o] = col->raw;
+        }
+        PUT4(x, y, out[0], out[1], out[2], out[3]);
+    }
+}
+
 /* ---- entry points --------------------------------------------------------------------------------- */
 
 static int run_algo(int algo, int w, int h, uint32_t *dst)
@@ -800,6 +1053,7 @@ static int run_algo(int algo, int w, int h, uint32_t *dst)
     case SC_2XSAI:      run_sai(w, h, dst, SC_2XSAI); break;
     case SC_SUPER2XSAI: run_sai(w, h, dst, SC_SUPER2XSAI); break;
     case SC_SUPEREAGLE: run_sai(w, h, dst, SC_SUPEREAGLE); break;
+    case SC_CLEANEDGE:  run_cleanedge(w, h, dst); break;
     default:            return 0;
     }
     return 1;

@@ -106,6 +106,24 @@ code, kbd {
 }
 .frame.smooth #screen { image-rendering: auto; }
 
+/* The canvas of a WebGL / WebGPU renderer: over the game's canvas (host.js gives it the same box), out of the way of the mouse.  The game's
+ * canvas stays under it for the keyboard focus and the pointer, and is made invisible. */
+.gl-screen {
+  position: absolute; left: 0; top: 0; display: block;
+  image-rendering: pixelated; pointer-events: none;
+}
+.frame.smooth .gl-screen { image-rendering: auto; }
+#screen.gpu { opacity: 0; }
+
+/* what a shortcut key just did, for a moment over the picture */
+.toast {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
+  padding: 6px 12px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #fff;
+  font: 600 14px/1.2 system-ui, sans-serif; pointer-events: none; white-space: nowrap;
+  opacity: 0; transition: opacity .15s;
+}
+.toast.show { opacity: 1; }
+
 /* The mask of the fake scanlines and the aperture grille: one pixel for each pixel of the screen (host.js sizes and places it
  * over the picture), multiplied with whatever is under it, and out of the way of the mouse. */
 #scanmask {
