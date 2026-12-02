@@ -200,8 +200,11 @@ async function acceptFiles(files) {
   await boot(known);
 }
 
-// Development convenience: wasm/serve.mjs can expose a local game folder at game/.
+// Development convenience: wasm/serve.mjs can expose a local game folder at game/.  Only asked on this machine: on a public host (GitHub Pages) there is no such folder, and the
+// request would be a 404 in every visitor's console.
+const onThisMachine = () => ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 async function probeDevServer() {
+  if (!onThisMachine()) return null;
   try {
     const r = await fetch('game/index.json', { cache: 'no-store' });
     if (!r.ok) return null;
@@ -1359,7 +1362,7 @@ function applyChip() {
 }
 // A SoundFont kept in this browser, or (on a developer's machine) the one the dev server offers.
 async function devSoundFont() {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return null;
+  if (!onThisMachine()) return null;
   try {
     const r = await fetch('game/SoundFont.sf2', { cache: 'no-store' });
     return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
