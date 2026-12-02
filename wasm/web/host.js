@@ -215,21 +215,25 @@ const ctx = el.canvas.getContext('2d', { alpha: false });
 // browser enlarges it bilinearly.  'sharp': the picture is drawn with nearest pixels onto a canvas that is a whole multiple
 // of 320x200, and the browser smooths that down to the window: skynettx/raptor's method (i_video.cpp, from Chocolate Doom).
 //
-// The pixel-art scalers (wasm/platform/scalers/scalers.c, the algorithms of quadplay's scalepix) are 'sharp' with a 2x
-// enlargement by their own rules in front: the picture goes through the scaler, and the 640x400 result is drawn with nearest
-// pixels onto the canvas, which is a whole multiple of 640x400.  The numbers are those of the scalers' enum.
-const SCALERS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7 };
-const SCALE = 2;
+// The pixel-art scalers (wasm/platform/scalers/scalers.c: the algorithms of quadplay's scalepix, DOSBox's 2xSaI family, Eagle and
+// Depixelizing Pixel Art) are 'sharp' with an enlargement by their own rules in front: the picture goes through the scaler, and
+// the result (640x400, or 1280x800 for the 4x depixelizer) is drawn with nearest pixels onto the canvas, which is a whole multiple
+// of that size.  The numbers are those of the scalers' enum.
+const SCALERS = {
+  epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7,
+  eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, depixel4: 13,
+};
+const scaleOf = (name) => (name === 'depixel4' ? 4 : 2);       // times as large as the picture each scaler's result is
 let scaling = prefs.get('scaling', 'pixel');
 if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = 'pixel';
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
-const scaledCanvas = document.createElement('canvas');  // the picture after a pixel-art scaler, 640x400
-scaledCanvas.width = W * SCALE; scaledCanvas.height = H * SCALE;
+const scaledCanvas = document.createElement('canvas');  // the picture after a pixel-art scaler, 640x400 (resized by scaleInto)
+scaledCanvas.width = W * 2; scaledCanvas.height = H * 2;
 const scaledCtx = scaledCanvas.getContext('2d', { alpha: false });
 const hudScaledCanvas = document.createElement('canvas');   // the same for the information bar, with transparency
-hudScaledCanvas.width = W * SCALE; hudScaledCanvas.height = H * SCALE;
+hudScaledCanvas.width = W * 2; hudScaledCanvas.height = H * 2;
 const hudScaledCtx = hudScaledCanvas.getContext('2d');
 
 // Scanlines (a dropdown).  'off'.  'crt': a dark gap in the lower part of every row of the game's picture, drawn over the canvas
@@ -259,6 +263,9 @@ const hudCtx = hudCanvas.getContext('2d');
 const hudImg = new ImageData(W, H);
 const hud32 = new Uint32Array(hudImg.data.buffer);
 let hudKey = '';                            // which step and palette hudCanvas shows
+const barCanvas = document.createElement('canvas');     // the information bar with the CRT scanlines in it, as big as the canvas (see paintIndexed)
+const barCtx = barCanvas.getContext('2d');
+let barKey = '';                            // what barCanvas shows
 
 // Widescreen (a checkbox-style button): a 16:9 stage with the picture in the middle and a blurred copy of it behind, as in raptor-web.
 let wide = prefs.get('wide', '0') === '1';
@@ -341,6 +348,7 @@ async function boot(files, which = 'registered') {
   fbPtr = M._wasm_get_fb();
   M._wasm_interp_enable(smoothFps ? 1 : 0);
   M._wasm_interp_subpixel(subpixel ? 1 : 0);
+  M._wasm_interp_follow(scanMode === 'crt' ? 1 : 0);
   palPtr = M._wasm_get_pal();
   textPtr = M._wasm_get_text();
   M._wasm_set_option(0, quickFades ? 1 : 0);
@@ -501,10 +509,41 @@ function paintIndexed(ptr, layer = null) {
     ctx.drawImage(top, 0, 0, cw, ch);
     if (layer) {
       // the playfield again, lower by the fraction (the first rows keep the picture drawn above; the last ones fall off)
-      ctx.drawImage(top, MAP_LEFT * k, 0, MAP_WIDTH * k, H * k, MAP_LEFT * kx, Math.round(layer.shift * ky), MAP_WIDTH * kx, ch);
-      ctx.drawImage(bar, 0, 0, cw, ch);
-    }
-    if (scanMode === 'crt') {
+      const off = Math.round(layer.shift * ky), px0 = MAP_LEFT * kx, pw = MAP_WIDTH * kx;
+      if (off > 0) ctx.drawImage(top, MAP_LEFT * k, 0, MAP_WIDTH * k, H * k, px0, off, pw, ch);
+      if (scanMode === 'crt') {
+        // The CRT scanlines move down with the ground: the eye follows scrolling ground, and lines fixed to the screen then
+        // slide over the retina and are averaged away (they were "lost"), while lines that go with the ground stay put on it.
+        // With the sub-pixel scroll the ground itself moves by the fraction `off` and they move with it, so every row of the game's
+        // picture keeps its own gap, as on the monitor the game was made for.  Without it the ground steps by whole rows and
+        // the lines glide with its average movement (`phase`), a little out of step with the rows in between.  The sides, the
+        // rows the moved lines leave at the top and the information bar keep lines that stay where they are.
+        const moff = Math.round(layer.phase * ky);
+        ctx.fillStyle = scanPattern(ky);
+        ctx.fillRect(0, 0, px0, ch);
+        ctx.fillRect(px0 + pw, 0, cw - px0 - pw, ch);
+        if (moff > 0) ctx.fillRect(px0, 0, pw, moff);
+        ctx.save();
+        ctx.translate(0, moff);                                     // the pattern moves with the origin
+        ctx.fillRect(px0, 0, pw, ch - moff);
+        ctx.restore();
+        const bk = `${hudKey}:${cw}x${ch}:${scaling}`;              // the bar is the same for the whole step: given its lines once
+        if (bk !== barKey) {
+          if (barCanvas.width !== cw || barCanvas.height !== ch) { barCanvas.width = cw; barCanvas.height = ch; }
+          barCtx.clearRect(0, 0, cw, ch);
+          barCtx.imageSmoothingEnabled = scaling === 'smooth';
+          barCtx.drawImage(bar, 0, 0, cw, ch);
+          barCtx.globalCompositeOperation = 'source-atop';           // only where the bar has something
+          barCtx.fillStyle = scanPattern(ky);
+          barCtx.fillRect(0, 0, cw, ch);
+          barCtx.globalCompositeOperation = 'source-over';
+          barKey = bk;
+        }
+        ctx.drawImage(barCanvas, 0, 0);
+      } else {
+        ctx.drawImage(bar, 0, 0, cw, ch);
+      }
+    } else if (scanMode === 'crt') {
       ctx.fillStyle = scanPattern(ky);
       ctx.fillRect(0, 0, cw, ch);
     }
@@ -518,13 +557,15 @@ function paintIndexed(ptr, layer = null) {
 }
 
 // Enlarges the 320x200 `pixels` (0xAABBGGRR) with the pixel-art scaler `algo` in the module (slot 0 for the picture, 1 for the bar,
-// which keeps its result until the next call) and puts the 640x400 result on the canvas behind `cctx`.
+// which keeps its result until the next call) and puts the result (2x, or 4x for the 4x depixelizer) on the canvas behind `cctx`.
 function scaleInto(pixels, slot, algo, cctx) {
   const buf = M.HEAPU8.buffer;                                      // re-read: memory growth replaces it
   new Uint32Array(buf, M._wasm_scale_input(slot), W * H).set(pixels);
   const out = M._wasm_scale_run(slot, algo);
   if (!out) return false;
-  cctx.putImageData(new ImageData(new Uint8ClampedArray(buf, out, W * SCALE * H * SCALE * 4), W * SCALE, H * SCALE), 0, 0);
+  const k = M._wasm_scale_factor ? M._wasm_scale_factor(algo) : 2, cv = cctx.canvas;
+  if (cv.width !== W * k || cv.height !== H * k) { cv.width = W * k; cv.height = H * k; }
+  cctx.putImageData(new ImageData(new Uint8ClampedArray(buf, out, W * k * H * k * 4), W * k, H * k), 0, 0);
   return true;
 }
 
@@ -553,13 +594,13 @@ const wantsBig = () => scaling === 'sharp' || !!SCALERS[scaling] || scanMode ===
 
 // The size of the canvas follows the scaling choice: 320x200, or (for 'sharp', the pixel-art scalers, scanlines and the sub-pixel
 // scroll) the next whole multiple of 320x200 above the size the picture has on the screen, in device pixels (each direction on
-// its own, as skynettx/raptor does; a multiple of 2 for the scalers, whose result is twice as large).  The sub-pixel scroll and
-// the scanlines need at least 4 rows of canvas for each row of the game's picture.
+// its own, as skynettx/raptor does; a multiple of 2 for the scalers, whose result is twice as large, of 4 for the 4x depixelizer).
+// The sub-pixel scroll and the scanlines need at least 4 rows of canvas for each row of the game's picture.
 function updateScaling(force = false) {
   let w = W, h = H;
   if (wantsBig()) {
     const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const s = SCALERS[scaling] ? SCALE : 1;                      // a pixel-art scaler's result must fit a whole number of times
+    const s = SCALERS[scaling] ? scaleOf(scaling) : 1;           // a pixel-art scaler's result must fit a whole number of times
     const minKy = scanMode === 'crt' || (smoothFps > 0 && subpixel) ? 4 : s;   // at least quarters of a row for the scroll and the scanlines
     const kx = Math.min(12, Math.max(s, Math.ceil((r.width * dpr) / W / s - 1e-6) * s));
     const ky = Math.min(20, Math.max(minKy, Math.ceil((r.height * dpr) / H / s - 1e-6) * s));
@@ -592,7 +633,7 @@ function frameLoop(t) {
       p = M._wasm_interp_render(performance.now());
       if (p) {
         const hud = M._wasm_interp_hud();                   // set when the picture is in layers (sub-pixel scroll)
-        paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), tick: M._wasm_interp_tick() } : null);
+        paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), phase: M._wasm_interp_phase(), tick: M._wasm_interp_tick() } : null);
         paintMs += (performance.now() - t0 - paintMs) * 0.2;
         lastHash = -1; lastSmooth = t; drawn++;
       }
@@ -999,6 +1040,7 @@ function applyScaling() {
   // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels; the CRT scanlines need that to come out even
   el.frame.classList.toggle('smooth', scaling !== 'pixel' || scanMode === 'crt');
   el.scan.value = scanMode;
+  if (M) M._wasm_interp_follow(scanMode === 'crt' ? 1 : 0);   // the CRT lines go with the ground: the pictures come in layers
   updateScaling(true);
   updateScanMask();
 }

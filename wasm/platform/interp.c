@@ -77,8 +77,9 @@ static intptr_t key_id;
 static double   present_ms, ready_base_ms, ready_ms;
 static int      ready_shake, ready_mapleft, ready_scroll;
 static int      subpixel = 1;           /* shift the playfield by the fraction of a pixel (wasm_interp_subpixel) */
+static int      follow;                 /* the page wants the pictures in layers for lines that follow the ground (wasm_interp_follow) */
 static int      layered;                /* the last picture came as playfield + HUD layer + shift */
-static double   last_shift;
+static double   last_shift, last_phase;
 static unsigned hud_tick;               /* the tick the HUD layer was built for */
 static unsigned tick_no, frames_rendered;
 static int      matched_ops;
@@ -472,7 +473,7 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     unsigned char *real_buf = displaybuffer, *real_scr = displayscreen;
     int real_mapleft = g_mapleft;
     int was_recording = interp_recording;
-    double alpha, shift = 0;
+    double alpha, shift = 0, phase = 0;
 
     if (!enabled || ready < 0 || prev < 0 || now_ms - ready_ms > STALE_MS)
         return NULL;
@@ -484,12 +485,17 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     alpha = (now_ms - ready_base_ms) / TICK_MS;
     alpha = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
     /* in layers (playfield, HUD, shift) unless the screen is shaking or fading: then the picture as a whole */
-    layered = subpixel && !ready_shake;
+    /* The scroll's phase, how far through one pixel of ground movement this picture is, 0 to 1.  The playfield is moved by it
+     * (sub-pixel scroll), or only reported (the page's CRT scanlines glide with the ground though the ground itself steps by
+     * whole rows); that needs the playfield apart from the information bar, the same layers. */
+    layered = (subpixel || follow) && !ready_shake;
     if (layered) {
-        shift = ready_scroll * alpha;
-        shift = shift > 1 ? 1 : shift;
+        phase = ready_scroll * alpha;
+        phase = phase > 1 ? 1 : phase;
+        shift = subpixel ? phase : 0;
     }
     last_shift = shift;
+    last_phase = phase;
 
     interp_recording = 0;                       /* the redraw's own drawing is not the game's: do not record it (the game may be
                                                  * suspended in the middle of a tick, which goes on recording afterwards) */
@@ -541,6 +547,8 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
 EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_hud(void)  { return layered ? hud0 : NULL; }
 EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_mask(void) { return layered ? hudmask : NULL; }
 EMSCRIPTEN_KEEPALIVE double wasm_interp_shift(void)              { return last_shift; }
+EMSCRIPTEN_KEEPALIVE double wasm_interp_phase(void)              { return last_phase; }
+EMSCRIPTEN_KEEPALIVE void wasm_interp_follow(int on)             { follow = on != 0; }
 EMSCRIPTEN_KEEPALIVE int wasm_interp_tick(void)                  { return (int)tick_no; }
 EMSCRIPTEN_KEEPALIVE void wasm_interp_subpixel(int on)           { subpixel = on != 0; }
 

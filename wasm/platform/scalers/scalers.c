@@ -397,6 +397,275 @@ static void run_xbr(int w, int h, uint32_t *dst, int blend)
     }
 }
 
+/* ---- Eagle, 2xSaI, Super 2xSaI, Super Eagle -------------------------------------------------------- */
+
+/* The weighted average of up to four colours, for the SaI family.  With every colour opaque it is the average of each channel
+ * rounded down, which is what the interpolation macros of DOSBox's render_scalers.cpp give on 32-bit pixels (their weights
+ * add up to 2, 4 or 8, so the division of the packed channels is exact per channel); transparent colours count in
+ * proportion to their alpha, so that blending towards nothing does not darken. */
+static uint32_t mixn(const uint32_t *c, const unsigned *wt, int n)
+{
+    unsigned wsum = 0, asum = 0, rs = 0, gs = 0, bs = 0;
+    int i, opaque = 1;
+
+    for (i = 0; i < n; i++) {
+        wsum += wt[i];
+        if ((c[i] >> 24) != 255)
+            opaque = 0;
+    }
+    if (opaque) {
+        for (i = 0; i < n; i++) {
+            rs += (c[i] & 255) * wt[i];
+            gs += ((c[i] >> 8) & 255) * wt[i];
+            bs += ((c[i] >> 16) & 255) * wt[i];
+        }
+        return 0xff000000u | ((bs / wsum) << 16) | ((gs / wsum) << 8) | (rs / wsum);
+    }
+    for (i = 0; i < n; i++) {
+        unsigned a = c[i] >> 24, aw = a * wt[i];
+
+        asum += aw;
+        rs += (c[i] & 255) * aw;
+        gs += ((c[i] >> 8) & 255) * aw;
+        bs += ((c[i] >> 16) & 255) * aw;
+    }
+    if (asum == 0)
+        return 0;
+    return ((asum / wsum) << 24) | ((bs / asum) << 16) | ((gs / asum) << 8) | (rs / asum);
+}
+
+static uint32_t mix2(uint32_t a, uint32_t b, unsigned wa, unsigned wb)
+{
+    const uint32_t c[2] = { a, b };
+    const unsigned w[2] = { wa, wb };
+
+    return mixn(c, w, 2);
+}
+
+static uint32_t mix3(uint32_t a, uint32_t b, uint32_t d, unsigned wa, unsigned wb, unsigned wd)
+{
+    const uint32_t c[3] = { a, b, d };
+    const unsigned w[3] = { wa, wb, wd };
+
+    return mixn(c, w, 3);
+}
+
+static uint32_t mix4(uint32_t a, uint32_t b, uint32_t d, uint32_t e)
+{
+    const uint32_t c[4] = { a, b, d, e };
+    static const unsigned w[4] = { 1, 1, 1, 1 };
+
+    return mixn(c, w, 4);
+}
+
+/* Eagle 2x (Dirk Stevens): a corner of the output takes the colour of the three pixels around that corner when they
+ * agree with each other, and is the centre pixel otherwise.
+ *
+ *     S T U
+ *     V C W    ->   1 2
+ *     X Y Z         3 4                                                                                     */
+static void run_eagle(int w, int h, uint32_t *dst)
+{
+    int x, y;
+
+    EACH_PIXEL(x, y) {
+        uint32_t S = P(x - 1, y - 1), T = P(x, y - 1), U = P(x + 1, y - 1);
+        uint32_t V = P(x - 1, y), C = P(x, y), W = P(x + 1, y);
+        uint32_t X = P(x - 1, y + 1), Y = P(x, y + 1), Z = P(x + 1, y + 1);
+        uint32_t J = C, K = C, L = C, M = C;
+
+        if (V == S && S == T) J = S;
+        if (T == U && U == W) K = U;
+        if (V == X && X == Y) L = X;
+        if (W == Z && Z == Y) M = Z;
+        PUT4(x, y, J, K, L, M);
+    }
+}
+
+/* Which side the line through A, B, C, D leans to: +1, -1 or 0 (GetResult of the original). */
+static int sai_result(uint32_t A, uint32_t B, uint32_t C, uint32_t D)
+{
+    static const int rmap[3][3] = { { 0, 0, -1 }, { 0, 0, -1 }, { 1, 1, 0 } };
+    int ac = A == C, bc = B == C, ad = A == D, bd = B == D;
+    int x = ac + ad, y = (bc && !ac) + (bd && !ad);
+
+    return rmap[y][x];
+}
+
+/* 2xSaI, Super 2xSaI and Super Eagle by Derek Liauw Kie Fa ("Kreed"), in the form DOSBox's render_templates_sai.h has
+ * them.  The pixels around C4 are named as there:
+ *
+ *     C0 C1 C2 D3
+ *     C3 C4 C5 D4
+ *     C6 C7 C8 D5
+ *     D0 D1 D2 D6                                                                                           */
+static void run_sai(int w, int h, uint32_t *dst, int which)
+{
+    int x, y;
+
+    EACH_PIXEL(x, y) {
+        uint32_t C0 = P(x - 1, y - 1), C1 = P(x, y - 1), C2 = P(x + 1, y - 1), D3 = P(x + 2, y - 1);
+        uint32_t C3 = P(x - 1, y), C4 = P(x, y), C5 = P(x + 1, y), D4 = P(x + 2, y);
+        uint32_t C6 = P(x - 1, y + 1), C7 = P(x, y + 1), C8 = P(x + 1, y + 1), D5 = P(x + 2, y + 1);
+        uint32_t D0 = P(x - 1, y + 2), D1 = P(x, y + 2), D2 = P(x + 1, y + 2), D6 = P(x + 2, y + 2);
+        uint32_t line0[2], line1[2];            /* the two rows of the four output pixels */
+
+        if (which == SC_SUPER2XSAI) {
+            if (C7 == C5 && C4 != C8) {
+                line1[1] = line0[1] = C7;
+            } else if (C4 == C8 && C7 != C5) {
+                line1[1] = line0[1] = C4;
+            } else if (C4 == C8 && C7 == C5) {
+                int r = 0;
+
+                r += sai_result(C5, C4, C6, D1);
+                r += sai_result(C5, C4, C3, C1);
+                r += sai_result(C5, C4, D2, D5);
+                r += sai_result(C5, C4, C2, D4);
+                if (r > 0)
+                    line1[1] = line0[1] = C5;
+                else if (r < 0)
+                    line1[1] = line0[1] = C4;
+                else
+                    line1[1] = line0[1] = mix2(C4, C5, 1, 1);
+            } else {
+                if (C5 == C8 && C8 == D1 && C7 != D2 && C8 != D0)
+                    line1[1] = mix2(C8, C7, 3, 1);
+                else if (C4 == C7 && C7 == D2 && D1 != C8 && C7 != D6)
+                    line1[1] = mix2(C7, C8, 3, 1);
+                else
+                    line1[1] = mix2(C7, C8, 1, 1);
+
+                if (C5 == C8 && C5 == C1 && C4 != C2 && C5 != C0)
+                    line0[1] = mix2(C5, C4, 3, 1);
+                else if (C4 == C7 && C4 == C2 && C1 != C5 && C4 != D3)
+                    line0[1] = mix2(C4, C5, 3, 1);
+                else
+                    line0[1] = mix2(C4, C5, 1, 1);
+            }
+
+            if (C4 == C8 && C7 != C5 && C3 == C4 && C4 != D2)
+                line1[0] = mix2(C7, C4, 1, 1);
+            else if (C4 == C6 && C5 == C4 && C3 != C7 && C4 != D0)
+                line1[0] = mix2(C7, C4, 1, 1);
+            else
+                line1[0] = C7;
+
+            if (C7 == C5 && C4 != C8 && C6 == C7 && C7 != C2)
+                line0[0] = mix2(C7, C4, 1, 1);
+            else if (C3 == C7 && C8 == C7 && C6 != C4 && C7 != C0)
+                line0[0] = mix2(C7, C4, 1, 1);
+            else
+                line0[0] = C4;
+        } else if (which == SC_SUPEREAGLE) {
+            if (C4 != C8) {
+                if (C7 == C5) {
+                    line0[1] = line1[0] = C7;
+                    if (C6 == C7 || C5 == C2)
+                        line0[0] = mix2(C7, C4, 3, 1);
+                    else
+                        line0[0] = mix2(C4, C5, 1, 1);
+                    if (C5 == D4 || C7 == D1)
+                        line1[1] = mix2(C7, C8, 3, 1);
+                    else
+                        line1[1] = mix2(C7, C8, 1, 1);
+                } else {
+                    line1[1] = mix3(C8, C7, C5, 6, 1, 1);
+                    line0[0] = mix3(C4, C7, C5, 6, 1, 1);
+                    line1[0] = mix3(C7, C4, C8, 6, 1, 1);
+                    line0[1] = mix3(C5, C4, C8, 6, 1, 1);
+                }
+            } else {
+                if (C7 != C5) {
+                    line1[1] = line0[0] = C4;
+                    if (C1 == C4 || C8 == D5)
+                        line0[1] = mix2(C4, C5, 3, 1);
+                    else
+                        line0[1] = mix2(C4, C5, 1, 1);
+                    if (C8 == D2 || C3 == C4)
+                        line1[0] = mix2(C4, C7, 3, 1);
+                    else
+                        line1[0] = mix2(C7, C8, 1, 1);
+                } else {
+                    int r = 0;
+
+                    r += sai_result(C5, C4, C6, D1);
+                    r += sai_result(C5, C4, C3, C1);
+                    r += sai_result(C5, C4, D2, D5);
+                    r += sai_result(C5, C4, C2, D4);
+                    if (r > 0) {
+                        line0[1] = line1[0] = C7;
+                        line0[0] = line1[1] = mix2(C4, C5, 1, 1);
+                    } else if (r < 0) {
+                        line1[1] = line0[0] = C4;
+                        line0[1] = line1[0] = mix2(C4, C5, 1, 1);
+                    } else {
+                        line1[1] = line0[0] = C4;
+                        line0[1] = line1[0] = C7;
+                    }
+                }
+            }
+        } else {                                /* SC_2XSAI */
+            if (C4 == C8 && C5 != C7) {
+                if ((C4 == C1 && C5 == D5) || (C4 == C7 && C4 == C2 && C5 != C1 && C5 == D3))
+                    line0[1] = C4;
+                else
+                    line0[1] = mix2(C4, C5, 1, 1);
+                if ((C4 == C3 && C7 == D2) || (C4 == C5 && C4 == C6 && C3 != C7 && C7 == D0))
+                    line1[0] = C4;
+                else
+                    line1[0] = mix2(C4, C7, 1, 1);
+                line1[1] = C4;
+            } else if (C5 == C7 && C4 != C8) {
+                if ((C5 == C2 && C4 == C6) || (C5 == C1 && C5 == C8 && C4 != C2 && C4 == C0))
+                    line0[1] = C5;
+                else
+                    line0[1] = mix2(C4, C5, 1, 1);
+                if ((C7 == C6 && C4 == C2) || (C7 == C3 && C7 == C8 && C4 != C6 && C4 == C0))
+                    line1[0] = C7;
+                else
+                    line1[0] = mix2(C4, C7, 1, 1);
+                line1[1] = C5;
+            } else if (C4 == C8 && C5 == C7) {
+                if (C4 == C5) {
+                    line0[1] = line1[0] = line1[1] = C4;
+                } else {
+                    int r = 0;
+
+                    r += sai_result(C4, C5, C3, C1);
+                    r -= sai_result(C5, C4, D4, C2);
+                    r -= sai_result(C5, C4, C6, D1);
+                    r += sai_result(C4, C5, D5, D2);
+                    if (r > 0)
+                        line1[1] = C4;
+                    else if (r < 0)
+                        line1[1] = C5;
+                    else
+                        line1[1] = mix4(C4, C5, C7, C8);
+                    line1[0] = mix2(C4, C7, 1, 1);
+                    line0[1] = mix2(C4, C5, 1, 1);
+                }
+            } else {
+                line1[1] = mix4(C4, C5, C7, C8);
+                if (C4 == C7 && C4 == C2 && C5 != C1 && C5 == D3)
+                    line0[1] = C4;
+                else if (C5 == C1 && C5 == C8 && C4 != C2 && C4 == C0)
+                    line0[1] = C5;
+                else
+                    line0[1] = mix2(C4, C5, 1, 1);
+                if (C4 == C5 && C4 == C6 && C3 != C7 && C7 == D0)
+                    line1[0] = C4;
+                else if (C7 == C3 && C7 == C8 && C4 != C6 && C4 == C0)
+                    line1[0] = C7;
+                else
+                    line1[0] = mix2(C4, C7, 1, 1);
+            }
+            line0[0] = C4;
+        }
+        PUT4(x, y, line0[0], line0[1], line1[0], line1[1]);
+    }
+}
+
 /* ---- hq2x ----------------------------------------------------------------------------------------- */
 
 /* The colour of the hq2x port's getYUV (y << 16 | u << 8 | v) for a colour, remembered: a picture has few colours (the
@@ -527,6 +796,10 @@ static int run_algo(int algo, int w, int h, uint32_t *dst)
     case SC_HQ2X:       run_hq2x(w, h, dst); break;
     case SC_BILINEAR:   run_bilinear(w, h, dst); break;
     case SC_UBILINEAR:  run_ubilinear(w, h, dst); break;
+    case SC_EAGLE:      run_eagle(w, h, dst); break;
+    case SC_2XSAI:      run_sai(w, h, dst, SC_2XSAI); break;
+    case SC_SUPER2XSAI: run_sai(w, h, dst, SC_SUPER2XSAI); break;
+    case SC_SUPEREAGLE: run_sai(w, h, dst, SC_SUPEREAGLE); break;
     default:            return 0;
     }
     return 1;
@@ -536,6 +809,8 @@ int sc_scale(int algo, const uint32_t *src, int w, int h, uint32_t *dst)
 {
     if (w < 1 || h < 1 || w > SC_MAXW || h > SC_MAXH)
         return 0;
+    if (algo == SC_DEPIXEL || algo == SC_DEPIXEL4)
+        return sc_depixel(src, w, h, algo == SC_DEPIXEL4 ? 4 : 2, dst);
     make_padded(src, w, h);
     spans_all(w, h);
     return run_algo(algo, w, h, dst);
@@ -548,7 +823,13 @@ int sc_scale(int algo, const uint32_t *src, int w, int h, uint32_t *dst)
 static uint32_t in_buf[2][SC_MAXW * SC_MAXH];
 static uint32_t prev_in[2][SC_MAXW * SC_MAXH];
 static int prev_algo[2];
-static uint32_t out_buf[2][4 * SC_MAXW * SC_MAXH];
+static uint32_t out_buf[2][16 * SC_MAXW * SC_MAXH];     /* room for the 4x of SC_DEPIXEL4 */
+
+/* How many times as large (in each direction) the result of `algo` is. */
+EMSCRIPTEN_KEEPALIVE int wasm_scale_factor(int algo)
+{
+    return algo == SC_DEPIXEL4 ? 4 : 2;
+}
 
 EMSCRIPTEN_KEEPALIVE uint32_t *wasm_scale_input(int slot)
 {
@@ -565,6 +846,19 @@ EMSCRIPTEN_KEEPALIVE uint32_t *wasm_scale_run(int slot, int algo)
     in = in_buf[slot];
     if (algo <= SC_NONE || algo >= SC_COUNT)
         return 0;
+    if (algo == SC_DEPIXEL || algo == SC_DEPIXEL4) {
+        /* Depixelizing looks along curves of any length for its decisions, so a changed place cannot be redone alone: the whole
+         * picture, or nothing when it is the same as the last one. */
+        if (prev_algo[slot] == algo && memcmp(in, prev_in[slot], sizeof prev_in[slot]) == 0)
+            return out_buf[slot];
+        if (!sc_depixel(in, SC_MAXW, SC_MAXH, algo == SC_DEPIXEL4 ? 4 : 2, out_buf[slot])) {
+            prev_algo[slot] = 0;
+            return 0;
+        }
+        memcpy(prev_in[slot], in, sizeof prev_in[slot]);
+        prev_algo[slot] = algo;
+        return out_buf[slot];
+    }
     if (prev_algo[slot] != algo) {
         spans_all(SC_MAXW, SC_MAXH);
     } else {

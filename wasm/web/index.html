@@ -59,7 +59,7 @@
           </select>
         </label>
         <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the whole playfield is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid, the information bar stays still). Needs a Smooth frame rate.">Sub-pixel scroll</button>
-        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses). The pixel-art scalers (MMPX, EPX, xBR, HQ2x, bilinear: the algorithms of quadplay's scalepix) first enlarge the picture 2x by their own rules, rounding corners and diagonals instead of copying pixels, and then go through the same sharp step. MMPX and EPX only use colours of the picture; xBR can blend edges; HQ2x and the bilinear ones make new colours.">
+        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses). The pixel-art scalers (MMPX, EPX, xBR, HQ2x, bilinear: the algorithms of quadplay's scalepix; Eagle, 2xSaI, Super 2xSaI and Super Eagle from the 1990s emulators) first enlarge the picture 2x by their own rules, rounding corners and diagonals instead of copying pixels, and then go through the same sharp step. MMPX, EPX and Eagle only use colours of the picture; xBR can blend edges; HQ2x, the SaI scalers and the bilinear ones make new colours. Depixelizing Pixel Art (Kopf and Lischinski 2011, in the GPU form of Kreuzer) turns the pixels into smooth vector regions and draws those at 2x or 4x: the most faithful of all to the shapes in the sprites, but it takes 100 to 300 ms a picture, so it suits the menus and a slow, patient look at a mission, not fast play (the pictures per second drop to a handful).">
           <span>Scaling</span>
           <select id="scaling" aria-label="Scaling">
             <optgroup label="Browser filters">
@@ -75,6 +75,14 @@
               <option value="hq2x">HQ2x</option>
               <option value="bilinear">Bilinear 2x</option>
               <option value="ubilinear">Unbiased bilinear 2x</option>
+              <option value="eagle">Eagle</option>
+              <option value="sai2x">2xSaI</option>
+              <option value="supersai">Super 2xSaI</option>
+              <option value="supereagle">Super Eagle</option>
+            </optgroup>
+            <optgroup label="Depixelizing (vector curves, slow)">
+              <option value="depixel">Depixelizing Pixel Art, 2x</option>
+              <option value="depixel4">Depixelizing Pixel Art, 4x</option>
             </optgroup>
           </select>
         </label>
