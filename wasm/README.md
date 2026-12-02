@@ -1,5 +1,13 @@
 # Raptor → WebAssembly
 
+> [!IMPORTANT]
+> ## 🤖 Slopcoded with AI, from start to finish
+>
+> **This whole port was made with AI, from the first line to the last.** The C platform layer that runs the game as WebAssembly, the web page and its menus,
+> the renderers and pixel-art scalers, the audio, the tools and tests, and every word of this documentation were written by an AI (Claude, through Claude Code),
+> with a human giving the directions and trying out the results. It was **slopcoded**: it was not written by hand and has not had a human code review. It works
+> in the checks it was given (they are described below), but read it with that in mind, and do not take it for the work of the people who made the game or the sources.
+
 The reconstructed Raptor sources running as WebAssembly **without rewriting the
 game**: the unmodified C is compiled with clang (via Emscripten) and the DOS
 hardware underneath it is emulated at port level. Two front ends share that
@@ -89,8 +97,8 @@ Controls: the game's own. The game reads `Control=` of `SETUP.INI` when it start
 1 mouse) and has no switch of its own; the installers write 1 and so does this page's default
 `SETUP.INI`, so the mouse steers and its buttons fire. With the keyboard, arrows move, `Ctrl`
 fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`, and in the **Keyboard keys** and **Mouse buttons**
-menus of the page, see the settings below). The
-**Controls** choice on the page rewrites that line and restarts the game. "Capture mouse" locks
+menus of the page, in its Controls section, see the settings below). The
+**Steer with** choice in the page's Controls section rewrites that line and restarts the game. "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
 cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). The
 game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
@@ -131,14 +139,14 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
 | `platform/scalers/` | The pixel-art scalers of the Scaler dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
 | `web/depixel-shaders.js`, `web/depixel-graph.js` | The rendering stage of Depixelizing Pixel Art as a shader (GLSL ES 1.00 / 3.00, WGSL), and the packing of the C code's graph for it (`sc_depixel_graph` in `depixel.c`). |
-| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js`, `web/hqx-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the tables of the cases of hq2x (`tools/gen-hq2x-table.mjs`), hq3x and hq4x (`tools/gen-hqx.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page. |
+| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js`, `web/hqx-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the tables of the cases of hq2x (`tools/gen-hq2x-table.mjs`), hq3x and hq4x (`tools/gen-hqx.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page, and `tools/scalefx-hybrid-check.js` ScaleFX-Hybrid's last pass with the original Cg pass. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
 | `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
-| `web/` | `index.html`, `host.js` (boot, video, input, saves), `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `setup-ini.js` (reads and writes the keys of `SETUP.INI` for them), `keymap.js`, `store.js` (IndexedDB), `style.css`, and `shareware/` (Apogee's package, see above). |
+| `web/` | `index.html`, `host.js` (boot, video, input, saves), `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `setup-ini.js` (reads and writes the keys of `SETUP.INI` for them, and gives Export data and Import data the game's files), `zip.js` (the ZIP of Export data and Import data, writer and reader), `keymap.js`, `store.js` (IndexedDB), `style.css`, `emupedia-logo.png` (the Emupedia logo, copied from `EmuOSv1.git/beta/emuos/assets/images/logos/emupedia/emupeda-2025-logo-v2-optimized.png`, 1024x1024 with transparency), `raptor-icon.png` (the game's icon, copied from `EmuOSv1.git/beta/emuos/assets/images/icons/desktop/raptor.png`), `keys/` (the keyboard key drawings of How to play, from `ssf2hd.git/source/ui/keyboard/SVG`), and `shareware/` (Apogee's package, see above). |
 | `build-depixel.mjs`, `web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
 
@@ -182,29 +190,65 @@ they took on a VGA card.
   there is in the settings (*How to play*, *About*) or said for a moment over the picture (the hint that sound starts after the first click or key
   press, and the warning, kept in the settings panel too, that this browser keeps no game files or saves). What the page and the game print
   goes to the browser's console, each line starting with `[raptor]`.
-* **The bar** is one row over the bottom of the picture, like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): icon
-  buttons for *Capture mouse*, *Widescreen* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
+* **The bar** is one row over the bottom of the picture, like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): the
+  Emupedia logo at its left end (22 pixels, only to be seen: it takes no mouse events, so a click goes to the game under it), then icon
+  buttons for *Capture mouse*, *Widescreen filler* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
   that opens when the pointer is on it, the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
   name and explanation show in a bubble above it when the pointer rests on it. The bar comes when the pointer is within about 40 pixels of the
   bottom edge of the picture (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
-  left it; it stays while the pointer is on it, while the settings are open, and when *Keep the bar visible* (in the settings, remembered per
+  left it; it stays while the pointer is on it, while the settings are open, and when *Keep the game bar visible* (in the settings, remembered per
   browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
   to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
   (the F1 help), and only the buttons, the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
-  The **settings** (the gear) are a panel above the bar with a row for each of *Scaler*, *Scale*, *Renderer*, *Scanlines*, *Frame rate*,
-  *FPS counter*, *Controls* and *Music chip*, each showing its choice, then *Keyboard keys* and *Mouse buttons*; a row opens the list of that dropdown's choices (greyed ones stay greyed, a tick marks the
-  current one, the list stays open so scalers can be compared one after the other, and the arrow at the top goes back), then *Quick fades*,
-  *Sub-pixel scroll* (greyed while the frame rate is Original), *Keep the bar visible*, *How to play* and *About* (texts: how the ship is steered, the shortcut keys, what the page is, and for the shareware game
-  what it is), *SoundFont…*, *Use my own game files* (shareware only) and *Forget data*. On a window narrower than 560 pixels the panel
+  The **settings** (the gear) are a panel above the bar. Its first list starts with four sections, *Video*, *Sound*, *Controls* and *Saved Data*, each showing its choice
+  and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
+  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has the *Music chip* and *SoundFont…*,
+  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Saved Data* has the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data* (see below). A row for a
+  dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
+  after the other, and the arrow at the top goes back). Then, between separators, *FPS counter* (the corner of the counter over the picture, or off), *Widescreen filler* (the same switch as the button of the bar) and *Keep the game bar visible*, then *Use my own game files* (shareware only),
+  and last the *About* section, a list of three: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
+  *About Emupedia* the Emupedia logo with the name and the description Emupedia gives itself (a link to emupedia.net), each as a view of its own (no scrollbar at a normal window size, and the arrow at the top goes back), and after a separator *How to play* (see below). On a window narrower than 560 pixels the panel
   is a sheet at the bottom of the window (tap outside to close it). The arrow keys, Home, End, Enter, Left and Escape work it, and the game does not
   see keys typed while the bar has the focus. Every row of the panel has a bubble like the buttons of the bar (at the left of the panel, level
   with the row: the name in bold and what it does under it), and so has every choice of every dropdown: what each scaler, scale, renderer, scanline
   mode, frame rate, way of steering and music chip does. The texts are `data-help` attributes of the `<option>`s in `index.html`; there is no browser
-  tooltip on the rows.
+  tooltip on the rows. The bubbles place themselves so that all of each is inside the picture and none covers the bar: a bubble of a button of the
+  bar moves left as far as it takes (the buttons at the right end) and is never wider than the picture; a bubble of a row goes at the left of the
+  panel, else at its right, else (a narrow picture, the panel taking the width) narrowed to the larger side when that leaves it 120 pixels, else
+  above the panel (and above the bar when the sheet is below the picture), made wider and then cut off at the picture's edge if its text is
+  taller than the picture. The text of a dropdown's own row is the start of its long description (whole sentences until there are 120 characters, 300 at most), as the choices have bubbles of their own.
   How it is made: the dropdowns and the buttons that are not on the bar stay in the page as real controls (`#settings-model`, hidden), which
   `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
-* **Remapping the keys and the mouse buttons** (the *Keyboard keys* and *Mouse buttons* rows of the settings): the game has its own bindings, in
+* **Saved Data** (a section of the settings, after Controls): *Game saves* lists the pilots the game has saved in this browser, one row each with the
+  pilot's name (and callsign when it is another) and the money the pilot has (the row's bubble gives the file and its size), or says that there are none yet;
+  below it *Export data* downloads a ZIP file (`raptor-save-data-YYYYMMDD.zip`; the shareware game keeps its own saves and exports those) with everything the browser keeps for the
+  game: `SETUP.INI` (the keys, the mouse buttons and the other choices of the game) and every saved pilot, which are the game's own files, so unpacked into the folder of a DOS or Steam copy
+  they are used there; `raptor-web-settings.json`, with **all the settings of the page** (everything it keeps in `localStorage` under `raptor.`: scaler, scale, shape, renderer,
+  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, music chip and the bar's own choice); and `SoundFont.sf2` when
+  you loaded one. *Import data…* is the way back, in this browser or in another: it takes that ZIP (or the loose files `CHAR0000.FIL`…, `SETUP.INI`, `raptor-web-settings.json`,
+  a `.sf2`), sorts what is in it (a saved pilot has to read as one; a file that is not one is named as "not used", never kept), lists what it will do in a confirmation (the pilots by name,
+  how many settings, SETUP.INI, the SoundFont, and which edition the file came from) and then keeps it: saved games with the same number are replaced and the others stay, SETUP.INI and the
+  settings become the ones in the file (a setting the file does not have goes back to its default), and the page reloads to start the game with them. The page makes and reads the ZIP itself
+  (`web/zip.js`: the writer stores the files as they are with a CRC-32 for each, and checked with Python's `zipfile` finds it sound; the reader takes stored and deflated files, with the
+  browser's `DecompressionStream`, from any folder inside the ZIP, and checks each CRC; checked with a deflated ZIP made by Python, a corrupt file and a file that is not a ZIP). A round trip
+  (two real saves, a remapped `SETUP.INI` and eleven settings exported, everything changed, then imported) gives the saves back byte for byte, the INI and the settings as they were. Last is *Forget data* (the old button: it asks first, then deletes the game files, the saved games and the SoundFont kept in this
+  browser and reloads). The game saves its pilots as `CHAR0000.FIL` to `CHAR0009.FIL` (`SOURCE/LOADSAVE.C`), each a `PLAYEROBJ` (`SOURCE/PUBLIC.H`) that
+  it encrypts with `GLB_EnCrypt` (`GFX/GLBAPI.C`): a chain cipher in which every byte is the plain byte plus the key's byte plus the encrypted byte before it, with the key
+  `CASTLE` (`gdmodestr` in `RAP.C`) starting at the seed 25 (`SEED`). `bar.js` undoes it for the first 40 bytes only, the name (20 bytes), the callsign (12), the
+  picture (4) and the money (4, a DWORD), which is all the list needs; a file that does not read as printable text is listed by its file name as
+  "unreadable". Checked on two real saves of a DOS install (names, callsign and money as the game shows them). The page reads the files from the module's file
+  system (`setup-ini.js`: `saveNames`, `saveBytes`), so a pilot shows up as soon as the game has saved it.
+* **How to play** (in *About*): not a fixed text but a picture of the controls as the game has them **now**: it reads `SETUP.INI` each time it is drawn, so a key or mouse button
+  remapped under *Controls* shows at once. The steering that is in use (*Steer with*) comes first with an *in use* mark. The mouse is drawn with its three buttons coloured by what each does
+  (guns orange, special weapon blue, change weapon green, mega bomb red; the same colours are the dots by the keys), with the name of the action beside each button. The keyboard shows the move
+  keys as a cluster, then the keys for the guns, the special weapon, changing it and the mega bomb, each on a key of the keyboard set of `ssf2hd` (`web/keys/*.svg`, copied from
+  `ssf2hd.git/source/ui/keyboard/SVG`): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, the keypad), and the few that are two
+  keys tall (Enter, keypad +) are drawn as text on a key of the same look. Then the number keys that choose a special weapon directly (1 to 9, 0 and -: `RAP.C` calls
+  `OBJS_MakeSpecial` on them; it only works for a weapon you have), what P (pause), F1 (the game's help) and Esc (abort the mission, with a question) do, and the shortcut keys of the page
+  (numpad + and - for the scaler, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse). The four buttons (guns, special, change, mega) are read by the game for the keyboard
+  whichever way the ship is steered (`IPT_GetButtons` in `INPUT.C`), so they are listed for the mouse too; the move keys only count when steering with the keyboard.
+* **Remapping the keys and the mouse buttons** (the *Keyboard keys* and *Mouse buttons* lists of the settings' *Controls* section): the game has its own bindings, in
   `SETUP.INI` (`IPT_LoadPrefs` in `SOURCE/INPUT.C`: `[Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire` as set 1 scancodes in
   decimal, defaults 72, 80, 75, 77, 29, 56, 57, 54; `[Mouse] Fire, FireSp, ChangeSp` as the number of the game button that the left, right and middle
   button press: 0 guns, 1 special weapon, 2 change special weapon, 3 mega bomb), so the menus edit that file (`web/setup-ini.js`, which the page attaches
@@ -218,7 +262,7 @@ they took on a VGA card.
 * **Video**: the page scans the emulated VGA aperture and DAC out to a 320x200
   canvas on every animation frame (a CRT scans out continuously). A cheap hash
   of the VGA contents skips the conversion and upload when nothing changed, which
-  matters on a 144 Hz display showing a 23 fps game. "Shape" cycles 4:3 (the
+  matters on a 144 Hz display showing a 23 fps game. "Shape" (the button of the bar, or the *Shape* list of the Video section, which say the same) cycles 4:3 (the
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
   of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
@@ -240,7 +284,7 @@ they took on a VGA card.
     then drawn with nearest pixels onto a canvas that is a whole multiple of it (an even
     multiple of 320x200 at 2x) and smoothed down by the browser. *MMPX* (Morgan McGuire and Mara
     Gagiu, JCGT 2021: keeps square corners and handles 2:1 slopes, built for small sprites and
-    fonts) and *EPX / Scale2x* (Eric Johnston, Andrea Mazzoleni) only use colours of the
+    fonts), *EPX / Scale2x* (Eric Johnston, Andrea Mazzoleni) and *Scale3x / AdvMAME3x* (Andrea Mazzoleni: EPX's rules for 3x3 pixels, 3x and 6x) only use colours of the
     picture; *xBR* (Hyllian) too, or with blended edges (*xBR, blended edges*: the
     antialias switch of scalepix); *HQ2x*, *HQ3x* and *HQ4x* (Maxim Stepin: the same 256 patterns for 2x2, 3x3 and 4x4 pixels of result for each
     pixel) and the two *bilinear 2x* versions
@@ -321,6 +365,24 @@ they took on a VGA card.
     in all); the shaders give the same pixels as the C versions on game frames, blocks, a picture with transparent blocks, random half-transparent
     pixels and noise in WebGL, WebGL 2 and WebGPU, with no differing pixel (`__gpuCheck`). On the 2D canvas the C versions make the
     picture (about 5 ms for HQ3x and 7 ms for HQ4x under Node, against 5 ms for HQ2x).
+  - **Scale3x (AdvMAME3x)** (Andrea Mazzoleni's Scale2x project; the rules are those of libretro's `scalenx/shaders/scale3x.cg`, "License: GNU-GPL", like this port): each pixel becomes
+    3x3: unless the pixels above and below it differ and the ones left and right of it differ (no edge through it), its corners and the middles of its sides take the colour of a neighbour
+    where two neighbours make an edge that the pixel does not continue, so diagonals become clean steps and only colours of the picture are used. It makes **3x**, and **6x** by doubling every pixel of that
+    (`double2`, as HQ3x). It is in the C scalers (`run_scale3x`, number 22 of the scaler enum: 17 to 21 belong to the shader-only scalers of `host.js`) and a shader (`SCALERS.scale3x`), so the 2D canvas
+    has it too, at 3x and 6x (on the 2D canvas the 6x is the 3x result drawn twice as large, see the scales below). `tools/scaler-test.mjs` compares the C version with the rules as the Scale2x project publishes them (every condition written out, not factored as the Cg does) on whole 32-bit
+    pixels: 61 of 61 pictures identical, with alpha; `__gpuCheck` finds no differing pixel between the shader and the C version in WebGL, WebGL 2 and WebGPU on game frames, blocks, transparent blocks,
+    half-transparent pixels and noise. About 0.8 ms a picture on the CPU under Node.
+  - **ScaleFX-Hybrid** (Sp00kyFox, MIT: the preset `scalefx-hybrid.cgp` and the pass `scalefx-pass4-hybrid.cg` of libretro's common-shaders): ScaleFX with the reverse antialiasing of the
+    `scalefx+rAA` family. Passes 0 to 3 are ScaleFX's, but the preset sets `SFX_SAA` to 0.0, so pass 1 drops the strengths that no pixel beside it supports; the last pass is ScaleFX's with one change:
+    a sub-pixel that ScaleFX finds nothing to put into (it would be a copy of the pixel itself, a hard block) is interpolated from the pixel and the two beside it on each side (`res2x`, a filter with
+    `SFX_RAA` 2.0, clamped to the range of the five pixels of the cross, so it never overshoots), unless the sub-pixel beside it was moved by ScaleFX, which keeps an edge it made sharp. Edges keep
+    ScaleFX's clean slopes, and gradients and curved shading stay smooth instead of turning into blocks, so it makes new colours (ScaleFX does not). 3x, and 6x by doubling, like ScaleFX; it
+    needs float render targets too. Two differences from the original: taps outside the picture are the nearest edge pixel (as everywhere in `scaler-passes.js`), and the filter only runs where all nine
+    pixels it reads are opaque (beside transparency the sub-pixel shows the pixel itself, as in ScaleFX, so no translucent fringe comes of it; the game's pictures only have alpha 0 or 1).
+    Checked by `tools/scalefx-hybrid-check.js` (load it into the running page, call `__hybridCheck()`): it runs passes 0 to 3, then the last pass of the port and the original Cg pass translated line by
+    line to GLSL ES 3.00 on the same textures: blocks, a gradient with shapes and the transparent-block picture give **identical pixels**, and game frames and noise differ in a few pixels
+    (33 of 1.7 million, 0.002%, on three game frames; 287 of 576000, 0.05%, on random noise), always by one level of 255 in one channel, where the result lies exactly between two levels and the last bit of
+    the float decides; the picture with transparency has no translucent pixel in the result. WebGL, WebGL 2 and WebGPU give the same pixels as each other (0 differing, at 3x and 6x, on a game frame and a gradient).
   - **ScaleFX** (Sp00kyFox, MIT, 2016; the five passes of libretro's `scalefx` preset): an edge interpolation made for pixel art. It finds the corners
     and the edges of the picture, slopes of up to six pixels included, and fills the 3x3 sub-pixels of every pixel with a copy of the pixel itself or
     of a neighbour (up, down, left or right, one or two pixels away), so the result has only the colours of the picture, as EPX and cleanEdge do, but
@@ -364,7 +426,7 @@ they took on a VGA card.
     to 4 times at 4x (the same run), a little behind the game. Playing with it is like watching a
     slide show of the real picture: fine for the art, not for dodging. While it is chosen the page
     makes no pictures of its own, so the frame rate and the sub-pixel scroll have no effect; the
-    CRT scanlines and Widescreen work as with the other scalers. The worker's picture is the same as
+    CRT scanlines and Widescreen filler work as with the other scalers. The worker's picture is the same as
     the one the page makes itself (checked at 2x and 4x). If the worker cannot start (no
     `depixel.js`, a page opened from a file) the page says so in the browser console and makes the pictures on its
     own thread, slow as that is. Menus and other still screens cost nothing after the first
@@ -424,8 +486,9 @@ they took on a VGA card.
   rest is greyed out, and a choice a scaler cannot make is replaced by the nearest one it can (the smaller when two are as near) without
   forgetting yours, so going back to a scaler that can do it gives it back:
   - **The HQ family**: HQ2x makes 2x (and only 2x), **HQ3x makes 3x and 6x, HQ4x makes 4x and 8x**. 6x and 8x are the 3x and the 4x with every
-    pixel doubled (a second shader, `double2`), the way ScaleFX gets its 6x, so they need a GPU renderer; the 2D canvas has the C versions, which
-    make 2x, 3x and 4x. With the other scalers 4x is a 2x scaler run twice (below), which is not HQ4x: HQ4x looks at the original pixels once and
+    pixel doubled (a second shader, `double2`), the way ScaleFX gets its 6x. The 2D canvas has the C versions, which make 3x and 4x, and offers 6x and 8x too:
+    the module's result is the same pixels, and the sharp step draws it onto a canvas that is a multiple of 6 or 8 times the picture, which doubles every
+    pixel (the same as `double2`, without a second pass). The same goes for Scale3x. With the other scalers 4x is a 2x scaler run twice (below), which is not HQ4x: HQ4x looks at the original pixels once and
     makes 16 pixels of each.
   - EPX, MMPX, xBR, Eagle, 2xSaI, Super 2xSaI, Super Eagle, the bilinear ones and Super-xBR make 2x: **4x is the same scaler run again on
     its own 2x result and 8x a third time** (so 3x and 6x are greyed out). That is how 4x is made in the emulators too (Scale4x is EPX twice),
@@ -438,8 +501,8 @@ they took on a VGA card.
   - **Depixelizing Pixel Art** makes any of the five with the WebGL, WebGL 2 or WebGPU renderer (the graph comes from the C code, in the worker
     or on the page's thread, and the card draws the picture from it at any size: the work grows with the number of pixels, so it takes
     several times longer at 8x than at 2x). On the 2D canvas the C code makes 2x to 4x in the worker (3x too) and 2x or 4x on the page's thread.
-  - **ScaleFX** makes 3x and 6x (6x is the 3x result with every pixel doubled, as its entry above says): 2x and 4x are replaced by 3x, 8x by 6x.
-  - On the 2D canvas the C scalers make 2x (and the depixelizer 2x to 4x as said): the other sizes need a GPU renderer.
+  - **Scale3x, ScaleFX and ScaleFX-Hybrid** make 3x and 6x (6x is the 3x result with every pixel doubled, as the entries above say): 2x and 4x are replaced by 3x, 8x by 6x.
+  - On the 2D canvas the C scalers make 2x (HQ3x and Scale3x 3x and 6x, HQ4x 4x and 8x, and the depixelizer 2x to 4x as said): the other sizes need a GPU renderer.
   - The browser filters (Pixelated, Smooth, Sharp) have no scale: the dropdown is greyed out.
   - **What the scales cost** (Chrome 158, NVIDIA Quadro K5100M; the saturating loop of the renderer benchmark below: a new picture every frame, forced
     to finish, so the number is the time of the card for the scaler runs and the draw onto the canvas, which grows with the Scale: in the pane
@@ -479,7 +542,7 @@ they took on a VGA card.
   - `host.js` works out what a frame is, as a list of draws (the picture, the playfield again lower by the sub-pixel scroll, the
     CRT scanlines as black with the alpha of the row, the information bar), the same for all three; a renderer
     only carries the list out. The palette is still turned into colours in JavaScript (about 0.2 ms a picture). The
-    Frame rate, Sub-pixel scroll, Widescreen, Scanlines (all of them) and Shape settings work as before, and so does
+    Frame rate, Sub-pixel scroll, Widescreen filler, Scanlines (all of them) and Shape settings work as before, and so does
     Depixelizing (its worker's, or the page thread's, result goes to the card as a texture).
   - **The scalers as shaders** (`web/scaler-shaders.js`, and `web/scaler-passes.js` for the ones of several passes): the twelve scalers of the C module except
     Depixelizing, and xBRZ, which has no C version, are written once in a small
@@ -565,7 +628,7 @@ they took on a VGA card.
     (1 - strength) of it, so at 100 % each column shows one primary only and the picture is a
     third as bright. These two kinds are not drawn into the picture. They are an overlay canvas
     over it, with one pixel for each pixel of your screen (its size is the picture's size
-    in device pixels, rounded down; it follows the window, fullscreen, Shape and Widescreen),
+    in device pixels, rounded down; it follows the window, fullscreen, Shape and Widescreen filler),
     filled with a repeating 1x2 or 3x2 pixel tile and blended by multiplication (CSS
     `mix-blend-mode`), so a row is exactly one pixel at any zoom, nothing is scaled or smoothed,
     it costs nothing per frame and the mouse goes through it. The thread that suggested them
@@ -575,16 +638,16 @@ they took on a VGA card.
     made at 100, 75 and 50 % opacity, so the stripes' colours here are this port's own reading.
   - Checked in a browser: the overlay's pixels are the tile's (rows 255 / 128 / 64 / 0 for the
     three strengths, columns 255/128/128, 128/255/128, 128/128/255 for the 50 % grille), it
-    stays within one pixel of the picture through Widescreen, every Shape and window sizes from
+    stays within one pixel of the picture through Widescreen filler, every Shape and window sizes from
     800 to 1500 px wide, and a mission runs at the same 144 pictures a second with it on. The
     pixel density of a high-DPI screen (device pixel ratio above 1) and fullscreen were not
     tried: the code takes both into account, and no test here had either.
-* **Widescreen** (a button, remembered per browser) makes the stage 16:9: the picture keeps
+* **Widescreen filler** (a button, remembered per browser) makes the stage 16:9: the picture keeps
   its own shape (4:3 or 16:10) in the middle and a blurred, darkened copy of it fills the
   sides, the way raptor-web presents the game. The copy is a 64x40 canvas the page draws
   from the picture each time it changes and the browser blurs; fullscreen uses the whole
   screen whatever its shape. "Stretch to fill" shows no sides, by definition. (Fullscreen
-  with Widescreen once showed only the blurred copy over the whole screen: out of fullscreen the
+  with Widescreen filler once showed only the blurred copy over the whole screen: out of fullscreen the
   picture is absolutely positioned and so paints over the also positioned backdrop, in fullscreen
   it sits in the grid and the backdrop painted over it; `style.css` now positions it there too.
   Headless Chromium refuses fullscreen, so this was reproduced and checked with the
@@ -710,7 +773,7 @@ they took on a VGA card.
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
     AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
     way (the General MIDI hardware path has no software equivalent here).
-  - Five synthesisers can play it, chosen with the **Music chip** dropdown (remembered per
+  - Five synthesisers can play it, chosen with the **Music chip** dropdown of the *Sound* section (remembered per
     browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
     the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
     OPL2-compatible mode; upstream's current code), skynettx/raptor's older copy of Nuked
@@ -725,7 +788,7 @@ they took on a VGA card.
     OPL voice driver keeps running whichever chip is chosen. The SoundFont synth is given
     the song's programs, controllers and sounding notes instead.
   - The SoundFont choice needs a `.sf2` file, and none is included: skynettx/raptor does not
-    ship one either (its README suggests FluidR3_GM). The **SoundFont...** button takes one
+    ship one either (its README suggests FluidR3_GM). The **SoundFont…** row of the *Sound* section takes one
     (kept in the browser's storage, nothing is uploaded; picking it switches to it), and the
     dev server offers a `SoundFont.sf2` from `wasm/gamedata/`. Until one is loaded the choice
     is greyed out. A General MIDI font is a different instrument set, so the level differs

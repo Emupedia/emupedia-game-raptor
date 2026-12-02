@@ -8,6 +8,7 @@
  *   bilinear          scalepix implementations (c) 2020 Morgan McGuire, MIT
  *   xBR 2x            Hyllian; JavaScript implementation xBRjs (c) 2020 Josep del Rio, MIT
  *   cleanEdge         torcado; the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
+ *   Scale3x           AdvMAME3x, Andrea Mazzoleni (the rules of the Scale2x project, GPL 2 or later; the form is that of libretro's scale3x.cg)
  *   hq2x              Maxim Stepin; hq2x_cases.inc is generated from the JavaScript port in scalepix (javascript-hqx),
  *                     (c) 2003 Maxim Stepin, 2010 Cameron Zemek, 2011 Tamme Schichler, 2012 A. Eduardo Garcia,
  *                     2013 Kevin Kwok, LGPL 3 or later
@@ -101,6 +102,40 @@ static void run_epx(int w, int h, uint32_t *dst)
             if (F == H && B != H && D != H) M = H;
             PUT4(x, y, J, K, L, M);
         }
+}
+
+/* ---- Scale3x (AdvMAME3x) ---------------------------------------------------------------------------- */
+
+/* The 3x3 pixels of a source pixel E, from A B C / D E F / G H I around it: unless B = H or D = F (no edge goes through E) the corners and
+ * the middles of the sides take the colour of the neighbour where two neighbours agree and E does not continue the edge (the rules of
+ * AdvMAME3x, in the form of libretro's scale3x.cg).  The pixels are compared whole (all four channels), as EPX does. */
+static void run_scale3x(int w, int h, uint32_t *dst)
+{
+    int x, y;
+
+    EACH_PIXEL(x, y) {
+        uint32_t A = P(x - 1, y - 1), B = P(x, y - 1), C = P(x + 1, y - 1);
+        uint32_t D = P(x - 1, y),     E = P(x, y),     F = P(x + 1, y);
+        uint32_t G = P(x - 1, y + 1), H = P(x, y + 1), I = P(x + 1, y + 1);
+        uint32_t o[9] = { E, E, E, E, E, E, E, E, E };
+        uint32_t *row = dst + (size_t)y * 3 * 3 * w + (size_t)x * 3;
+
+        if (B != H && D != F) {
+            int bd = B == D, bf = B == F, hd = H == D, hf = H == F;
+
+            if (bd) o[0] = B;
+            if ((bd && E != C) || (bf && E != A)) o[1] = B;
+            if (bf) o[2] = B;
+            if ((bd && E != G) || (hd && E != A)) o[3] = D;
+            if ((bf && E != I) || (hf && E != C)) o[5] = F;
+            if (hd) o[6] = H;
+            if ((hd && E != I) || (hf && E != G)) o[7] = H;
+            if (hf) o[8] = H;
+        }
+        memcpy(row, &o[0], 3 * 4);
+        memcpy(row + 3 * w, &o[3], 3 * 4);
+        memcpy(row + 6 * w, &o[6], 3 * 4);
+    }
 }
 
 /* ---- MMPX ----------------------------------------------------------------------------------------- */
@@ -1144,6 +1179,7 @@ static int run_algo(int algo, int w, int h, uint32_t *dst)
     case SC_CLEANEDGE:  run_cleanedge(w, h, dst); break;
     case SC_HQ3X:       run_hq3x(w, h, dst); break;
     case SC_HQ4X:       run_hq4x(w, h, dst); break;
+    case SC_SCALE3X:    run_scale3x(w, h, dst); break;
     default:            return 0;
     }
     return 1;
@@ -1172,7 +1208,7 @@ static uint32_t out_buf[2][16 * SC_MAXW * SC_MAXH];     /* room for the 4x of SC
 /* How many times as large (in each direction) the result of `algo` is. */
 EMSCRIPTEN_KEEPALIVE int wasm_scale_factor(int algo)
 {
-    return algo == SC_DEPIXEL4 || algo == SC_HQ4X ? 4 : algo == SC_HQ3X ? 3 : 2;
+    return algo == SC_DEPIXEL4 || algo == SC_HQ4X ? 4 : algo == SC_HQ3X || algo == SC_SCALE3X ? 3 : 2;
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t *wasm_scale_input(int slot)
