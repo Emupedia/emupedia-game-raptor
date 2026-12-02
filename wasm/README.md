@@ -65,13 +65,31 @@ node wasm/serve.mjs
 
 A `SoundFont.sf2` in the same folder (optional) is offered to the page for its SoundFont music
 choice. The server is a development tool; the registered game's data is not ours to
-distribute, so `wasm/gamedata/` stays out of git and out of `pack-web.mjs`'s
-`wasm/dist/`.
+distribute, so `wasm/gamedata/` stays out of git and out of the site that `pack-web.mjs`
+writes (`docs/`, below).
 
-To deploy, `node wasm/pack-web.mjs` writes a static `wasm/dist/` (the page, the
-shareware package and the builds of both games in the three versions, 12 modules of about 0.9 to 1 MB of which a visitor loads one, but no registered
-data; `--versions=1.2` packs only that version): any static host works, no special headers needed. The modules are at
-`raptor/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
+### The site: `docs/` and GitHub Pages
+
+`node wasm/pack-web.mjs` writes the static site into **`docs/` at the root of the repository**, which is committed: it is the folder GitHub Pages serves (Settings, Pages, Deploy
+from a branch, choose the branch and the `/docs` folder), so the page at `https://<owner>.github.io/<repository>/` is exactly what is in that folder. It holds the page, the shareware package and the builds of
+both games in the three versions (12 modules of about 0.9 to 1 MB, of which a visitor loads one; 18 MiB in all), but no registered data: each visitor drops their own folder on the page and it stays in their browser.
+`--versions=1.2` packs only that version, `--out=<folder>` writes somewhere else. The modules are at `raptor/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
+
+* Run it after the builds (`build.mjs`, see Quick start) and commit what changed in `docs/`: the folder is replaced as a whole, so a file that is no longer part of the page disappears. It refuses to empty
+  the repository or `wasm/`, checks that every module is there before it deletes anything, and keeps a `CNAME` if the folder has one (Pages writes it when a custom domain is set).
+* It also writes `docs/.nojekyll` (without it Pages runs Jekyll over the folder) and `docs/.gitattributes`: the shareware package is copied byte for byte and git must not convert its line endings
+  (`VENDOR.DOC` allows passing it around only unchanged), and the generated modules are not worth diffing.
+* **`docs/404.html`** is what Pages sends for an address that does not exist, so a wrong or old link opens the game instead of an error page (the HTTP status stays 404). It is a copy of `index.html`
+  and not a symbolic link (a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it), with a few lines first in its head:
+  Pages serves it at the address that was asked for, whatever the depth (`/repo/a/b/c/`), so the page's relative addresses would start in the wrong folder. The lines walk up from that address until a
+  folder answers for `host.js`, and make it the `<base>`. Checked at one, three and "page.html" levels below the site, in the static server of the next point (made to send `404.html` with a 404 for a missing
+  address, as Pages does): the base came out as the site's root each time, the game loaded and played from the shareware button. The browser's console shows a few 404s there (its look-ahead asks for
+  `style.css` and `host.js` at the wrong depth before the base is set, and the walk asks one level at a time); nothing breaks.
+* Every address in the page is relative, so it works from the root of a site and from the sub-path of a project site; nothing needs special headers (no SharedArrayBuffer), and `.wasm` is served as
+  `application/wasm` by Pages. Checked with a static server that serves `docs/` under `/emupedia-game-raptor/` and has no other route, from a host that is not this machine (so the page's development
+  conveniences, which look for a local game folder, stay quiet: every request was a 200 and the console had no error), in JSPI and in Asyncify, in versions 1.2 and 1.0, playing the shareware game to its main menu.
+  Not checked: GitHub Pages itself (there is no site yet), and the registered game on a public address (its files come from the visitor; the page does the same as with a local one).
+* The root `docs/` is not `wasm/docs/`: that one holds the lineage page ([`docs/raptor-family.html`](docs/raptor-family.html), in this folder), which is not part of the site.
 
 ### Game versions: 1.0, 1.1 and 1.2
 
