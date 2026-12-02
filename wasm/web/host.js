@@ -318,7 +318,7 @@ let maskDrawn = '';                                     // which mode and size t
 // every object at a place between its old and its new position (wasm/platform/interp.c), at most this many a second.
 // The FPS counter over the picture: 'off' or the corner (tl, tr, bl, br); the top right until the player chooses.
 let fpsCorner = prefs.get('fpscorner', 'tr');
-if (!['off', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'tr';
+if (!['off', 'bar', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'tr';
 let smoothFps = Number(prefs.get('smooth', '1000'));
 if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
 let nextDraw = 0, drawn = 0;               // nextDraw: when the next smooth picture is due (frameLoop); drawn: pictures drawn since the last statistics update (the depixelizer worker's, for the frame rate readout)
@@ -1461,7 +1461,7 @@ el.scale.addEventListener('change', () => {
   el.canvas.focus();
 });
 
-// The FPS counter over the picture: the corner (or off) is data-fps of the frame, which the stylesheet turns into the place of the counter.
+// The FPS counter: off, in the bar (bar) or over the picture in a corner is data-fps of the frame, which the stylesheet turns into where the number shows.
 function applyFpsCorner() {
   el.frame.dataset.fps = fpsCorner;
   el.fpsShow.value = fpsCorner;

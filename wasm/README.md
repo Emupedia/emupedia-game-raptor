@@ -205,7 +205,7 @@ they took on a VGA card.
   *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has the *Music chip* and *SoundFont…*,
   which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Saved Data* has the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data* (see below). A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
-  after the other, and the arrow at the top goes back). Then, between separators, *FPS counter* (the corner of the counter over the picture, or off), *Widescreen filler* (the same switch as the button of the bar) and *Keep the game bar visible*, then *Use my own game files* (shareware only),
+  after the other, and the arrow at the top goes back). Then, between separators, *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI size* (a slider, below) and *Keep the game bar visible*, then *Use my own game files* (shareware only),
   and last the *About* section, a list of three: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
   *About Emupedia* the Emupedia logo with the name and the description Emupedia gives itself (a link to emupedia.net), each as a view of its own (no scrollbar at a normal window size, and the arrow at the top goes back), and after a separator *How to play* (see below). On a window narrower than 560 pixels the panel
   is a sheet at the bottom of the window (tap outside to close it). The arrow keys, Home, End, Enter, Left and Escape work it, and the game does not
@@ -220,12 +220,22 @@ they took on a VGA card.
   How it is made: the dropdowns and the buttons that are not on the bar stay in the page as real controls (`#settings-model`, hidden), which
   `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
+* **UI size** (a slider in the main list of the settings, before *Keep the game bar visible*): how large the game bar, its bubbles and the settings are, 75% to 200% in steps
+  of 5 (100% by default; the number shows beside the slider). It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1))` and every size of
+  the bar, the bubbles and the panel (the buttons, icons, text, paddings, the width of the panel, the keys and the mouse of How to play) is a number of `--u`, so what the page measures
+  of them (where the bubbles go, how high the panel can be, where the bar's zone at the bottom edge is) stays true at any size; hairlines (1 pixel borders) and focus rings keep their width,
+  and the FPS counter over the picture follows the size too (its text, padding and margins; its bottom corners sit one bar height and a margin above the bottom edge, so they stay above the bar at any size). `bar.js` sets `--ui` on the frame from the choice, which is kept in this browser as `raptor.ui` (so
+  Export data and Import data carry it with the other settings). The slider is a real range input: the number follows the pointer while it is dragged, and the size is applied a third of
+  a second after it is let go of, because the panel is anchored at the bottom right and changing its size under the pointer carries the slider away from it (and so a double-click, which resets
+  to 100%, still finds the slider where the first click left it); the arrow keys change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows. The panel is not
+  rebuilt while the size changes (the slider's value is not part of what decides that), so the slider keeps the pointer and the keyboard focus. Checked at 75%, 100%, 135%, 150% and 200% in a 1263 pixel
+  window (the bubbles of the six buttons and of nine rows stay inside the picture) and, with the bar and the panel inside the window, at 560, 420 and 320 pixels wide.
 * **Saved Data** (a section of the settings, after Controls): *Game saves* lists the pilots the game has saved in this browser, one row each with the
   pilot's name (and callsign when it is another) and the money the pilot has (the row's bubble gives the file and its size), or says that there are none yet;
   below it *Export data* downloads a ZIP file (`raptor-save-data-YYYYMMDD.zip`; the shareware game keeps its own saves and exports those) with everything the browser keeps for the
   game: `SETUP.INI` (the keys, the mouse buttons and the other choices of the game) and every saved pilot, which are the game's own files, so unpacked into the folder of a DOS or Steam copy
   they are used there; `raptor-web-settings.json`, with **all the settings of the page** (everything it keeps in `localStorage` under `raptor.`: scaler, scale, shape, renderer,
-  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, music chip and the bar's own choice); and `SoundFont.sf2` when
+  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, music chip, UI size and the bar's own choice); and `SoundFont.sf2` when
   you loaded one. *Import data…* is the way back, in this browser or in another: it takes that ZIP (or the loose files `CHAR0000.FIL`…, `SETUP.INI`, `raptor-web-settings.json`,
   a `.sf2`), sorts what is in it (a saved pilot has to read as one; a file that is not one is named as "not used", never kept), lists what it will do in a confirmation (the pilots by name,
   how many settings, SETUP.INI, the SoundFont, and which edition the file came from) and then keeps it: saved games with the same number are replaced and the others stay, SETUP.INI and the
@@ -723,8 +733,11 @@ they took on a VGA card.
     game itself kept its 23 frames a second (measured through a bomb flash with a test hook:
     22 to 25 game frames a second all the time). It now restores the state it found.
   - **The FPS counter** (a dropdown of the settings, remembered per browser) puts that figure over the picture all the time, in the corner you choose:
-    top right (the default), top left, bottom left, bottom right, or off. The bottom corners sit above where the bar comes. While the counter is on the
-    bar does not show the number a second time; with the counter off the bar has it again.
+    top right (the default), top left, bottom left or bottom right; the bottom corners sit above where the bar comes. **Off** shows the number nowhere, not over the
+    picture and not in the bar. **In the game bar** (the choice after Off) shows it only at the right end of the bar (what Off used to do), and only while the bar is
+    showing; a bar too narrow for it (a small window at a large UI size) leaves it out, which `bar.js` finds by measuring where the last button ends (`fitStats`, the class
+    `bar-tight`), so the buttons never lose their place to it. The stylesheet decides where the number shows from `data-fps` of the frame (`off`, `bar`, `tl`, `tr`, `bl`, `br`).
+    An older browser that had Off chosen now shows nothing; it chooses In the game bar to get the bar's readout back.
   - **The fps figure** in the bar is the true frame rate of the page: the animation frames its loop produced in the last second. It is the display's rate
     when the page keeps up (144 on a 144 Hz screen, a still menu included: it never says "static screen" any more), what the Frame rate dropdown
     limits it to when that is lower (the same limit as the one that paces the pictures in a mission, in a menu too), and less when the scaler
