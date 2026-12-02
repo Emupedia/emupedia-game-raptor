@@ -7,7 +7,7 @@
 //     it has the keyboard focus) and goes a few seconds after the pointer leaves it, unless the panel is open, the pointer is on the bar or
 //     "Keep game bar visible" is on (the choice is kept in this browser).  While the mouse is captured it stays away.
 //   * it builds the settings panel from the page's own controls: the dropdowns of #settings-model (Scaler, Scale, Renderer, Scanlines,
-//     Frame rate, Controls, Music chip) stay what they are, real <select>s that host.js reads and sets, and the panel lists them: a row
+//     Frame rate, Controls, Music) stay what they are, real <select>s that host.js reads and sets, and the panel lists them: a row
 //     for each, the choice it holds on the right, a click opens the list of its choices (greyed ones stay greyed, as in the dropdown) and a
 //     click on a choice sets the select and sends it a change event.  The buttons of the model (Quick fades, SoundFont, own game files,
 //     Forget data) are rows too and are clicked for you; About opens the text of #help-about and How to play draws the keys and the buttons as they are now (the page has no
@@ -36,7 +36,7 @@ let pinned = store.get(PIN_KEY) === 'pin';
 // The UI Scale of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep game bar visible).  style.css measures them
 // all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  Kept in
 // this browser under raptor.ui, so Export data has it with the other settings.
-const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 400, UI_STEP = 5, UI_DEFAULT = 100;
+const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 400, UI_STEP = 5, UI_DEFAULT = 150;
 const clampUi = (v) => {
   const n = Math.round(Number(v) / UI_STEP) * UI_STEP;
   return Number.isFinite(n) ? Math.min(UI_MAX, Math.max(UI_MIN, n)) : UI_DEFAULT;
@@ -84,6 +84,7 @@ function setUi(pct) {
 // (host.js does for the volume), by wrapping the value property of that one input.
 const rangeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
 function syncRange(r) {
+  if (r.id === 'volume') $('#b-sound').toggleAttribute('data-zero', Number(r.value) === 0);      // a volume of 0 is silence: the sound button shows the muted speaker (style.css)
   const span = Number(r.max) - Number(r.min);
   r.style.setProperty('--p', `${span > 0 ? (100 * (Number(r.value) - Number(r.min))) / span : 0}%`);
 }
@@ -94,9 +95,36 @@ function watchRange(r) {
 }
 watchRange($('#volume'));
 
+// ---- the Emupedia link: the site that is showing this page (the top window's domain, when it is one of Emupedia's), else emupedia.net ------------------------------------------
+const EMU_DOMAINS = ['emupedia.net', 'emupedia.org', 'emupedia.games', 'emuos.net', 'emuos.org', 'emuos.games'];
+function emupediaSite() {
+  let host = '';
+  try { host = window.top.location.hostname; } catch {                // a page in a frame of another site may not read it: the chain of its parents gives the top one
+    try { host = new URL(location.ancestorOrigins[location.ancestorOrigins.length - 1]).hostname; } catch { host = ''; }
+  }
+  host = host.toLowerCase().replace(/^www\./, '');
+  const domain = EMU_DOMAINS.includes(host) ? host : EMU_DOMAINS[0];
+  return { domain, url: `https://${domain}/beta/emuos/` };
+}
+{
+  const logo = $('#b-logo');                                          // the logo at the left end of the bar opens it
+  if (logo) {
+    const site = emupediaSite();
+    logo.href = site.url;
+    logo.querySelector('.tip-help').textContent = `Opens ${site.domain}`;
+  }
+}
+
+// ---- the volume slider of the bar: vertical (it opens straight up from the sound button, the default) or horizontal (it opens at the left of the button) -------------------------
+const VOL_KEY = 'raptor.volvert';
+let volVertical = store.get(VOL_KEY) !== '0';
+const volGroup = document.querySelector('.vol-group');
+const applyVolDirection = () => { volGroup.dataset.vol = volVertical ? 'v' : 'h'; };
+applyVolDirection();
+
 // ---- showing and hiding the bar ------------------------------------------------------------------------------------------
 let timer = 0, locked = false, dragging = false, overBar = false;
-const panelOpen = () => !panel.hidden;
+const panelOpen = () => !panel.hidden && !panel.classList.contains('closing');       // (a panel that is fading out is closed)
 
 // The pointer is on the bar (anywhere in its rectangle, the gaps between the buttons too, which take no mouse events): the mouse cursor, which the
 // game's picture hides because the game draws its own, is shown there (the class bar-cursor of the frame, see style.css), and the bar stays while it is.
@@ -158,7 +186,7 @@ if (!stage.hidden) show();
 bar.classList.toggle('bar-hidden', !pinned && stage.hidden);
 
 // ---- the settings panel --------------------------------------------------------------------------------------------------
-const SELECTS = ['#video', '#sound', '#controls', '#interface', '#saved'];   // the sections of the first list (Video: the scaler and what goes with it; Sound; Controls; Saved Data); the rest of the list follows
+const SELECTS = ['#game', '#controls', '#sound', '#video', '#interface'];   // the sections of the first list (Game: Delta Sector, with Cheats, Easter eggs and Saved Data inside; Controls; Sound; Video: the scaler and what goes with it; User Interface); How to play and About follow
 const sel = (id) => document.getElementById(id);
 const labelOf = (select) => {
   const span = select.closest('label') && select.closest('label').querySelector('span');
@@ -285,14 +313,26 @@ async function setMouse(key, action) {
   view = view.parent;
   render(true);
 }
-function restartNow() {
-  if (confirm('Restart the game to use the new keys and buttons? Progress in the current mission is lost.')) setup.restart();
+// A choice that loses the mission asks for a second click in the panel itself: a dialog (confirm) may be blocked, in a preview pane or a frame, and then nothing would happen.
+let armed = '', armTimer = 0;
+function arm(key) {
+  armed = key;
+  clearTimeout(armTimer);
+  armTimer = setTimeout(() => { armed = ''; render(); }, 6000);
+  render();
+}
+function restartRow(d, help) {
+  const on = armed === 'restart';
+  d.push({
+    kind: 'action', icon: 'reset', danger: on, label: on ? 'Click again to restart: the mission is lost' : 'Restart the game', help,
+    act: () => { if (armed === 'restart') { armed = ''; setup.restart(); } else arm('restart'); },
+  });
 }
 // the lines that say the game has to restart, at the top of a view of the remapping
 function restartRows(d) {
   if (!restartNote) return;
   d.push({ kind: 'note', label: 'Saved in SETUP.INI. The game reads it when it starts, so restart it to use the change.' });
-  d.push({ kind: 'action', label: 'Restart the game', help: 'Restarts the game now, which reads the new keys and buttons. Progress in the current mission is lost.', act: restartNow });
+  restartRow(d, 'Restarts the game now, which reads the new keys and buttons. Progress in the current mission is lost.');
 }
 // a row that opens the list of the choices of a dropdown of the page (from whichever view it is in: the back button comes back to that view)
 function selectRow(select) {
@@ -480,8 +520,6 @@ if (importInput) importInput.addEventListener('change', importPicked);
 function describeAbout(d) {
   d.push({ kind: 'go', label: 'About Raptor: Call of the Shadows', help: 'The game: what it is, who made it, and what this page runs.', act: () => { view = { label: 'About Raptor: Call of the Shadows', bind: 'aboutblock', block: 'game', parent: view }; render(true); } });
   d.push({ kind: 'go', label: 'About Emupedia', help: 'The nonprofit project this page is part of: a hub and community for video game preservation and computer history.', act: () => { view = { label: 'About Emupedia', bind: 'aboutblock', block: 'emupedia', parent: view }; render(true); } });
-  d.push({ kind: 'sep' });
-  d.push({ kind: 'go', label: 'How to play', help: 'The keys and the mouse buttons as they are set now, the special weapons, what P, F1 and Esc do, and the shortcut keys of the page.', act: () => { view = { label: 'How to play', bind: 'howto', parent: view }; render(true); } });
   return d;
 }
 // the Controls section: how the ship is steered (the dropdown of the page: keyboard or mouse), then the remapping of the keys and of the mouse buttons
@@ -495,6 +533,145 @@ function describeControls(d) {
   d.push({ kind: 'go', label: 'Mouse buttons', help: 'Choose what the left, right and middle button of the mouse do. Written to SETUP.INI, which the game reads when it starts.', act: () => { view = { label: 'Mouse buttons', bind: 'mouse', parent: view }; render(true); } });
   return d;
 }
+// the Game section: Delta Sector, the fourth campaign (delta.js makes it from the game files, once, and host.js keeps it; the game reads it as it starts, so a change is used after a restart)
+function describeGame(d) {
+  const ver = setup.version();
+  if (ver) {
+    d.push({
+      kind: 'go', label: 'Version', value: ver.version,
+      help: 'Which version of the game runs: 1.0, 1.1 or 1.2, the three the Raptor sources have. The game files are the same (those of 1.2, or older ones: the page fits them); the program is what differs. Changing it restarts the game.',
+      act: () => { view = { label: 'Version', bind: 'version', parent: view }; render(true); },
+    });
+  }
+  const st = setup.delta();
+  const usable = !!st && st.state !== 'unavailable';
+  const wanted = usable && st.wanted;                    // (a game that cannot have it shows it off)
+  d.push({
+    kind: 'toggle', label: 'Delta Sector', value: wanted ? 'On' : 'Off', disabled: !usable,
+    help: usable ? 'A fourth campaign of nine waves by the Raptor community, with new levels woven from the three sectors. Nothing is downloaded: the waves are cut from your own game files (once, kept in this browser), so it needs the registered game. Choose DELTA SECTOR in the ship computer, or press D there; it follows Outer Regions, and a pilot\'s progress in it is saved with the pilot. Turning it on or off takes a restart.'
+      : (st && st.reason) || 'Delta Sector is not available here.',
+    act: () => { setup.setDelta(!wanted); render(); },
+  });
+  if (st && st.state === 'unavailable') d.push({ kind: 'note', label: st.reason });
+  else if (st && wanted !== (st.state === 'on')) {
+    d.push({ kind: 'note', label: 'Delta Sector is read when the game starts, so restart the game to use the change.' });
+    restartRow(d, 'Restarts the game now. Progress in the current mission is lost.');
+  }
+  d.push({ kind: 'sep' });
+  const sub = (label, bind, value, help) => d.push({ kind: 'go', label, value, help, act: () => { view = { label, bind, parent: view }; render(true); } });
+  const cheats = [setup.god() && 'God mode', deathRayOn() && 'Death Ray'].filter(Boolean);
+  sub('Cheats', 'cheats', cheats.length ? `${cheats.join(' + ')} on` : 'all off', 'God mode (a ship that takes no damage, and the shortcuts of the game for choosing a sector and a wave) and the Death Ray of the Backspace key.');
+  const changed = eggsChanged(eggState());
+  sub('Easter eggs', 'eggs', changed ? `${changed} changed` : 'default', 'The hidden things the game has, to turn on or off: the developers\' birthdays, the secret enemies and the Taiwan edition.');
+  const n = setup.saveNames().length;
+  sub('Saved Data', 'saved', n ? `${n} saved ${n === 1 ? 'game' : 'games'}` : 'no saved games', 'The games saved in this browser (the pilots), exporting and importing them together with all your settings, and deleting everything the browser keeps: the game files, the saves and the SoundFont.');
+  return d;
+}
+// ---- the version of the game (Game, Version): 1.0, 1.1 or 1.2 ----
+// What each version has that the one before it does not, as the sources say (the places that ask `APPVER_RAPREV` in SOURCE/: RAP.C, FX.C, INPUT.C, INTRO.C, OBJECTS.C, FLAME.C, WINDOWS.C)
+const VERSION_HELP = {
+  '1.2': 'The last version, the one Steam and GOG sell and the one this page has always run. Over 1.1 it adds the AWE32 choice of music card, reads SETUP.INI from the folder named by APOGEECD, and has the code of the Taiwan edition (its notice in Chinese and its second logo).',
+  '1.1': 'The second version. Over 1.0 it has the joystick calibrated at three points, other priorities for the sound effects, an Apogee screen that waits for its jingle, a "ship full" warning in the shop when you buy a sixth super shield, the hidden hangar code of three lights on, and Bobby P. instead of Tim N. among the developers\' birthdays.',
+  '1.0': 'The first version, as it first came out: the joystick with one fixed dead zone, the first priorities of the sound effects, an Apogee screen of a fixed time, a shop that stops listing the super shield once you own five, the hidden hangar code of lights on, off, on, and Tim N. among the developers\' birthdays where the later versions have Bobby P.',
+};
+function describeVersion(d) {
+  const v = setup.version();
+  if (!v) { d.push({ kind: 'note', info: true, label: 'The game has not started yet.' }); return d; }
+  if (armed.startsWith('version:')) d.push({ kind: 'note', label: `Click ${armed.slice(8)} again to restart the game as version ${armed.slice(8)}. Progress in the current mission is lost.` });
+  for (const name of v.versions.slice().reverse()) {
+    d.push({
+      kind: 'opt', label: name, checked: name === v.version, help: VERSION_HELP[name] || '',
+      act: () => {
+        if (name === v.version) return;
+        if (armed !== `version:${name}`) { arm(`version:${name}`); return; }                     // (the game restarts: ask first)
+        armed = '';
+        setup.setVersion(name);
+      },
+    });
+  }
+  if (v.forced) d.push({ kind: 'note', label: 'The address of this page asks for this version (?version=): a choice here is kept, but the address wins until it is taken away.' });
+  if (v.data === 'older') d.push({ kind: 'note', label: 'Your game files are those of an older version. Every version here runs on them; Delta Sector and the Taiwan edition need the files of 1.2.' });
+  return d;
+}
+// ---- Easter eggs: what the game keeps hidden (SOURCE/RAP.C RAP_Bday, WINDOWS.C WIN_AskExit and WIN_ShipComp, INTRO.C; the wasm patches say how the page reaches them) ----
+// The developers' birthdays (bday[] in RAP.C main): the date the game looks for (it needs the year too: the day of that year or any year after) and what it does then.  1.0 differs
+// from 1.1 and 1.2 in the years, in "Scott H." and in Tim N. where the later versions have Bobby P.
+const birthday = (name, date, year, effect) => [name, date, `${name}'s birthday (${date}, from ${year}): the Apogee screen plays a theme sample${effect}`];
+const ONCE = ' and leaving the game ends with his scream.', TWICE = ' and leaving the game ends with his scream, twice.';
+const BIRTHDAYS_10 = [
+  birthday('Scott H.', 'May 16', 1994, ', leaving the game ends with his scream, and the ship computer opens all the secret enemies, as if the hidden lights were lit.'),
+  birthday('Dave T.', 'February 27', 1995, ' and leaving the game plays a sound of his own.'),
+  birthday('Jim M.', 'October 2', 1994, TWICE),
+  birthday('Tim N.', 'October 30', 1994, ONCE),
+  birthday('Rich F.', 'August 28', 1994, TWICE),
+  birthday('Paul R.', 'April 24', 1995, ONCE),
+];
+const BIRTHDAYS_12 = [
+  birthday('Scott Host', 'May 16', 1994, ', leaving the game ends with his scream, and the ship computer opens all the secret enemies, as if the hidden lights were lit.'),
+  birthday('Dave T.', 'February 27', 1996, ' and leaving the game plays a sound of his own.'),
+  birthday('Jim M.', 'October 2', 1995, TWICE),
+  birthday('Bobby P.', 'March 12', 1995, ONCE),
+  birthday('Rich F.', 'August 28', 1995, TWICE),
+  birthday('Paul R.', 'April 24', 1996, ONCE),
+];
+const birthdays = () => { const v = setup.version(); return v && v.version === '1.0' ? BIRTHDAYS_10 : BIRTHDAYS_12; };
+const eggState = () => setup.eggs() || { bday: -1, secret: false, taiwan: false, taiwanRunning: false };
+// how many of the eggs are not as the game has them: a birthday other than the date's, the secret enemies or the Taiwan edition on
+const eggsChanged = (e) => (e.bday !== -1 ? 1 : 0) + (e.secret ? 1 : 0) + (e.taiwan ? 1 : 0);
+// the Death Ray cheat of the Backspace key: the registered game has it and it is on, as in the original, until it is turned off in Cheats
+const deathRayOn = () => !shareware() && setup.deathRay();
+const bdayName = (e) => (e.bday === -1 ? 'By the calendar' : e.bday === -2 ? 'Never' : birthdays()[e.bday] ? birthdays()[e.bday][0] : '—');
+function describeEggs(d) {
+  if (!setup.available()) { d.push({ kind: 'note', info: true, label: 'The game has not started yet.' }); return d; }
+  const e = eggState();
+  d.push({
+    kind: 'go', label: 'Developer birthday', value: bdayName(e),
+    help: 'Which developer\'s birthday the game celebrates: by the calendar (the game reads the date of your computer), never, or one of the six whatever the date is. The Apogee screen plays a theme sample, leaving the game ends with a scream, and Scott Host\'s also opens the secret enemies. The scream and the secret enemies change at once; the theme sample plays when the game starts.',
+    act: () => { view = { label: 'Developer birthday', bind: 'bday', parent: view }; render(true); },
+  });
+  d.push({
+    kind: 'toggle', label: 'Secret enemies', value: e.secret ? 'On' : 'Off',
+    help: `Opens the secret enemies of the missions (apes that throw coconuts, dinosaurs, cows and others), the way Scott Host's birthday does. In the game you click the small switch at the bottom of the ship computer, then the three buttons under its lights until ${(setup.version() || {}).version === '1.0' ? 'they read on, off, on' : 'all are lit'}; this switch does it for you, at once.`,
+    act: () => { setup.setEgg('secret', !e.secret); render(); },
+  });
+  d.push({
+    kind: 'toggle', label: 'Taiwan edition', value: e.taiwan ? 'On' : 'Off', disabled: !!e.taiwanWhy,
+    help: e.taiwanWhy || 'The Taiwan edition of version 1.2: a legal notice in Chinese before the credits and another logo on the main menu. The game has both, but nothing turns them on. Read when the game starts: restart it to use the change.',
+    act: () => { setup.setEgg('taiwan', !e.taiwan); render(); },
+  });
+  if (e.taiwanWhy) d.push({ kind: 'note', label: e.taiwanWhy });
+  if (e.taiwan !== e.taiwanRunning) {
+    d.push({ kind: 'note', label: 'The Taiwan edition is read when the game starts, so restart the game to use the change.' });
+    restartRow(d, 'Restarts the game now. Progress in the current mission is lost.');
+  }
+  return d;
+}
+function describeBday(d) {
+  const e = eggState();
+  const pick = (value) => () => { setup.setEgg('bday', value); render(); };
+  d.push({ kind: 'opt', label: 'By the calendar', checked: e.bday === -1, help: 'What the game does itself: it looks at the date of your computer, and celebrates a developer on his birthday (from the year the game was made).', act: pick(-1) });
+  d.push({ kind: 'opt', label: 'Never', checked: e.bday === -2, help: 'No birthday, not even on the day itself: no theme sample at the Apogee screen, no scream when you leave, and no secret enemies from Scott Host\'s.', act: pick(-2) });
+  d.push({ kind: 'grp', label: 'Always' });
+  birthdays().forEach(([name, date, help], i) => d.push({ kind: 'opt', label: `${name} · ${date}`, checked: e.bday === i, help, act: pick(i) }));
+  return d;
+}
+// the Cheats section: God mode, the game's own (it turns it on from the environment of the DOS program; here the page sets it, at once), and the Death Ray of the Backspace key
+function describeCheats(d) {
+  const on = setup.god();
+  d.push({
+    kind: 'toggle', label: 'God mode', value: on ? 'On' : 'Off',
+    help: 'The game\'s own god mode, set by an environment variable in DOS. Works at once, in a mission too. The ship takes no damage and the low shield warning stays silent. In the ship computer Z, X and C choose Bravo Sector, Tango Sector or Outer Regions and Q W E R T Y U I O choose wave 1 to 9; in a mission Esc wins the wave when "Abort Mission ?" is answered No; F8 shows a debug display. A new pilot starts with extra credits and every weapon, and the credits screens are skipped.',
+    act: () => { setup.setGod(!on); render(); },
+  });
+  const ray = deathRayOn();
+  d.push({
+    kind: 'toggle', label: 'Death Ray', value: ray ? 'On' : 'Off', disabled: shareware(),
+    help: shareware() ? 'The shareware game does not have this cheat: it is in the registered game.'
+      : 'A cheat the registered game has built in: hold Backspace in a mission and the ship gets a Death Ray and three shield energies at every frame, and the score (your money) goes back to zero. On, as in the original; turn it off so that a stray Backspace does not set it off. Works at once.',
+    act: () => { setup.setDeathRay(!ray); render(); },
+  });
+  return d;
+}
 // the User Interface section: the FPS counter, the widescreen filler, the UI Scale of the bar and the menus, and whether the game bar stays visible
 function describeInterface(d) {
   const fps = sel('fpsshow');
@@ -503,13 +680,28 @@ function describeInterface(d) {
   if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
   d.push({
     kind: 'range', label: 'UI Scale', min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiPct, set: setUi,
-    help: 'How large the game bar, its bubbles and these menus are, from 75% to 400% (double-click the slider to go back to 100%). Kept in this browser, and in Export data.',
+    help: 'How large the game bar, its bubbles and these menus are, from 75% to 400% (double-click the slider to go back to 150%). Kept in this browser, and in Export data.',
+  });
+  d.push({
+    kind: 'toggle', label: 'Vertical volume slider', value: volVertical ? 'On' : 'Off',
+    help: 'On: the volume slider of the bar opens straight up from the sound button. Off: it opens lying down, at the left of the button. Kept in this browser, and in Export data.',
+    act: () => { volVertical = !volVertical; store.set(VOL_KEY, volVertical ? '1' : '0'); applyVolDirection(); render(); },
   });
   d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar stays over the bottom of the picture. Off: it shows when the pointer is near the bottom edge and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   return d;
 }
 // the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the SoundFont choice
 function describeSound(d) {
+  const vol = $('#volume'), snd = $('#b-sound');
+  if (vol) {
+    d.push({
+      kind: 'range', label: 'Volume', min: 0, max: 100, step: 1, dflt: 80, live: true, get: () => Number(vol.value), muted: !!snd && snd.getAttribute('aria-pressed') === 'false',
+      set: (v) => { vol.value = String(v); vol.dispatchEvent(new Event('input', { bubbles: true })); },
+      silent: () => !!snd && (snd.getAttribute('aria-pressed') === 'false' || Number(vol.value) === 0), onIcon: () => { if (snd) snd.click(); },
+      help: 'How loud the game\'s music and effects are, from 0 to 100% (double-click the slider to go back to 80%). At 0 the speaker is crossed out, and a click on the speaker switches the sound off and on (the sound button of the bar does the same). Kept in this browser, and in Export data.',
+    });
+    d.push({ kind: 'sep' });
+  }
   const chip = sel('chip');
   if (chip) {
     const off = chip.disabled || [...chip.options].every((o) => o.disabled);
@@ -518,7 +710,7 @@ function describeSound(d) {
   const pick = sel('pick-sf');
   if (pick) {
     const sf = chip && [...chip.options].find((o) => o.value === '4');                  // the SoundFont choice is greyed until a file has been loaded
-    d.push({ kind: 'action', label: 'SoundFont…', value: sf ? (sf.disabled ? 'none loaded' : 'loaded') : undefined, help: pick.closest('label').title, act: () => { closePanel(false); pick.click(); } });
+    d.push({ kind: 'action', label: 'Load SoundFont…', value: sf ? (sf.disabled ? 'none loaded' : 'loaded') : undefined, help: pick.closest('label').title, act: () => { closePanel(false); pick.click(); } });
   }
   return d;
 }
@@ -558,14 +750,15 @@ function describeChoice(d) {
 // ---- How to play: the keys and the mouse buttons as SETUP.INI has them now, drawn with the keys of web/keys/ (the keyboard set of ssf2hd) -------------------------
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const DIGIT_CAPS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
-// the file (web/keys/NAME.svg) that shows a key, by its KeyboardEvent.code; the keys that are two keys tall on a keyboard (Enter, keypad + and Enter) have none
-// and are drawn as text on a key of the same look
+// the file (web/keys/NAME.svg) that shows a key, by its KeyboardEvent.code; the keys of the number pad are the set's own keypad-* ones, as on a real pad (the digit with Home, End, the arrows,
+// PgUp ... under it, a double wide 0), but for the "+", which the set draws as a tall key and tools/gen-keycaps.mjs makes one unit high; the keys that are two keys tall on a keyboard (Enter
+// and the keypad's Enter) have none and are drawn as text on a key of the same look
 const CAP_FILES = {
   Escape: 'ESC', Backspace: 'BACKSPACE', Tab: 'TAB', CapsLock: 'CAPS_LOCK', ShiftLeft: 'SHIFT', ShiftRight: 'SHIFT', ControlLeft: 'CTRL', ControlRight: 'CTRL',
   AltLeft: 'ALT', AltRight: 'ALT', Space: 'SPACE', NumLock: 'num-lock', ScrollLock: 'scroll-lock', Home: 'HOME', End: 'END', PageUp: 'PAGE_UP', PageDown: 'PAGE_DOWN',
   Insert: 'INSERT', Delete: 'DELETE', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Minus: 'MINUS', Equal: 'PLUS', BracketLeft: 'OPEN_BRACKET',
   BracketRight: 'CLOSED_BRACKET', Semicolon: 'SEMICOLON', Quote: 'QUOTES', Backquote: 'BACKTICK', Backslash: 'BACK_SLASH', IntlBackslash: 'BACK_SLASH', Comma: 'COMMA',
-  Period: 'PERIOD', Slash: 'FORWARD_SLASH', NumpadSubtract: 'keypad-minus', NumpadMultiply: 'keypad-asterix', NumpadDivide: 'keypad-slash', NumpadDecimal: 'keypad-period',
+  Period: 'PERIOD', Slash: 'FORWARD_SLASH', NumpadAdd: 'keypad-plus-short', NumpadSubtract: 'keypad-minus', NumpadMultiply: 'keypad-asterix', NumpadDivide: 'keypad-slash', NumpadDecimal: 'keypad-period',
 };
 function capFile(code) {
   let m;
@@ -614,19 +807,29 @@ function howToHtml() {
     + `<div class="caps six">${specials.map(([c, n]) => capCode(c, n)).join('')}</div>`
     + '<p class="how-note">Press the number of a special weapon you have to select it, instead of stepping through them.</p></section>';
   const playSec = '<section class="how-sec"><h3>While you play</h3><ul class="how-keys">'
-    + keyRow(capCode('KeyP', 'P'), 'Pause') + keyRow(capCode('F1', 'F1'), 'The game\'s help') + keyRow(capCode('Escape', 'Esc'), 'Abort the mission (it asks first)') + '</ul></section>';
+    + keyRow(capCode('KeyP', 'P'), 'Pause') + keyRow(capCode('F1', 'F1'), 'The game\'s help') + keyRow(capCode('Escape', 'Esc'), 'Abort the mission (it asks first)')
+    + (deathRayOn() ? keyRow(capCode('Backspace', 'Backspace'), 'Death Ray, a cheat: a Death Ray and three shield energies, and the money back to zero (switch it off in Settings, Game, Cheats)') : '')
+    + '</ul></section>';
+  const deltaSt = setup.delta();
+  const shipSec = deltaSt && deltaSt.state === 'on'
+    ? '<section class="how-sec"><h3>Ship computer</h3><ul class="how-keys">' + keyRow(capCode('KeyD', 'D'), 'Choose Delta Sector, the fourth campaign') + '</ul>'
+      + '<p class="how-note">The ship computer is the screen before each mission: click a sector, or press D for Delta Sector.</p></section>' : '';
   const pageSec = '<section class="how-sec"><h3>This page</h3><ul class="how-keys compact">'
-    + keyRow(`${capText('Num +')}${capText('Num −')}`, 'Next and previous scaler')
-    + keyRow(capText('Num 0–3'), 'Canvas 2D, WebGL, WebGL 2 or WebGPU as the renderer')
+    + keyRow(`${capCode('NumpadAdd', 'Num +')}${capCode('NumpadSubtract', 'Num −')}`, 'Next and previous scaler')
+    + keyRow([0, 1, 2, 3].map((n) => capCode(`Numpad${n}`, `Num ${n}`)).join(''), 'Canvas 2D, WebGL, WebGL 2 or WebGPU as the renderer')
     + `${keyRow(capCode('Escape', 'Esc'), 'Lets go of the mouse when Capture mouse has locked it to the game')}</ul>`
     + '<p class="how-note">The bar over the bottom of the picture comes when the pointer is near the bottom edge. Keys and buttons are changed under Controls in the settings.</p></section>';
-  return `<div class="how">${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${pageSec}</div>`;
+  return `<div class="how">${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${shipSec}${pageSec}</div>`;
 }
 
 // the text of one block of #help-about (data-about: game or emupedia: the logo, the name and the description), with the shareware paragraph only for the shareware game
 const aboutHtml = (block) => {
   const copy = $(`#help-about [data-about="${block}"]`).cloneNode(true);
   if (!shareware()) copy.querySelectorAll('[data-only="shareware"]').forEach((n) => n.remove());
+  const running = setup.version();
+  if (running) copy.querySelectorAll('[data-game-version]').forEach((n) => { n.textContent = running.version; });       // (the version that runs, which Game, Version chooses)
+  const link = copy.querySelector('a[href^="https://emupedia."]');                 // the site that shows this page, as the logo of the bar opens it
+  if (link) { const site = emupediaSite(); link.href = site.url; link.textContent = site.domain; }
   return copy.outerHTML;                               // (with the block itself: its class styles the name and the logo)
 };
 
@@ -641,15 +844,28 @@ function describe() {
     if (view.bind === 'howto') { d.push({ kind: 'text', html: howToHtml() }); return d; }
     if (view.bind === 'saved') return describeSaved(d);
     if (view.bind === 'controls') return describeControls(d);
+    if (view.bind === 'game') return describeGame(d);
+    if (view.bind === 'cheats') return describeCheats(d);
+    if (view.bind === 'eggs') return describeEggs(d);
+    if (view.bind === 'bday') return describeBday(d);
+    if (view.bind === 'version') return describeVersion(d);
     if (view.bind === 'interface') return describeInterface(d);
     if (view.bind === 'sound') return describeSound(d);
     if (view.bind === 'keys') return describeKeys(d);
     if (view.bind === 'mouse') return describeMouse(d);
     if (view.choice) return describeChoice(d);
     const select = view.select;
+    if (select.id === 'control' && armed.startsWith('control:')) {
+      const want = [...select.options].find((o) => o.value === armed.slice(8));
+      d.push({ kind: 'note', label: `Click ${want ? textOf(want) : 'it'} again to restart the game and steer that way. Progress in the current mission is lost.` });
+    }
     const add = (opt) => d.push({
       kind: 'opt', label: textOf(opt), checked: select.value === opt.value, disabled: opt.disabled, help: opt.dataset.help || '',
-      act: () => { select.value = opt.value; select.dispatchEvent(new Event('change', { bubbles: true })); render(); },
+      act: () => {
+        if (select.id === 'control' && select.value !== opt.value && armed !== `control:${opt.value}`) { arm(`control:${opt.value}`); return; }     // (the game restarts: ask first)
+        armed = '';
+        select.value = opt.value; select.dispatchEvent(new Event('change', { bubbles: true })); render();
+      },
     });
     for (const child of select.children) {
       if (child.tagName === 'OPTGROUP') {
@@ -671,13 +887,14 @@ function describe() {
       d.push({ kind: 'go', label: 'Controls', value: steer ? chosen(steer) : '', help: 'How the ship is steered, and which keys and mouse buttons do what.', act: () => { view = { label: 'Controls', bind: 'controls' }; render(true); } });
       continue;
     }
-    if (id === '#interface') {
-      d.push({ kind: 'go', label: 'User Interface', value: `${uiPct}%`, help: 'How the page looks around the picture: the FPS counter, the widescreen filler, the UI Scale of the game bar and these menus, and whether the game bar stays visible.', act: () => { view = { label: 'User Interface', bind: 'interface' }; render(true); } });
+    if (id === '#game') {
+      const st = setup.delta();
+      const on = st && st.state !== 'unavailable' && st.wanted;
+      d.push({ kind: 'go', label: 'Game', value: st && st.state === 'unavailable' ? '—' : on ? 'Delta Sector on' : 'Delta Sector off', help: 'Delta Sector, a fourth campaign of nine waves that is made from your own game files.', act: () => { view = { label: 'Game', bind: 'game' }; render(true); } });
       continue;
     }
-    if (id === '#saved') {
-      const n = setup.saveNames().length;
-      d.push({ kind: 'go', label: 'Saved Data', value: n ? `${n} saved ${n === 1 ? 'game' : 'games'}` : 'no saved games', help: 'The games saved in this browser (the pilots), exporting and importing them together with all your settings, and deleting everything the browser keeps: the game files, the saves and the SoundFont.', act: () => { view = { label: 'Saved Data', bind: 'saved' }; render(true); } });
+    if (id === '#interface') {
+      d.push({ kind: 'go', label: 'User Interface', value: `${uiPct}%`, help: 'How the page looks around the picture: the FPS counter, the widescreen filler, the UI Scale of the game bar and these menus, and whether the game bar stays visible.', act: () => { view = { label: 'User Interface', bind: 'interface' }; render(true); } });
       continue;
     }
     if (id === '#sound') {
@@ -692,8 +909,88 @@ function describe() {
   const own = sel('b-own');
   if (own && shareware()) { d.push({ kind: 'sep' }); d.push({ kind: 'action', label: own.textContent.trim(), help: own.title, act: () => own.click() }); }
   d.push({ kind: 'sep' });
-  d.push({ kind: 'go', label: 'About', help: 'About the game and about Emupedia, and How to play: the keys and the mouse buttons as they are set now, the special weapons and the shortcut keys of the page.', act: () => { view = { label: 'About', bind: 'about' }; render(true); } });
+  d.push({ kind: 'go', label: 'How to play', help: 'The keys and the mouse buttons as they are set now, the special weapons, what P, F1 and Esc do, and the shortcut keys of the page.', act: () => { view = { label: 'How to play', bind: 'howto' }; render(true); } });
+  d.push({ kind: 'go', label: 'About', help: 'About the game, and about Emupedia, the nonprofit project this page is part of.', act: () => { view = { label: 'About', bind: 'about' }; render(true); } });
   return d;
+}
+
+// ---- icons of the rows: line drawings on a 24 by 24 grid, drawn in the colour of the text (style.css gives them their size and weight) --------------------------------
+const ICON = {
+  video: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  sound: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  gamepad: '<rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4M16 11h.01M18 13h.01"/>',
+  jet: '<path d="M12 2.5l1.8 6.5 7.2 4.5v2L13.8 13l-.5 4.5 2.2 1.7V21L12 20l-3.5 1v-1.8l2.2-1.7-.5-4.5L3 15.5v-2L10.2 9 12 2.5z"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
+  sparkles: '<path d="M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8L10 3z"/><path d="M19 15v5M16.5 17.5h5"/>',
+  egg: '<path d="M12 3c-3.5 0-6 5-6 9a6 6 0 0 0 12 0c0-4-2.5-9-6-9z"/><path d="M8.5 13.5l2-1.5 2 1.5 2-1.5"/>',
+  save: '<path d="M5 4h11l3 3v13H5V4z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  delta: '<path d="M12 4l9 16H3L12 4z"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/>',
+  bolt: '<path d="M13 2L5 14h6l-1 8 8-12h-6l1-8z"/>',
+  cake: '<rect x="4" y="12" width="16" height="8" rx="1.5"/><path d="M4 16c3 2 5-2 8 0s5 2 8 0M12 12V9M12 6c-1 .8-1 1.7 0 2.5 1-.8 1-1.7 0-2.5"/>',
+  ghost: '<path d="M5 20V11a7 7 0 0 1 14 0v9l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9.5 11h.01M14.5 11h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  note: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  steer: '<path d="M12 3l7 17-7-4-7 4 7-17z"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M6 10h12"/>',
+  mouseL: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M6 10h12M6 10a6 6 0 0 1 6-7v7H6z"/>',
+  mouseR: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M6 10h12M18 10a6 6 0 0 0-6-7v7h6z"/>',
+  mouseM: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M6 10h12M12 5.5v3.5"/>',
+  gauge: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/>',
+  wide: '<rect x="2.5" y="7" width="19" height="10" rx="1.5"/><path d="M6 12h12M8 10l-2 2 2 2M16 10l2 2-2 2"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  stopwatch: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  crop: '<path d="M6 3v15h15M3 6h15v15"/>',
+  zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5M11 8v6M8 11h6"/>',
+  grid: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/>',
+  lines: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/>',
+  ffwd: '<path d="M4 6l8 6-8 6V6zM12 6l8 6-8 6V6z"/>',
+  vmove: '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
+  book: '<path d="M4 5.5C6.5 4 9.5 4 12 5.5c2.5-1.5 5.5-1.5 8 0V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0V5.5z"/><path d="M12 5.5V19"/>',
+  emupedia: '<path stroke-width="1.15" d="M12.0 4.7L13.5 6.3L15.7 5.7L16.2 7.8L18.3 8.4L17.7 10.5L19.3 12.0L17.7 13.5L18.3 15.6L16.2 16.2L15.7 18.3L13.5 17.7L12.0 19.3L10.5 17.7L8.4 18.3L7.8 16.2L5.7 15.6L6.3 13.5L4.7 12.0L6.3 10.5L5.7 8.3L7.8 7.8L8.3 5.7L10.5 6.3z"/><path stroke-width="1.15" d="M13.0 3.5L12.0 0.4L11.0 3.5M18.9 17.1L22.0 17.8L19.9 15.4M4.1 15.4L2.0 17.8L5.1 17.1"/><circle stroke-width="1.15" cx="12.0" cy="3.5" r="1.1"/><circle stroke-width="1.15" cx="19.4" cy="16.2" r="1.1"/><circle stroke-width="1.15" cx="4.6" cy="16.2" r="1.1"/><path d="M9.2 12.2h5.5A2.85 2.85 0 1 0 14 14.3"/>',
+  volume: '<path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><path d="M16.5 9a4.2 4.2 0 0 1 0 6M19 6.2a8 8 0 0 1 0 11.6"/>',     // (the drawings of the sound button of the bar: speaker with waves, and crossed out)
+  mute: '<path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  left: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  right: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  rocket: '<path d="M14.5 4.5c3.3-.8 5-.5 5-.5s.3 1.7-.5 5L13.5 14.5l-4-4 5-6z"/><path d="M9.5 14.5L6 18M6.5 11l-2.5 1.5M12.5 17.5L11 20"/><circle cx="15.5" cy="8.5" r="1.2"/>',
+  repeat: '<path d="M17 3l4 4-4 4M21 7H8a4 4 0 0 0-4 4M7 21l-4-4 4-4M3 17h13a4 4 0 0 0 4-4"/>',
+  bomb: '<circle cx="10.5" cy="14" r="6.5"/><path d="M15 9.5c1-1.2 1.3-2.5 3-3M19.5 3.5l-1 2M21 6.5l-2-.5M17 3.5l.5 2"/>',
+  reset: '<path d="M4 4v6h6M4.5 13a8 8 0 1 0 2-7.5L4 10"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
+};
+// which icon goes with which row, by its label (a row can also name its own with `icon`); the rows of a choice (a tick), the lists of pilots and the texts have none
+const ICON_OF = {
+  'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'jet', 'User Interface': 'sliders', 'About': 'info', 'Use my own game files': 'folder',
+  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Quick fades': 'ffwd', 'Sub-pixel scroll': 'vmove',
+  'Volume': 'volume', 'Vertical volume slider': 'vmove', 'Music': 'note', 'Load SoundFont…': 'upload',
+  'Steer with': 'steer', 'Keyboard keys': 'keyboard', 'Mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
+  'Move up': 'up', 'Move down': 'down', 'Move left': 'left', 'Move right': 'right', 'Fire guns': 'target', 'Fire special weapon': 'rocket', 'Change special weapon': 'repeat', 'Mega bomb': 'bomb',
+  'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
+  'Version': 'tag', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake', 'Secret enemies': 'ghost', 'Taiwan edition': 'globe',
+  'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'UI Scale': 'expand', 'Keep game bar visible': 'pin',
+  'About Raptor: Call of the Shadows': 'jet', 'About Emupedia': 'emupedia', 'How to play': 'book',
+};
+function iconNode(item) {
+  if (item.kind === 'opt' || item.kind === 'info') return null;
+  const name = item.icon || ICON_OF[item.label];
+  if (!name || !ICON[name]) return null;
+  const span = document.createElement('span');
+  span.className = 'ico';
+  span.setAttribute('aria-hidden', 'true');
+  span.innerHTML = `<svg viewBox="0 0 24 24">${ICON[name]}</svg>`;
+  return span;
 }
 
 function node(item) {
@@ -725,13 +1022,23 @@ function node(item) {
     const show = (v) => { input.value = v; value.textContent = `${v}%`; input.setAttribute('aria-valuetext', `${v}%`); };
     show(item.get());
     // while the slider is dragged only the number changes: the panel under the pointer would change size with every step and carry the slider away from the pointer;
-    // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to 100%)
-    input.addEventListener('input', () => { value.textContent = `${input.value}%`; hideTip(); });
+    // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to the default, 150%)
+    input.addEventListener('input', () => { value.textContent = `${input.value}%`; hideTip(); if (item.live) item.set(Number(input.value)); });     // (live: the volume, which changes nothing about the panel)
     input.addEventListener('change', () => {
+      if (item.live) return;
       clearTimeout(uiTimer);
       uiTimer = setTimeout(() => { item.set(Number(input.value)); show(item.get()); }, 350);
     });
-    input.addEventListener('dblclick', () => { clearTimeout(uiTimer); item.set(UI_DEFAULT); show(item.get()); });
+    input.addEventListener('dblclick', () => { clearTimeout(uiTimer); item.set(item.dflt === undefined ? UI_DEFAULT : item.dflt); show(item.get()); });
+    const ico = iconNode(item);
+    if (ico) row.append(ico);
+    if (ico && item.silent) {                          // (the volume: the speaker is crossed out when the sound is off or the slider is at 0, and a click on it switches the sound)
+      const setIcon = () => { const silent = item.silent(); ico.firstChild.innerHTML = ICON[silent ? 'mute' : 'volume']; ico.classList.toggle('on', silent); };
+      ico.classList.add('ico-click');                 // (not "btn": that is the page's own button style)
+      ico.addEventListener('click', () => { item.onIcon(); setIcon(); });
+      input.addEventListener('input', setIcon);
+      setIcon();
+    }
     row.append(label, input, value);
     return row;
   }
@@ -745,6 +1052,8 @@ function node(item) {
     const ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = item.checked ? '✓' : ''; b.appendChild(ck);
   }
   if (item.kind === 'toggle') b.setAttribute('aria-checked', String(item.value === 'On'));
+  const ico = iconNode(item);
+  if (ico) b.appendChild(ico);
   const l = document.createElement('span'); l.className = 'rl'; l.textContent = item.label; b.appendChild(l);
   if (item.kind === 'toggle') {                                    // a switch, not the words On and Off (the state is aria-checked of the row, which the stylesheet draws)
     const sw = document.createElement('span'); sw.className = 'sw'; sw.setAttribute('aria-hidden', 'true'); b.appendChild(sw);
@@ -755,6 +1064,13 @@ function node(item) {
   b.addEventListener('click', () => { if (!item.disabled) item.act(); });
   return b;
 }
+
+// How deep the open view is (0 the list of sections, 1 a section, 2 a list inside a section): going deeper brings the rows in from the right, going back from the left,
+// and a list that opens (or the same depth) rises from below.  Only a change of view animates: a row that changed its value in place does not move.
+const depthOf = (v) => { let n = 0; for (; v; v = v.parent) n++; return n; };
+let lastDepth = 0;
+const togglePrev = new Map();                          // the state each switch had when the panel was last drawn, so that the knob can slide to the new one
+const prefersReducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // the panel shows what describe() lists; it is rebuilt only when that changed (the keyboard focus and the scroll position stay)
 function render(force) {
@@ -767,7 +1083,32 @@ function render(force) {
   const focused = rows.indexOf(document.activeElement);
   const top = panel.scrollTop;
   hideTip();
-  panel.replaceChildren(...items.map(node));
+  const nodes = items.map(node);
+  if (!force) panel.classList.remove('nav');                  // (a list that is only redrawn, a choice that was made, does not come in again)
+  // a switch that was changed: it is drawn as it was and given the new state a moment later, so that the knob slides (a rebuilt row would just jump)
+  const flips = [];
+  items.forEach((it, i) => {
+    if (it.kind !== 'toggle') return;
+    const key = `${view ? view.label : ''}|${it.label}`, was = togglePrev.get(key);
+    if (!force && was !== undefined && was !== it.value && !prefersReducedMotion()) { nodes[i].setAttribute('aria-checked', String(was === 'On')); flips.push([nodes[i], it.value === 'On']); }
+    togglePrev.set(key, it.value);
+  });
+  panel.replaceChildren(...nodes);
+  if (flips.length) {                                          // (a timer too: a page that is not shown gets no animation frames, and the switch must not stay as it was)
+    let done = false;
+    const flip = () => { if (!done) { done = true; flips.forEach(([n, on]) => n.setAttribute('aria-checked', String(on))); } };
+    requestAnimationFrame(() => requestAnimationFrame(flip));
+    setTimeout(flip, 120);
+  }
+  if (force) {
+    const depth = depthOf(view);
+    panel.dataset.nav = depth > lastDepth ? 'fwd' : depth < lastDepth ? 'back' : 'same';
+    lastDepth = depth;
+    nodes.forEach((n, i) => n.style.setProperty('--i', i));      // (the rows come one after the other: the stylesheet staggers them by this number)
+    panel.classList.remove('nav');
+    void panel.offsetWidth;                                       // (so that the same animation can start again)
+    panel.classList.add('nav');
+  }
   panel.scrollTop = force ? 0 : top;
   if (view && view.select && force) {                   // a list of choices: show the chosen one
     const on = panel.querySelector('[aria-checked="true"]');
@@ -786,6 +1127,11 @@ function placeBarTip(btn) {
   const tip = btn.querySelector('.tip');
   if (!tip) return;
   const M = 8, fr = frame.getBoundingClientRect();
+  if (btn.closest('.vol-group') && volVertical) {                                                 // the sound button: its bubble is at the left of the button (style.css), as wide as the room there is
+    tip.style.left = ''; tip.style.maxHeight = ''; tip.style.overflow = '';
+    tip.style.maxWidth = `${Math.max(120, Math.min(280 * uiEff, btn.getBoundingClientRect().left - fr.left - 2 * M - 10 * uiEff))}px`;
+    return;
+  }
   tip.style.maxHeight = ''; tip.style.overflow = '';
   tip.style.maxWidth = `${Math.min(280 * uiEff, fr.width - 2 * M)}px`;
   tip.style.left = '0px';
@@ -871,9 +1217,13 @@ panel.addEventListener('scroll', hideTip, { passive: true });
 function fitPanel() {
   panel.style.setProperty('--pop-h', `${Math.max(120, frame.clientHeight - bar.offsetHeight - 16)}px`);
 }
+let closeTimer = 0;
 function openPanel(fromKeyboard) {
   view = null;
   lastSig = '';
+  lastDepth = 0;
+  clearTimeout(closeTimer);
+  panel.classList.remove('closing');
   panel.hidden = false;
   gear.setAttribute('aria-expanded', 'true');
   fitPanel();
@@ -884,8 +1234,12 @@ function openPanel(fromKeyboard) {
   if (fromKeyboard) { const first = panel.querySelector('.prow'); if (first) first.focus(); }
 }
 function closePanel(focusCanvas = true) {
-  if (panel.hidden) return;
-  panel.hidden = true;
+  if (!panelOpen()) return;
+  if (prefersReducedMotion()) panel.hidden = true;
+  else {                                                         // it fades out, then goes (openPanel before that cancels it)
+    panel.classList.add('closing');
+    closeTimer = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); }, 150);
+  }
   stopCapture();
   hideTip();
   clearInterval(poll);
@@ -909,7 +1263,7 @@ panel.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp') rows[(at - 1 + rows.length) % rows.length].focus();
   else if (e.key === 'Home') rows[0].focus();
   else if (e.key === 'End') rows[rows.length - 1].focus();
-  else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && view) { view = null; render(true); const first = panel.querySelector('.prow'); if (first) first.focus(); }
+  else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && view) { view = view.parent || null; render(true); const first = panel.querySelector('.prow'); if (first) first.focus(); }
   else if (e.key === 'Escape') { closePanel(false); gear.focus(); }
   else return;
   e.preventDefault();

@@ -7,7 +7,7 @@
 // default C:\emsdk).
 //
 //   node wasm/build.mjs [--version=RAP12R] [--release] [--ubsan] [--force] [-j8]
-//                       [--target=node|web] [--yield=asyncify|jspi]
+//                       [--target=node|web] [--yield=asyncify|jspi] [--layout=12|orig]
 //
 // Output: wasm/build/<tag>/raptor.js + raptor.wasm, where <tag> is
 //   <version>[-rel][-ubsan][-web[-jspi]]
@@ -54,11 +54,21 @@ const VERSIONS = {
   RAP12S: { lib: 'GFXRAP12', defs: 'DEFRAP12' },
   RAP12R: { lib: 'GFXRAP12', defs: 'DEFRAP12' },
 };
-const ver = VERSIONS[version];
-if (!ver) {
+const ver = { ...VERSIONS[version] };
+if (!VERSIONS[version]) {
   console.error(`unknown version ${version}; expected one of ${Object.keys(VERSIONS).join(', ')}`);
   process.exit(2);
 }
+// The numbers of the items of the game's archives (SOURCE/DEFRAPnn/FILE0000.INC and FILE0001.INC) are compile-time constants, and version 1.2's archives carry four items that
+// 1.0 and 1.1 do not (LASTSCR3_TXT, RAPLOG2_PIC, TAIWARN_PIC, TAIPAL_DAT), so the later items have other numbers.  By default every version is built with the numbers of 1.2, the data
+// that exists everywhere (Steam, GOG, Apogee's shareware package): 1.0's and 1.1's code then runs on it, and the page (web/glb.js) puts the four items into older archives so that
+// they fit as well.  --layout=orig builds with the numbers of the original makefile instead (1.0 and 1.1 against their own archives, as the DOS programs were).
+const layout = opt('layout', '12');
+if (!['12', 'orig'].includes(layout)) {
+  console.error('--layout must be 12 or orig');
+  process.exit(2);
+}
+if (layout === '12') ver.defs = 'DEFRAP12';
 
 // ---- toolchain (wasm/emsdk.mjs) ---------------------------------------------
 // ---- inputs ----------------------------------------------------------------
@@ -99,6 +109,8 @@ const units = [
   ...gameSrc.map((s) => ({ src: s, group: 'game' })),
   // headless: a silent stub that counts calls; browser: the real DMX API on the audio engine
   { src: web ? 'wasm/platform/dmx_audio.c' : 'wasm/platform/dmx_stub.c', group: 'game' },
+  // Delta Sector: what the game needs besides the data the page makes (the places that use it are patched in wasm/patches.mjs)
+  { src: 'wasm/platform/delta.c', group: 'game' },
   { src: 'wasm/platform/platform.c', group: 'platform' },
   { src: 'wasm/platform/interp.c', group: 'platform' },
   ...(web ? [

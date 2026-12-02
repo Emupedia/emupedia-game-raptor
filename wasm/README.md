@@ -19,8 +19,8 @@ core:
 * **Headless** (`wasm/run.mjs`): runs under Node on virtual time and dumps frames
   as PNGs. Used for regression checks.
 
-Where this port sits among the other Raptor repositories (skynettx-raptor, raptor-web, raptor-reclawed, vaxRaptor and the DOS sources), what each one added, and what this port added:
-[`docs/raptor-family.html`](docs/raptor-family.html), a page with a chart and the texts (open it in a browser).
+Where this port sits among the other Raptor repositories (skynettx-raptor, raptor-web, raptor-reclawed, vaxRaptor and the DOS sources) and the game's commercial editions (the Windows version, the DotEmu 2010 Edition, the two Steam editions), what each one added, and what this port added:
+[`docs/raptor-family.html`](docs/raptor-family.html), a page with a chart and the texts (open it in a browser). The same page lists what changed between the DOS versions 1.0, 1.1 and 1.2 (read from the sources and checked against the game's own release notes), the game's Easter eggs (the developers' birthdays, the secret enemies behind the light code of the ship computer, the Backspace cheat, god mode and the Taiwan edition, with what the levels hold), the other editions (Mountain King's Windows version, the DotEmu 2010 Edition looked at in a GOG install, the Mac and iPhone ports, the announced remix), the two Steam editions (the 1994 Classic Edition, which is the DOS game in DOSBox, and the rebuilt 2015 Edition, with their changelogs, fixes and known issues; the pilots of the 2010 and 2015 editions load in this port), the bug fixes of the other repositories that this port does not have, and the features they have that it lacks.
 
 ## Quick start: browser
 
@@ -31,6 +31,7 @@ node wasm/build.mjs --version=RAP12R --release --target=web                # Asy
 node wasm/build.mjs --version=RAP12R --release --target=web --yield=jspi    # JSPI build (Chrome/Edge 137+, smaller)
 node wasm/build.mjs --version=RAP12S --release --target=web                # the same two for the shareware game
 node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
+# the same four with RAP11R, RAP11S, RAP10R and RAP10S: the page runs 1.0 and 1.1 too (Settings, Game, Version; see "Game versions" below)
 node wasm/build-depixel.mjs                                                 # the module of the Depixelizing scaler's worker (wasm/build/depixel/depixel.js)
 
 node wasm/serve.mjs                                                         # then open http://127.0.0.1:8123/ (see below for the game files)
@@ -42,7 +43,7 @@ shareware package is in `wasm/web/shareware/` and the page runs it with the
 shareware build of the game (`/?shareware` starts it without the click). For the
 full game, drop your Raptor folder on the page (or use "Choose folder"); the game
 files are copied into the browser's IndexedDB so this happens once. The two games
-are separate modules, so a page runs one of them; "Use my own game files" in the
+(and each of the three versions of each) are separate modules, so a page runs one of them; "Use my own game files" in the
 shareware game reloads into the loader. The page needs `FILE0000.GLB` to `FILE0004.GLB` and
 `FILE_ID.DIZ` (the game compares that file with a copy inside `FILE0000.GLB` at
 start-up and quits with "Critical file FILE_ID.DIZ missing or modified" without
@@ -68,8 +69,36 @@ distribute, so `wasm/gamedata/` stays out of git and out of `pack-web.mjs`'s
 `wasm/dist/`.
 
 To deploy, `node wasm/pack-web.mjs` writes a static `wasm/dist/` (the page, the
-shareware package and the builds of both games, but no registered data): any static
-host works, no special headers needed.
+shareware package and the builds of both games in the three versions, 12 modules of about 0.9 to 1 MB of which a visitor loads one, but no registered
+data; `--versions=1.2` packs only that version): any static host works, no special headers needed. The modules are at
+`raptor/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
+
+### Game versions: 1.0, 1.1 and 1.2
+
+The sources hold three versions of the DOS game, told apart at compile time by `APPVER_RAPREV` (`SOURCE/GAMEVER.H`), and what differs between them is listed in
+[`docs/raptor-family.html`](docs/raptor-family.html#versions) (the joystick calibration, the priorities of the sound effects, the Apogee screen, the super shield in the shop, the hidden hangar code, the
+developers' birthdays, the AWE32 music card, the Taiwan edition). **Settings, Game, Version** chooses which one runs (1.2, the last, until a choice is made; kept as `raptor.version`, in Export data). Each
+version is a module of its own, so choosing one reloads the page (the row asks for a second click, like the other changes that lose the mission); `?version=1.0` in the address forces one without keeping it.
+The row's list says in a few words what each version has over the one before.
+
+*The game files.* The numbers of the items in the archives are compile-time constants (`SOURCE/DEFRAP10/FILE0000.INC` and `FILE0001.INC` for 1.0 and 1.1, `DEFRAP12` for 1.2), and version 1.2's two archives have
+four items that the older ones do not: `LASTSCR3_TXT` in `FILE0000.GLB`, `RAPLOG2_PIC`, `TAIWARN_PIC` and `TAIPAL_DAT` in `FILE0001.GLB` (the Taiwan edition's notice, palette and logo, and a credits text), which move
+the numbers of every later item. So 1.0's and 1.1's own programs cannot read 1.2's files, and the other way round, and 1.2's are the only files that exist on most machines (Steam, GOG, Apogee's shareware package).
+To let every version run on both, `build.mjs` builds every version with the numbers of 1.2 by default (`--layout=12`; `--layout=orig` gives 1.0 and 1.1 the numbers of the original makefile), and the page
+(`adaptLayout` in `web/glb.js`) puts the four items, empty, into archives that lack them, in its own copy of the bytes (`insertItems`: the table grows, every offset moves by the growth, no item is
+decrypted or changed, and nothing is written back to the browser's storage). Files of 1.2 are left alone. `node wasm/tools/layout-check.mjs` checks the premise against the sources and the real files: the
+item names of `DEFRAP12` are the names in the real archives number for number (for the 274 and 96 items the INC files name), the names of `DEFRAP10` are those without the four, an archive made by taking the four out
+is recognised, gets them back where they belong and then has every other item byte for byte, and an archive of 1.2 is left as it is (`--write=<folder>` writes such an archive of "older" files for trying the page).
+
+*What depends on the version.* **Delta Sector** needs version 1.2 and the files of 1.2 (its waves are cut from them), and **the Taiwan edition** the same (its code is in 1.2 only, its notice and logo are among the four items);
+the Game and Easter eggs sections show them greyed with the reason. **The developers' birthdays** are those of the version (1.0 has Scott H., Dave T., Jim M., Tim N., Rich F. and Paul R. with other first years; 1.1 and 1.2 have Bobby P. in Tim N.'s
+place, the table of `RAP.C`), so the names of the list in Easter eggs follow the version, and the hidden hangar code that the *Secret enemies* switch stands for is told as on, off, on in 1.0. The saves, SETUP.INI and the other
+settings are shared by the versions (a pilot file has the same layout in all three, and no code of the saves or of SETUP.INI depends on the version but for where 1.2 looks for SETUP.INI: the page's folder is the current one in all of them).
+
+*Checked* in the page with the real 1.2 files (the registered game and the shareware package), in all three versions: they start, reach the main menu and play the demo mission, 1.0 and 1.1 print their
+own `Birthday() = ` names, the version row changes the module and the choice survives a reload; and with a copy of the files made the way 1.0 and 1.1's are (`layout-check.mjs --write`) in all three versions, which
+start and play the demo; headless (`run.mjs --version=RAP10R|RAP11R|RAP12R --release`) all three reach their frames. *Not checked:* the real files of 1.0 and 1.1 (there are none on the machine this was made on; their layout
+is taken from the sources' own item lists, which the check above ties to the real 1.2 files), and no mission was played to its end in 1.0 or 1.1, so a difference of play that the demo does not reach is untested. The sound of 1.0 and 1.1 was not listened to.
 
 ### The shareware package
 
@@ -121,8 +150,9 @@ $env:RAPTOR_GAME_DIR = "D:\...\Raptor - Call of the Shadows"   # retail data, re
 node wasm/run.mjs --version=RAP12R --release --every=100 --max-presents=2000
 ```
 
-All six versions (`RAP10S/R`, `RAP11S/R`, `RAP12S/R`) build. Only 1.2 can run
-with the v1.2 retail data: the 1.0/1.1 sources use different GLB item IDs.
+All six versions (`RAP10S/R`, `RAP11S/R`, `RAP12S/R`) build, and all run with the v1.2 retail data: `build.mjs`
+gives every version the item numbers of 1.2 by default (see "Game versions" above; `--layout=orig` restores the
+original makefile's numbers for 1.0 and 1.1, which then need their own archives).
 
 `run.mjs` copies the data it needs into `wasm/run/<tag>/` (the retail install
 is never written to) and writes frames to `wasm/run/<tag>/out/`.
@@ -134,7 +164,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 
 | Piece | What it does |
 |---|---|
-| `build.mjs` | Mirrors `SOURCE/` and `GFX/` into `wasm/build/<tag>/src` (stripping DOS `^Z` EOF bytes, applying `patches.mjs`) and compiles with the same include paths and `-D` version macros as the original makefiles. `--target=node` (default) or `--target=web`. |
+| `build.mjs` | Mirrors `SOURCE/` and `GFX/` into `wasm/build/<tag>/src` (stripping DOS `^Z` EOF bytes, applying `patches.mjs`) and compiles with the same include paths and `-D` version macros as the original makefiles. `--target=node` (default) or `--target=web`; `--layout=12` (default) or `orig`, the item numbers (see "Game versions"). |
 | `patches.mjs` | Build-time patches applied only to the mirror, each with a reason. The reconstruction sources stay byte-identical so DOS builds are unaffected. |
 | `compat/` | Shim headers for Watcom (`dos.h`, `conio.h`, `io.h`, `dpmiapi.h`, `dmx.h`) and the force-included `watcom_compat.h`. |
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
@@ -149,6 +179,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
+| `web/glb.js`, `web/delta.js`, `platform/delta.c`, `tools/delta-check.mjs` | Delta Sector (see below): `glb.js` reads and writes GLB archives in the browser; `delta.js` makes `FILE0005.GLB` (the nine waves, the ending text and the ship computer's window with a fifth row) from the player's own `FILE0001.GLB` to `FILE0004.GLB`; `delta.c` is what the game needs besides the data (is the campaign there, the window and the text to use, and the progress kept after a pilot's data); the places in the game that use it are put in by `patches.mjs`; `delta-check.mjs` compares the result with the add-on's own installer, byte for byte. |
 | `web/` | `index.html`, `host.js` (boot, video, input, saves), `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `setup-ini.js` (reads and writes the keys of `SETUP.INI` for them, and gives Export data and Import data the game's files), `zip.js` (the ZIP of Export data and Import data, writer and reader), `keymap.js`, `store.js` (IndexedDB), `style.css`, `emupedia-logo.png` (the Emupedia logo, copied from `EmuOSv1.git/beta/emuos/assets/images/logos/emupedia/emupeda-2025-logo-v2-optimized.png`, 1024x1024 with transparency), `raptor-icon.png` (the game's icon, copied from `EmuOSv1.git/beta/emuos/assets/images/icons/desktop/raptor.png`), `keys/` (the keyboard key drawings of How to play, from `ssf2hd.git/source/ui/keyboard/SVG`), and `shareware/` (Apogee's package, see above). |
 | `build-depixel.mjs`, `web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
@@ -194,23 +225,24 @@ they took on a VGA card.
   press, and the warning, kept in the settings panel too, that this browser keeps no game files or saves). What the page and the game print
   goes to the browser's console, each line starting with `[raptor]`.
 * **The bar** is one row over the bottom of the picture, like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): the
-  Emupedia logo at its left end (22 pixels, only to be seen: it takes no mouse events, so a click goes to the game under it), then icon
+  Emupedia logo at its left end (22 pixels, a link to the Emupedia site, with a bubble that says *Emupedia Recomp Shell 1.0*; which site, see *About Emupedia* below), then icon
   buttons for *Capture mouse*, *Widescreen filler* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
-  that opens when the pointer is on it, the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
-  name and explanation show in a bubble above it when the pointer rests on it. The bar comes when the pointer is within about 40 pixels of the
+  that opens when the pointer is on it (above the button, or, with *Vertical volume slider* off, lying down at its right, growing out of the button inside the bar, which takes room while it is open; the button shows the muted icon at volume 0), the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
+  name and explanation show in a bubble above it when the pointer rests on it (one bubble style for the buttons, the logo and the rows of the settings: `.tip` sets its own font, because inside a `<button>` it
+  would otherwise take the browser's small button font, not scaled by the UI Scale, while one inside a link or the panel takes the bar's, which made them differ). The bar comes when the pointer is within about 40 pixels of the
   bottom edge of the picture (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
   left it; it stays while the pointer is on it, while the settings are open, and when *Keep game bar visible* (in the settings, remembered per
   browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
   to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
-  (the F1 help), and only the buttons, the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
-  The **settings** (the gear) are a panel above the bar. Its first list starts with five sections, *Video*, *Sound*, *Controls*, *User Interface* and *Saved Data*, each showing its choice
+  (the F1 help), and only the buttons (the logo too), the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
+  The **settings** (the gear) are a panel above the bar. Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
   and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
-  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has the *Music chip* and *SoundFont…*,
-  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below) and *Keep game bar visible*; *Saved Data* has the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data* (see below). A row for a
+  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser) and *Load SoundFont…*,
+  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider opens above the sound button; off: lying down, to its left; kept as `raptor.volvert`) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
   after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
-  and last the *About* section, a list of three: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
-  *About Emupedia* the Emupedia logo with the name and the description Emupedia gives itself (a link to emupedia.net), each as a view of its own (no scrollbar at a normal window size, and the arrow at the top goes back), and after a separator *How to play* (see below). On a window narrower than 560 pixels the panel
+  *How to play* (see below) and last the *About* section, a list of two: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
+  *About Emupedia* the Emupedia logo with the name and the description Emupedia gives itself (a link to `https://<domain>/beta/emuos/`, the domain being that of the top window when it is emupedia.net, .org or .games or emuos.net, .org or .games, and emupedia.net otherwise; the link's text is the domain, and the logo of the bar goes to the same place), each as a view of its own (no scrollbar at a normal window size, and the arrow at the top goes back). On a window narrower than 560 pixels the panel
   is a sheet at the bottom of the window (tap outside to close it). The arrow keys, Home, End, Enter, Left and Escape work it, and the game does not
   see keys typed while the bar has the focus. Every row of the panel has a bubble like the buttons of the bar (at the left of the panel, level
   with the row: the name in bold and what it does under it), and so has every choice of every dropdown: what each scaler, scale, renderer, scanline
@@ -224,13 +256,13 @@ they took on a VGA card.
   `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
 * **UI Scale** (a slider in the *User Interface* section of the settings, before *Keep game bar visible*): how large the game bar, its bubbles and the settings are, 75% to 400% in steps
-  of 5 (100% by default; the number shows beside the slider). It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1))` and every size of
+  of 5 (150% by default, and what a double-click on the slider goes back to; the number shows beside the slider). It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1.5))` and every size of
   the bar, the bubbles and the panel (the buttons, icons, text, paddings, the width of the panel, the keys and the mouse of How to play) is a number of `--u`, so what the page measures
   of them (where the bubbles go, how high the panel can be, where the bar's zone at the bottom edge is) stays true at any size; hairlines (1 pixel borders) and focus rings keep their width,
   and the FPS counter over the picture follows the size too (its text, padding and margins; its bottom corners sit one bar height and a margin above the bottom edge, so they stay above the bar at any size). `bar.js` sets `--ui` on the frame from the choice, which is kept in this browser as `raptor.ui` (so
   Export data and Import data carry it with the other settings). The slider is a real range input: the number follows the pointer while it is dragged, and the size is applied a third of
   a second after it is let go of, because the panel is anchored at the bottom right and changing its size under the pointer carries the slider away from it (and so a double-click, which resets
-  to 100%, still finds the slider where the first click left it); the arrow keys change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows. The panel is not
+  to 150%, still finds the slider where the first click left it); the arrow keys change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows. The panel is not
   rebuilt while the size changes (the slider's value is not part of what decides that), so the slider keeps the pointer and the keyboard focus. **The bar always has to fit the picture**, or the Settings
   button, and with it this slider, could not be reached, so `fitBar` in `bar.js` measures the real layout in steps: when the last button would be past the picture's edge the bar's frame
   rate readout leaves (class `bar-tight`); if the buttons still do not fit the whole UI is made smaller than the size chosen, just enough (down to 40%): 400% on an 800 pixel window is
@@ -242,17 +274,18 @@ they took on a VGA card.
 * **Sliders and switches** follow the UI Scale too. The two range inputs, the UI Scale and the volume of the bar, are drawn by `style.css` (`appearance: none`, one rule for the
   WebKit and Blink pseudo-elements and one for Firefox's): a native range input keeps its own thin track and small thumb whatever the page is scaled to, so at 300% it was a hairline.
   The track is 6 `--u` and the thumb 16 `--u`; the filled part is `--p` of the input (the share of the track), which `bar.js` keeps up to date when the slider is dragged or
-  moved with the keys and when the page sets the value (it wraps the value property of those inputs: `host.js` sets the volume that way). While the volume slider is closed (zero
-  width) it takes no mouse events, as its thumb would stick out over the sound button. The rows that were On or Off in words (*Widescreen filler*, *Quick fades*, *Sub-pixel scroll*, *Keep
+  moved with the keys and when the page sets the value (it wraps the value property of those inputs: `host.js` sets the volume that way). The volume slider is vertical and opens above the sound button, while the pointer or the keyboard is on the button or on it: it is the same horizontal input turned a quarter round about its
+  left end (so a louder volume is higher), on a dark pill so that it can be seen over the picture; an invisible strip above the button bridges the gap, so that it stays open while the pointer
+  crosses it, the sound button's own bubble goes above it, and while it is closed it takes no mouse events. (A screen with no hover opens it when the sound button is touched.) The rows that were On or Off in words (*Widescreen filler*, *Quick fades*, *Sub-pixel scroll*, *Keep
   the game bar visible*) are toggle switches (a track and a knob that slides, in the accent colour when on, dark with the accent knob on the row the pointer is on): the state is
   `aria-checked` of the row, which the stylesheet draws, so screen readers and the keyboard (Enter) work as before. The Firefox rules were written from its documentation and not run:
   only Chromium was available for the checks.
-* **Saved Data** (a section of the settings, after Controls): *Game saves* lists the pilots the game has saved in this browser, one row each with the
+* **Saved Data** (a section of *Game* in the settings): *Game saves* lists the pilots the game has saved in this browser, one row each with the
   pilot's name (and callsign when it is another) and the money the pilot has (the row's bubble gives the file and its size), or says that there are none yet;
   below it *Export data* downloads a ZIP file (`raptor-save-data-YYYYMMDD.zip`; the shareware game keeps its own saves and exports those) with everything the browser keeps for the
   game: `SETUP.INI` (the keys, the mouse buttons and the other choices of the game) and every saved pilot, which are the game's own files, so unpacked into the folder of a DOS or Steam copy
   they are used there; `raptor-web-settings.json`, with **all the settings of the page** (everything it keeps in `localStorage` under `raptor.`: scaler, scale, shape, renderer,
-  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, music chip, UI Scale and the bar's own choice); and `SoundFont.sf2` when
+  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, the direction of the volume slider, music chip, UI Scale and the bar's own choice); and `SoundFont.sf2` when
   you loaded one. *Import data…* is the way back, in this browser or in another: it takes that ZIP (or the loose files `CHAR0000.FIL`…, `SETUP.INI`, `raptor-web-settings.json`,
   a `.sf2`), sorts what is in it (a saved pilot has to read as one; a file that is not one is named as "not used", never kept), lists what it will do in a confirmation (the pilots by name,
   how many settings, SETUP.INI, the SoundFont, and which edition the file came from) and then keeps it: saved games with the same number are replaced and the others stay, SETUP.INI and the
@@ -266,14 +299,62 @@ they took on a VGA card.
   picture (4) and the money (4, a DWORD), which is all the list needs; a file that does not read as printable text is listed by its file name as
   "unreadable". Checked on two real saves of a DOS install (names, callsign and money as the game shows them). The page reads the files from the module's file
   system (`setup-ini.js`: `saveNames`, `saveBytes`), so a pilot shows up as soon as the game has saved it.
-* **How to play** (in *About*): not a fixed text but a picture of the controls as the game has them **now**: it reads `SETUP.INI` each time it is drawn, so a key or mouse button
+* **Delta Sector** (the *Game* section of the settings, on by default; the registered game's only): the community fourth campaign of nine waves from
+  [raptor-reclawed](https://github.com/Alexbeav/raptor-reclawed) (GPL-2.0, by Alexandros Mandravillis), which weaves the terrain of the three sectors into new levels.
+  *How the data is made*: nothing is downloaded and nothing of the player's files is changed. When the game starts, `web/delta.js` cuts the nine maps from the player's own
+  `FILE0001.GLB` to `FILE0004.GLB` by a recipe of nine lines (each wave is the start of one sector's wave, the middle of another's turned around left to right, and the end of a
+  third's, the cuts at rows that are mostly the plain tile, and the enemy groups carried along in the order the game's forward-only spawn cursor needs) and puts them, with the ending
+  text and a copy of the ship computer's window that has a fifth row, into an archive, `FILE0005.GLB` (about 120 KB, 30 to 60 ms), which is made once and kept in the browser's storage beside the game files (`app/delta.glb`; it is not a game file and not exported): the archive carries a signature of the game files it was made from (their sizes and a hash of the first 8 KB of each, which holds the table of items, and the number of the way it is made), and the page uses the kept one when the signature is the one of the files in hand and makes it again, and keeps it, only when it is missing or the files are others. *Forget data* deletes it with the rest. Checked: an empty store makes it (58 ms) and keeps it, the next start uses the kept one, a damaged one is made again, switching Delta Sector off leaves it where it is. The game looks for
+  six archives (`GLB_InitSystem ( argv[0], 6, ... )`) and the retail game has five, so it finds the sixth by name like the others. The recipe and the ending text are the add-on's; the splice is
+  a port of its Python installer (`install_delta_sector.py`) and of its C++ (`delta.cpp`), whose rules (plain rows, tie-breaks, the order of the groups) are kept decision for decision.
+  `node wasm/tools/delta-check.mjs` builds the archive from the game files and compares each map, the ending and the window with what the installer makes: all eleven are the same bytes.
+  *How the game uses it*: the sources already have room for a fourth campaign (`gameflag[4]`, `game_wave[4]`, `flatlib[4]`, `FLATSG4_ITM` and `SPRITE4_ITM` in the retail `FILE0004.GLB`, and a tile set
+  number in every cell of a map, which is why a level can mix the tile sets of the others), so `patches.mjs` only adds the places that choose, play and end it: a DELTA SECTOR row in the ship computer (and
+  the D key; with the window respaced to fit five rows), its name on the loading screen, its music (the add-on's table, each wave the music of the sector its middle was cut from), the ending (the third sector's film,
+  then the add-on's text), the way on (after Outer Regions comes Delta Sector, after Delta Sector Bravo Sector again), and for a new pilot the level they chose also for Delta Sector. Without `FILE0005.GLB`
+  (the shareware game, the switch off, or game files that already have a `FILE0005.GLB`) the game does what it did; game files that the add-on's own installer has already changed are used as they are.
+  *Saves*: a pilot's progress in Delta Sector does not fit in the pilot file (three sectors' room, and the original game reads it as it is), so it is kept after the pilot's objects: twelve bytes (`DS04`, the wave,
+  and whether the pilot is in Delta Sector), encrypted like the rest. The game reads only what it needs, so the file is still one the original game can load (it sees the pilot in Bravo Sector, as the
+  header's sector is written as 0 when the pilot is in Delta Sector), and it is one file, so Export data, Import data and deleting a pilot take the progress along. A pilot saved while Delta Sector is switched off keeps the tail the file had (`DELTA_PeekProgress` reads it before the file is cut; checked: the file was rewritten and the tail was the same), so
+  turning the switch off and on does not lose a pilot's wave. A file from raptor-reclawed
+  (which keeps the wave in a side file, `.SG4`, not read here) opens at wave 1 of Delta Sector if the pilot was in it.
+  *Checked*, in Chromium (WebGPU) with the data the page was built against: the ship computer shows the fifth row and the D key and the row choose it; the loading screen reads DELTA SECTOR WAVE 1; waves 1, 5 and 9 were flown
+  for several seconds each (enemies spawn, the terrain is the mixed one); a pilot saved after choosing Delta Sector grew from 136 to 148 bytes with the tail `DS04`, wave 0, in-it 1 and the header's sector 0, and
+  one made with a tail (wave 5) loads in the pilot list and AUTO-PILOT starts DELTA SECTOR WAVE 5; both builds of the page (Asyncify, JSPI) start with it and the shareware one says it needs the registered game. With
+  God mode on (the *Cheats* section, in which Esc and then No ends a wave as won): finishing wave 9 of Delta Sector plays the third sector's
+  film, shows the add-on's ending text and returns to the hangar, and the next mission is Bravo Sector wave 1; finishing wave 9 of Outer Regions leaves the next mission at DELTA SECTOR WAVE 1. *Not checked*: nobody has
+  flown a whole Delta Sector wave without god mode; the music of each wave was not listened to; Firefox and Safari; and the difficulty a pilot has in Delta Sector after finishing it (the game's own code, with `plr.diff[3]`).
+  The same session found a bug that was already in the port and is fixed in `patches.mjs`: loading a pilot who has no special weapon (a pilot saved before buying one) trapped with "memory access out of bounds"
+  (`OBJS_IsEquip ( EMPTY )` reads `p_objs[-1]`, which DOS tolerated and wasm does not).
+* **Cheats** (a section of *Game* in the settings): *God mode*, the game's own, which the DOS program turns on when its environment variable `S_HOST` is `CASTLE` (`godmode` in `RAP.C`). A browser has no such variable,
+  so the page keeps the choice (`raptor.god`, in Export data with the other settings), the game reads it as it starts (`wasm_godmode_start`, put into `main` by `patches.mjs`) and the switch changes the game's
+  flag at once through `wasm_set_godmode` (`web_host.c`), also in the middle of a mission. What the game does in it, read from the sources: damage never lowers the shield (`OBJS_SubEnergy`, `OBJECTS.C`), the low
+  shield warning is silent (`RAP.C`), the ship computer's keys Z, X and C choose the sector and Q, W, E, R, T, Y, U, I and O the wave 1 to 9 (`WINDOWS.C`), Esc in a mission ends the wave as won once "Abort Mission ?" is
+  answered No (`RAP.C`), F8 shows a small debug display (the pilot's level number and the palette's colour boxes), the order screen after quitting and the credits screens at the start are left out, and a new pilot
+  made while it is on starts with 876,543 more credits, every weapon, four mega bombs and the damage detector (`WIN_Register`). The page's text says so under the switch. It was used to finish waves of
+  Delta Sector without flying them (see above).
+  The second switch, *Death Ray* (the registered game only; on, as in the original), is the cheat on the Backspace key (`RAP.C`): hold it in a mission and the ship gets a Death Ray and three shield energies at every frame
+  and the score (the money) goes back to zero. It is kept as `raptor.deathray` (in Export data), given to the game as it starts and changed at once through `wasm_set_egg` (`web_host.c`), the same call as the Easter eggs use; turn it off
+  so that a stray Backspace does not set it off.
+* **Easter eggs** (a section of *Game* in the settings; the full account, with what the levels hold, is in the *Easter eggs* section of [`docs/raptor-family.html`](docs/raptor-family.html)):
+  the things the DOS game keeps hidden, each switchable here. *Developer birthday* is *By the calendar* (the game's own: it looks at the date of the computer), *Never*, or one of the six developers
+  (Scott Host, Dave T., Jim M., Bobby P., Rich F., Paul R.) whatever the date is; it decides the theme sample at the Apogee screen, the sound played when leaving the game and, for Scott Host, the secret enemies.
+  *Secret enemies* opens the joke enemies of the missions (apes that throw coconuts, dinosaurs, cows, people, platoons, eagles and two ships: 110 placements in 20 of the 27 waves of the registered game) without
+  the light code of the ship computer, the way Scott Host's birthday does; the ship computer then shows its lights 1 and 3 lit. *Taiwan edition* shows the warning screen and the second logo that version 1.2
+  has and no program turns on; it is read as the game starts, so the section offers to restart.
+  The choices are kept in the page (`raptor.egg.bday`, `.secret` and `.taiwan`, in Export data), given to the game as it starts and, but for the Taiwan edition, changed at once through
+  `wasm_set_egg` (`web_host.c`). In the game they are five small patches in `patches.mjs` (the "Easter eggs" group) and a few lines in `platform.c`: after `RAP_Bday()` the page's choice replaces `bday_num` and
+  `bday_flag`, the two `if ( bday_flag )` tests of `WIN_ShipComp` also accept the secret-enemies switch, the Backspace test reads the switch of *Death Ray* (in *Cheats*), and the Taiwan block that `#ifdef TAIWAN_VERSION` keeps out runs when asked. With nothing chosen
+  every one does what it did. The headless build reads `RAPTOR_BDAY` (-1 date, -2 none, 0 to 5), `RAPTOR_EGG_SECRET`, `RAPTOR_TAIWAN` and `RAPTOR_NO_BACKSPACE`. Checked in the page: the chosen birthday reaches the game (its console
+  line `Birthday() = Dave T.`), the Taiwan notice shows before the credits, and the ship computer opens with the lights lit; the exit sound was not listened to and the apes were not flown against.
+* **How to play** (in the first list, before *About*): not a fixed text but a picture of the controls as the game has them **now**: it reads `SETUP.INI` each time it is drawn, so a key or mouse button
   remapped under *Controls* shows at once. The steering that is in use (*Steer with*) comes first with an *in use* mark. The mouse is drawn with its three buttons coloured by what each does
   (guns orange, special weapon blue, change weapon green, mega bomb red; the same colours are the dots by the keys), with the name of the action beside each button. The keyboard shows the move
   keys as a cluster, then the keys for the guns, the special weapon, changing it and the mega bomb, each on a key of the keyboard set of `ssf2hd` (`web/keys/*.svg`, copied from
-  `ssf2hd.git/source/ui/keyboard/SVG`): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, the keypad), and the few that are two
-  keys tall (Enter, keypad +) are drawn as text on a key of the same look. Then the number keys that choose a special weapon directly (1 to 9, 0 and -: `RAP.C` calls
+  `ssf2hd.git/source/ui/keyboard/SVG`): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, Backspace, the keypad, as on a real pad: the set's own `keypad-0.svg` to `keypad-9.svg` with Home, End, PgUp ... under the digit and a double wide 0, `keypad-period`, `-minus`, `-asterix` and `-slash`; only the "+" is made here, as `keypad-plus-short.svg` by `node wasm/tools/gen-keycaps.mjs` from the "-" of the set, because the set's own `keypad-plus.svg` is the tall key of a real pad, which the rows of one-unit keys would show as a sliver. An earlier version of this page wrongly took the set to have no keypad keys and drew its own `NUM_*` ones with "NUM" over the sign; they are gone), and the two
+  that are two keys tall (Enter and the keypad's Enter) are drawn as text on a key of the same look. Then the number keys that choose a special weapon directly (1 to 9, 0 and -: `RAP.C` calls
   `OBJS_MakeSpecial` on them; it only works for a weapon you have), what P (pause), F1 (the game's help) and Esc (abort the mission, with a question) do, and the shortcut keys of the page
-  (numpad + and - for the scaler, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse). The four buttons (guns, special, change, mega) are read by the game for the keyboard
+  (numpad + and - for the scaler, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse, each on the cap of its key). With *Death Ray* on (the registered game) a row for Backspace says what it does. The four buttons (guns, special, change, mega) are read by the game for the keyboard
   whichever way the ship is steered (`IPT_GetButtons` in `INPUT.C`), so they are listed for the mouse too; the move keys only count when steering with the keyboard.
 * **Remapping the keys and the mouse buttons** (the *Keyboard keys* and *Mouse buttons* lists of the settings' *Controls* section): the game has its own bindings, in
   `SETUP.INI` (`IPT_LoadPrefs` in `SOURCE/INPUT.C`: `[Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire` as set 1 scancodes in
@@ -283,9 +364,19 @@ they took on a VGA card.
   for a key (Esc leaves it as it is; F11 and F12, which are the browser's, and keys the game has no scancode for are refused; the arrows and the keypad
   keys that share a scancode are one key to the game, as on a real keyboard), and a key that another action has changes places with it, so no key is
   bound twice. *Mouse buttons* lists the three buttons, each opening the list of the four actions. *Reset the keys* and *Reset the buttons* write the game's
-  defaults. The game reads the file only when it starts, so a change shows a note and a *Restart the game* row (the page asks first: a mission in
-  progress is lost), as the Controls choice does. While a key is waited for every key goes to the menu first, the numpad shortcuts included
+  defaults. The game reads the file only when it starts, so a change shows a note and a *Restart the game* row (a first click arms it and says that a mission in
+  progress is lost, a second within six seconds restarts; the question is in the panel because a browser may block `confirm()`, and the Controls choice, Delta Sector and the Taiwan edition ask the same way). While a key is waited for every key goes to the menu first, the numpad shortcuts included
   (`bar.js` is loaded before `host.js`).
+* **Menu animations** (the settings panel; `style.css` and `render()` in `bar.js`): the panel grows from the gear and fades out when it closes; the rows of a list come in one after the other (staggered by their number in `--i`,
+  at most ten steps), from the right when a section opens, from the left when it is left and from below when the panel opens; a row's highlight fades in, a pressed row gives a little, the arrow of a section leans into it and
+  the one of the back row away, a choice's tick pops in, and a switch whose state changed is drawn as it was and then given the new state a frame later so that its knob slides (the panel redraws rows
+  from scratch, which would otherwise make it jump). Only a change of view animates: a list that is merely redrawn does not move. With `prefers-reduced-motion` all of it is off. Escape and the left arrow now
+  go back one level, not to the first list.
+
+* **Menu icons** (the settings panel; `ICON` and `ICON_OF` in `bar.js`, `.ico` in `style.css`): the rows of the sections, the switches and the actions have a small line icon in front
+  of the label (a monitor for Video, a speaker for Sound, a gamepad for Controls, a jet for Game, a shield for God mode, a bolt for Death Ray, an egg for Easter eggs, a floppy disk for Saved Data, arrows for the move keys, and so on),
+  chosen by the label of the row (a row can also name its own with `icon`); the choices of a list (they have a tick), the pilots and the texts have none. The drawings are 24 by 24 line drawings made for this page, in
+  the grey of the values; they take the colour of the text when the row is lit and the accent colour while a switch is on.
 * **Video**: the page scans the emulated VGA aperture and DAC out to a 320x200
   canvas on every animation frame (a CRT scans out continuously). A cheap hash
   of the VGA contents skips the conversion and upload when nothing changed, which
@@ -293,9 +384,9 @@ they took on a VGA card.
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
   of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
-* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged. A new browser gets **ScaleFX** (with
-  a Scale of 3x and fake scanlines at 100%, see below); one whose renderer cannot run it (the 2D canvas, or a card without float render targets)
-  gets *Pixelated* instead, without that being kept, so a later visit with a better renderer starts with ScaleFX again:
+* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged. A new browser gets **xBRZ** (with
+  a Scale of 2x and the soft CRT scanlines, see below, and the FPS counter in the game bar); one whose renderer cannot run it (the 2D canvas)
+  gets *Pixelated* instead, without that being kept, so a later visit with a better renderer starts with xBRZ again:
   *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
   non-integer sizes); *Smooth scaling* lets the browser enlarge it bilinearly straight
   from 320x200; *Sharp scaling* is skynettx/raptor's method (`i_video.cpp`, from Chocolate
@@ -387,11 +478,39 @@ they took on a VGA card.
     of the C code (`hq3x_cases.inc`, `hq4x_cases.inc`) and the tables of the shaders (`web/hqx-table.js`, 18 and 32 rows of 256 cases, like
     `hq2x-table.js`). The mixes and the colour test are those of the HQ2x port, so a picture with transparency is treated as HQ2x treats it (the alpha
     byte goes through the same signed shifts, and a different alpha counts as a different colour); `js-hqx` itself takes the alpha of one pixel, so
-    it is only compared on opaque pictures. Checked: the C versions give the same pixels as `js-hqx` on all 55 opaque test pictures (the game's
+    it is only compared on opaque pictures. Checked (with the red and blue of the pictures exchanged for the JavaScript, which reads them the other way round): the C versions give the same pixels as `js-hqx` on all 55 opaque test pictures (the game's
     frames, noise, drawn and gradient pictures, odd sizes down to 1x1) and an incremental run equals a full one (`tools/scaler-test.mjs`, 1355 checks
     in all); the shaders give the same pixels as the C versions on game frames, blocks, a picture with transparent blocks, random half-transparent
-    pixels and noise in WebGL, WebGL 2 and WebGPU, with no differing pixel (`__gpuCheck`). On the 2D canvas the C versions make the
+    pixels and noise in WebGL, WebGL 2 and WebGPU, with no differing pixel except next to some grey pixels (see the end of the paragraph on hqx 1.0) (`__gpuCheck`). On the 2D canvas the C versions make the
     picture (about 5 ms for HQ3x and 7 ms for HQ4x under Node, against 5 ms for HQ2x).
+    **Compared with hqx 1.0 itself** (`tools/hqx-compare.mjs` with `tools/hqx-ref.c`; the tool builds the library's `hq2x.c`, `hq3x.c` and `hq4x.c`, which are not in this
+    repository: the DotEmu 2010 Edition of Raptor ships them as `hqx-1.0.zip` beside its `hqx.dll`): the library and these ports are the same algorithm, and since 2 December 2026
+    **the same pixels**: on 51 pictures the game drew, 0 output pixels differ, for HQ2x, HQ3x and HQ4x. Until then 0.47% (HQ2x), 0.32% (HQ3x) and 0.45% (HQ4x) of them did, along the steps
+    of warm gradients (explosions, terrain), where the library blends and the ports kept a hard step. The cause was the colour test: it read the red from bits 16 to 23 of a pixel, as the
+    JavaScript it was ported from does (scalepix's hq2x and js-hqx both), while the page's pixels are `0xAABBGGRR`, so the test saw red as blue. `ycolor` in `scalers.c` and `hqyuv` in
+    `scaler-shaders.js` now read the red from bits 0 to 7; `tools/scaler-test.mjs` gives its JavaScript references the pictures with the red and blue exchanged (and exchanges their results back),
+    so the C versions are still compared with them on every picture. What the library does differently and which makes no difference to these pictures:
+    its table has 0 for pure white (its loop stops one colour short: a random test picture with white and near-white in it differs in 2.5% of its pixels), it truncates u and v before
+    adding 128 (207 of the pictures' 242 colours get a value one apart; no output pixel changes) and its sums are made in x87 registers (no difference against double). It needs a table of
+    16,777,216 entries (64 MB; 280 to 340 ms to fill in wasm), takes no alpha and runs about twice as fast per picture once it is filled (4 to 5 ms against 8 to 9 ms under Node); the ports
+    need neither the table nor the start-up.
+    **The shaders and the C versions on grey pixels** (`__gpuCheck` on 2 December 2026, after the fix): WebGPU gave 0 differing pixels; WebGL and WebGL 2 gave 58 to 805 differing output pixels
+    (0.01 to 0.08%) in 1 to 4 of 6 frames of the intro film, and none on blocks, transparent blocks, half-transparent pixels and noise. All are next to grey pixels. The cause is in the arithmetic
+    of the colour test, not in the red and blue (a grey has no difference between them): the C version works in doubles, as `js-hqx` does, and for some grey levels its y comes out one below the
+    exact value (81 gives 80, 162 gives 161, 195 gives 194: the weights 0.299, 0.587 and 0.114 as doubles add up to a hair under 1), while the shaders work in whole numbers, `(299 r + 587 g + 114 b) / 1000`.
+    A one is enough to change the test only when the y of two colours is 48 or 49 apart. On the 51 pictures of `hqx-compare.mjs` the two ways, and the library, give exactly the same pixels (`exact` there is the
+    whole-number way); the live frames of the check found a few places where they do not. Nothing was changed for it.
+    **Speed** (a one-off benchmark beside `tools/hqx-compare.mjs`; best of seven rounds, one 320x200 game picture, wasm under Node): the library took 2.3, 2.5 and 3.3 ms for HQ2x, HQ3x and HQ4x and these
+    ports 4.8, 5.2 and 6.1 ms (0.5 ms of that is the call itself: copying the picture into its padded copy and the like, which the library's figures do not have). The time went to two places: the colour test looked the YUV of both
+    colours up again every time it was asked (up to ten times for a pixel), and half of the rest was the mixing of colours (four, nine or sixteen mixes a pixel, each with its alpha part pasted in, where the library's have none).
+    Now `hq_prepare` works out the YUV of every pixel of the picture once (a run of one colour costs a comparison), the cases use it through the `diff` macro of `hq_run.inc` (which finds the place of a pixel's YUV from the
+    place of the pixel in `w`), a mix of pixels with the same alpha, which is every mix of the game's pictures, takes that alpha with a comparison instead of the signed shifts (the shifts are in functions of their own that are never
+    inlined: `Mix2To1To1_alpha` and the others), and HQ2x has a second copy of its runner, `hq_run.inc` included twice, for pictures with no transparency at all (the game's), whose mixes and colour test have no alpha part.
+    The pixels are the same: all 1578 checks of `scaler-test.mjs` pass and `hqx-compare.mjs` finds no difference from the library. The ports now take 3.3, 4.1 and 5.5 ms (HQ2x a third less, HQ3x a fifth, HQ4x a tenth).
+    **Why not more, and what it costs in size:** a runner of HQ3x or HQ4x is a switch of 256 cases that each write nine or sixteen mixed pixels as straight-line code (the case files are 141 KB and 234 KB of C), so a second
+    copy of the three runners for opaque pictures, which brought all three to a third less, added 375 KB to the module (the whole scaler module 681 KB to 1056 KB; the JSPI build of the page from 750 to 1292 KiB), and it was
+    given up. The version in the tree makes the scaler module 651 KB, against 498 KB before (the mixes with a branch, the second HQ2x runner, and the per-picture YUV). They need no table of colours: the library's is
+    16,777,216 entries (64 MB, 300 ms to fill); here the YUV of the colours of the picture are kept in a table of 2048 places, and the rest is worked out when asked.
   - **Scale3x (AdvMAME3x)** (Andrea Mazzoleni's Scale2x project; the rules are those of libretro's `scalenx/shaders/scale3x.cg`, "License: GNU-GPL", like this port): each pixel becomes
     3x3: unless the pixels above and below it differ and the ones left and right of it differ (no edge through it), its corners and the middles of its sides take the colour of a neighbour
     where two neighbours make an edge that the pixel does not continue, so diagonals become clean steps and only colours of the picture are used. It makes **3x**, and **6x** by doubling every pixel of that
@@ -462,7 +581,6 @@ they took on a VGA card.
   - **Benchmark, worker against page thread** (Chromium under test automation, the demo mission, 15 s each
     after 4 s of warm-up, medians of per-second readings; the page's own frame-rate counter for steps and
     pictures; "blocked" is the sum of the browser's long tasks, 50 ms or more, on the page's thread):
-
     | | game steps/s | depixel pictures/s | page thread blocked | worst gap between two frames |
     |---|---|---|---|---|
     | Sharp scaling (baseline) | 23 | 144 (display rate) | 0 ms | 7 ms |
@@ -803,7 +921,7 @@ they took on a VGA card.
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
     AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
     way (the General MIDI hardware path has no software equivalent here).
-  - Five synthesisers can play it, chosen with the **Music chip** dropdown of the *Sound* section (remembered per
+  - Five synthesisers can play it, chosen with the **Music** dropdown of the *Sound* section (remembered per
     browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
     the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
     OPL2-compatible mode; upstream's current code), skynettx/raptor's older copy of Nuked
@@ -818,7 +936,7 @@ they took on a VGA card.
     OPL voice driver keeps running whichever chip is chosen. The SoundFont synth is given
     the song's programs, controllers and sounding notes instead.
   - The SoundFont choice needs a `.sf2` file, and none is included: skynettx/raptor does not
-    ship one either (its README suggests FluidR3_GM). The **SoundFont…** row of the *Sound* section takes one
+    ship one either (its README suggests FluidR3_GM). The **Load SoundFont…** row of the *Sound* section takes one
     (kept in the browser's storage, nothing is uploaded; picking it switches to it), and the
     dev server offers a `SoundFont.sf2` from `wasm/gamedata/`. Until one is loaded the choice
     is greyed out. A General MIDI font is a different instrument set, so the level differs
@@ -871,10 +989,11 @@ they took on a VGA card.
 
 ### Edits to the original sources
 
-Seven small guarded hunks (`#ifdef RAPTOR_WASM`, no-ops for DOS builds) in
-`GFXAPI.H`, `GFXAPI.C`, `RAP.C`, `KBDAPI.C`: the `FRAME_COUNT` hook and the
-literal DOS addresses `0xA0000`, `0xB8000` and the BIOS-data poke `0x41C`, which
-would otherwise alias wasm linear memory.
+None to the repository's files: `build.mjs` mirrors `SOURCE/` and `GFX/` into `wasm/build/<tag>/src` and applies `patches.mjs` to the mirror, each patch with its reason, and a
+patch whose text is not found exactly the expected number of times fails the build. The groups: the hooks of the frame interpolation; pump points on the reads of state that
+the interrupt handlers wrote on DOS; latent bugs (`SWD_PutField` tests a pointer after using it; `OBJS_IsEquip ( EMPTY )` reads before an array); declaration clean-ups that clang rejects and
+Watcom accepted; timer-callback signatures (a wasm indirect call through a mismatched type traps); the optional quick fades; Delta Sector (above); God mode (Cheats, above); the Easter eggs (above); and a test-only hook that no normal build has
+(`RAPTOR_TEST_BOMB`). The literal DOS addresses (`0xA0000`, `0xB8000`, the BIOS-data poke `0x41C`) are guarded hunks too.
 
 ## Not done yet
 
