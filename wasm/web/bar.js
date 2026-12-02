@@ -13,6 +13,7 @@
 //     Forget data) are rows too and are clicked for you; About opens the text of #help-about and How to play draws the keys and the buttons as they are now (the page has no
 //     title or notes of its own: the picture has the window), and a warning about a browser that keeps nothing shows at the top.  The panel is rebuilt when what it shows changes (the numpad shortcuts and the
 //     page itself change the selects), so it is always what the selects say.
+//   * it sizes the whole of it: the UI size slider of the settings (75 to 200 %, kept in the browser) sets --ui on the frame, which style.css multiplies every size by.
 //   * it remaps the keyboard and the mouse: Keyboard keys and Mouse buttons are views of the panel that change the keys of SETUP.INI that the game reads
 //     (setup-ini.js) when it starts; a key is chosen by pressing it, a button's action from a list; the game restarts to use them.
 
@@ -31,6 +32,38 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* the browser keeps nothing: the choice lasts until the page closes */ } },
 };
 let pinned = store.get(PIN_KEY) === 'pin';
+
+// The UI size of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep the game bar visible).  style.css measures them
+// all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  Kept in
+// this browser under raptor.ui, so Export data has it with the other settings.
+const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 200, UI_STEP = 5, UI_DEFAULT = 100;
+const clampUi = (v) => {
+  const n = Math.round(Number(v) / UI_STEP) * UI_STEP;
+  return Number.isFinite(n) ? Math.min(UI_MAX, Math.max(UI_MIN, n)) : UI_DEFAULT;
+};
+let uiPct = clampUi(store.get(UI_KEY) || UI_DEFAULT);
+const uiNow = () => uiPct / 100;
+let uiTimer = 0;                                                // (the slider applies its value a moment after it is let go of)
+const applyUi = () => frame.style.setProperty('--ui', String(uiNow()));
+applyUi();
+// The frame rate readout of the bar (the FPS counter's In the game bar) gives way when the buttons would not fit beside it: a narrow window, a large UI size.  The
+// buttons are measured with the readout showing; when the last of them is past the picture's edge the bar is tight, and style.css leaves the readout out.
+function fitStats() {
+  const fr = frame.getBoundingClientRect();
+  if (!fr.width) return;                                        // (the picture is not on the page yet)
+  bar.classList.remove('bar-tight');
+  if ($('#b-full').getBoundingClientRect().right > fr.right - 1) bar.classList.add('bar-tight');
+}
+new ResizeObserver(fitStats).observe(frame);
+new MutationObserver(fitStats).observe(frame, { attributes: true, attributeFilter: ['data-fps'] });
+function setUi(pct) {
+  uiPct = clampUi(pct);
+  store.set(UI_KEY, String(uiPct));
+  applyUi();
+  fitStats();
+  hideTip();                                                    // the bubble would be where the row was
+  if (panelOpen()) fitPanel();                                  // the panel is as high as the picture lets it be
+}
 
 // ---- showing and hiding the bar ------------------------------------------------------------------------------------------
 let timer = 0, locked = false, dragging = false, overBar = false;
@@ -614,6 +647,10 @@ function describe() {
   if (fps) d.push(selectRow(fps));
   const wide = sel('b-wide');                           // the button of the bar: its bubble has the explanation
   if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
+  d.push({
+    kind: 'range', label: 'UI size', min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiPct, set: setUi,
+    help: 'How large the game bar, its bubbles and these menus are, from 75% to 200% (double-click the slider to go back to 100%). Kept in this browser, and in Export data.',
+  });
   d.push({ kind: 'toggle', label: 'Keep the game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar stays over the bottom of the picture. Off: it shows when the pointer is near the bottom edge and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   const own = sel('b-own');
   if (own && shareware()) { d.push({ kind: 'sep' }); d.push({ kind: 'action', label: own.textContent.trim(), help: own.title, act: () => own.click() }); }
@@ -636,6 +673,30 @@ function node(item) {
     return r;
   }
   if (item.kind === 'text') { const t = document.createElement('div'); t.className = 'ptext'; t.innerHTML = item.html; return t; }   // (the page's own markup, from index.html)
+  if (item.kind === 'range') {
+    const row = document.createElement('div'), label = document.createElement('span'), value = document.createElement('span'), input = document.createElement('input');
+    row.className = 'prange';
+    row.setAttribute('role', 'group');
+    if (item.help) { row.dataset.help = item.help; row.dataset.tip = item.label; }
+    label.className = 'rl';
+    label.textContent = item.label;
+    value.className = 'rv';
+    input.type = 'range';
+    input.min = item.min; input.max = item.max; input.step = item.step;
+    input.setAttribute('aria-label', item.label);
+    const show = (v) => { input.value = v; value.textContent = `${v}%`; input.setAttribute('aria-valuetext', `${v}%`); };
+    show(item.get());
+    // while the slider is dragged only the number changes: the panel under the pointer would change size with every step and carry the slider away from the pointer;
+    // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to 100%)
+    input.addEventListener('input', () => { value.textContent = `${input.value}%`; hideTip(); });
+    input.addEventListener('change', () => {
+      clearTimeout(uiTimer);
+      uiTimer = setTimeout(() => { item.set(Number(input.value)); show(item.get()); }, 350);
+    });
+    input.addEventListener('dblclick', () => { clearTimeout(uiTimer); item.set(UI_DEFAULT); show(item.get()); });
+    row.append(label, input, value);
+    return row;
+  }
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'prow' + (item.kind === 'go' ? ' go' : '') + (item.kind === 'back' ? ' back' : '') + (item.kind === 'opt' ? ' opt' : '') + (item.danger ? ' danger' : '') + (item.listening ? ' listen' : '');
@@ -685,7 +746,7 @@ function placeBarTip(btn) {
   const tip = btn.querySelector('.tip');
   if (!tip) return;
   const M = 8, fr = frame.getBoundingClientRect();
-  tip.style.maxWidth = `${Math.min(280, fr.width - 2 * M)}px`;
+  tip.style.maxWidth = `${Math.min(280 * uiNow(), fr.width - 2 * M)}px`;
   tip.style.left = '0px';
   const b = btn.getBoundingClientRect(), w = tip.offsetWidth;
   const left = Math.max(fr.left + M, Math.min(b.left, fr.right - M - w));          // where its left edge goes, in the page
@@ -755,9 +816,9 @@ function showTip(row) {
     bubble.classList.add('on');
   }, 350);
 }
-panel.addEventListener('pointerover', (e) => showTip(e.target.closest('.prow, .pinfo')));
+panel.addEventListener('pointerover', (e) => showTip(e.target.closest('.prow, .pinfo, .prange')));
 panel.addEventListener('pointerleave', hideTip);
-panel.addEventListener('focusin', (e) => showTip(e.target.closest && e.target.closest('.prow')));
+panel.addEventListener('focusin', (e) => showTip(e.target.closest && e.target.closest('.prow, .prange')));
 panel.addEventListener('focusout', hideTip);
 panel.addEventListener('scroll', hideTip, { passive: true });
 
@@ -796,7 +857,7 @@ addEventListener('resize', () => { if (panelOpen()) fitPanel(); });
 
 // the keyboard: arrows move over the rows, Left or Escape go back, Escape closes
 panel.addEventListener('keydown', (e) => {
-  const rows = [...panel.querySelectorAll('.prow')].filter((r) => r.getAttribute('aria-disabled') !== 'true');
+  const rows = [...panel.querySelectorAll('.prow, .prange input')].filter((r) => r.getAttribute('aria-disabled') !== 'true');    // (left and right keep their own use on the slider)
   const at = rows.indexOf(document.activeElement);
   if (e.key === 'ArrowDown') rows[(at + 1) % rows.length].focus();
   else if (e.key === 'ArrowUp') rows[(at - 1 + rows.length) % rows.length].focus();
