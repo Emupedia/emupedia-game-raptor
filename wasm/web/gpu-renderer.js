@@ -4,7 +4,7 @@
 
 import { wgslModule, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
-import { passDefinition, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
+import { passDefinition, passNameFor, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { wgslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 // the uniforms of a draw: canvas size, mode, the rectangle of the canvas, the part of the texture, the scanlines (see presentSource in gl-renderer.js)
@@ -155,8 +155,8 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     return cur;
   }
   function encodeLevel(encoder, name, from, slot, level, K) {
-    const def = passDefinition(name);
-    if (def) return encodePasses(encoder, name, def, from, slot, level);
+    const pname = passNameFor(name, K), def = passDefinition(pname);
+    if (def) return encodePasses(encoder, pname, def, from, slot, level);
     const to = scaledTex(slot, from.w * K, from.h * K);
     const sp = scalerPipeline(name, K);
     const pass = encoder.beginRenderPass({

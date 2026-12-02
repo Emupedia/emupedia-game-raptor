@@ -9,7 +9,7 @@
 // WebGL2 differs from WebGL in the API it uses (immutable textures, a vertex array object, GLSL ES 3.00 shaders), not in what it draws.
 
 import { glslFragment, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
-import { passDefinition, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
+import { passDefinition, passNameFor, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { glslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
@@ -210,8 +210,8 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     return cur;
   }
   function runLevel(name, from, slot, level, K) {
-    const def = passDefinition(name);
-    if (def) return runPasses(name, def, from, slot, level);
+    const pname = passNameFor(name, K), def = passDefinition(pname);
+    if (def) return runPasses(pname, def, from, slot, level);
     const to = scaledTex(slot, from.w * K, from.h * K);
     const sp = scalerProgram(name, K);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
