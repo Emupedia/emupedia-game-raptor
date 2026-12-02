@@ -216,8 +216,14 @@ if (fs.existsSync(hqxJsPath)) {
   console.log(`js-hqx not found (${hqxJsPath}): hq3x and hq4x are not compared with it`);
 }
 
+// The JavaScript ports of hqx (scalepix's hq2x and js-hqx) read the red of a pixel from the bits that hold the blue of a canvas's 0xAABBGGRR, so their colour test sees red as
+// blue; hqx's own C code does not (wasm/tools/hqx-compare.mjs checks this port against it).  They are given the pictures with the red and blue exchanged, and the results are exchanged back.
+const swapRB = (p) => ((p & 0xff00ff00) | ((p & 0xff) << 16) | ((p >>> 16) & 0xff)) >>> 0;
+const swapped = (rf) => (src, w, h) => rf(src.map(swapRB), w, h).map(swapRB);
+
 function refFor(algo) {
-  if (algo === 'hq3x' || algo === 'hq4x') return hqxRef ? (src, w, h) => hqxRef(algo, src, w, h) : null;
+  if (algo === 'hq3x' || algo === 'hq4x') return hqxRef ? swapped((src, w, h) => hqxRef(algo, src, w, h)) : null;
+  if (algo === 'hq2x') return ref ? swapped((src, w, h) => ref(algo, src, w, h)) : null;
   if (algo === 'cleanedge') return null;          // no JavaScript to compare with: the original shader is the reference (scaler-gpu-check.js)
   if (algo === 'depixel') return depixelRef;
   if (algo === 'eagle') return eagleRef;

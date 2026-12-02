@@ -197,6 +197,17 @@ export const patches = [
     why: 'null pointer dereferenced before the null check (UB; exposed by -O2).',
   },
 
+  // OBJS_IsEquip ( EMPTY ) reads p_objs[-1].  RAP_LoadPlayer asks it about the pilot's special weapon, which is EMPTY (-1) for a pilot saved before
+  // buying one.  On DOS that read whatever lay before the array and went on; OBJ_TYPE has no negative values, so clang counts the index as
+  // unsigned and puts p_objs' address into the load's offset: the load is at 0xFFFFFFFC + p_objs, past the end of the memory, and the game traps
+  // when such a pilot is loaded.  A weapon that does not exist is not equipped.
+  {
+    file: 'SOURCE/OBJECTS.C',
+    find: '   if ( p_objs [ type ] )\n      return ( TRUE );\n',
+    replace: '   if ( (unsigned)type >= S_LAST_OBJECT )\n      return ( FALSE );\n\n   if ( p_objs [ type ] )\n      return ( TRUE );\n',
+    why: 'p_objs[EMPTY] is read when a pilot without a special weapon is loaded: out of bounds in wasm.',
+  },
+
   // --- declaration clean-ups (clang is stricter than Watcom) -------------------
   {
     file: 'SOURCE/FX.H',
@@ -308,6 +319,202 @@ export const patches = [
       '#endif\n' +
       '#if (LIBVER_GFXREV < LV_GR_GFXRAP11)\n   outp ( 0x3C8, start_pal );\n#endif\n   palette += ( start_pal * 3 );\n',
     why: 'quick fades: skip palette loads that change nothing on screen (optional, off by default).',
+  },
+
+  // --- Delta Sector (wasm/platform/delta.c, wasm/web/delta.js) -----------------------------------------------------------------
+  // The community fourth campaign of raptor-reclawed.  The page puts its nine waves, its ending text and a ship computer window with a fifth row
+  // into FILE0005.GLB (made from the player's own game data); the game already has room for a fourth campaign (gameflag[4], game_wave[4],
+  // flatlib[4], FLATSG4_ITM) and these are the places that choose it, play its music, end it and save it.  Without the archive (the shareware
+  // game, or Delta Sector turned off in the settings) sector4_installed is 0 and every one of them does what it did.
+  {
+    file: 'SOURCE/PUBLIC.H',
+    find: 'extern BOOL   gameflag[];\n',
+    replace: 'extern BOOL   gameflag[];\n' +
+      'extern INT    sector4_installed;                   /* wasm/platform/delta.c */\n' +
+      'extern VOID   DELTA_Detect ( VOID );\n' +
+      'extern DWORD  DELTA_ShipComp ( DWORD stock );\n' +
+      'extern DWORD  DELTA_EndText ( DWORD stock );\n' +
+      'extern VOID   DELTA_LoadProgress ( INT handle );\n' +
+      'extern VOID   DELTA_SaveProgress ( INT handle );\n' +
+      'extern VOID   DELTA_PeekProgress ( CHAR * filename, INT headsize, INT numobjs_at, INT objsize );\n',
+    why: 'Delta Sector: what delta.c offers the game.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: '      gameflag[3] = FALSE;\n   #endif\n',
+    replace: '      gameflag[3] = FALSE;\n   #endif\n\n   DELTA_Detect();\n',
+    why: 'Delta Sector: once the archives are open, find out whether the campaign is in them.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '         "OUTER REGIONS"\n      };',
+    replace: '         "OUTER REGIONS",\n         "DELTA SECTOR"\n      };',
+    why: 'Delta Sector: the loading screen names the sector.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '   CHAR     sect [3][15] =',
+    replace: '   CHAR     sect [4][15] =',
+    why: 'Delta Sector: room for its name.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '#define HANGTOSTORE    0\n',
+    // the same ending of nine waves as songsg1-3: each wave's music follows the campaign its middle band was cut from (raptor-reclawed's table)
+    replace: 'DWORD songsg4 [9] = {\n' +
+      '   RAP3_MUS,     // WAVE 1\n' +
+      '   RAP4_MUS,     // WAVE 2\n' +
+      '   RAP4_MUS,     // WAVE 3\n' +
+      '   RAP7_MUS,     // WAVE 4\n' +
+      '   RAP6_MUS,     // WAVE 5\n' +
+      '   RAP2_MUS,     // WAVE 6\n' +
+      '   RAP8_MUS,     // WAVE 7\n' +
+      '   RAP1_MUS,     // WAVE 8\n' +
+      '   RAP6_MUS      // WAVE 9\n' +
+      '};\n\n' +
+      '#define COMP_GAME4 0x000c  // the button of Delta Sector in the ship computer window of delta.js (field 12)\n\n' +
+      '#define HANGTOSTORE    0\n',
+    why: 'Delta Sector: its music, and its button in the ship computer.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '   window = SWD_InitMasterWindow ( SHIPCOMP_SWD );',
+    replace: '   window = SWD_InitMasterWindow ( DELTA_ShipComp ( SHIPCOMP_SWD ) );',
+    why: 'Delta Sector: the ship computer window with the fifth row, when the campaign is there.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '      case SC_C:\n         if ( godmode || demo_flag )\n            cur_game = 2;\n         break;\n',
+    replace: '      case SC_C:\n         if ( godmode || demo_flag )\n            cur_game = 2;\n         break;\n\n' +
+      '      case SC_D:\n         if ( sector4_installed )\n         {\n            cur_game = 3;\n            goto exit_shipcomp;\n         }\n         break;\n',
+    why: 'Delta Sector: the D key chooses it in the ship computer.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '               cur_game = 2;\n               goto exit_shipcomp;\n',
+    replace: '               cur_game = 2;\n               goto exit_shipcomp;\n\n' +
+      '            case COMP_GAME4:\n               if ( !sector4_installed )\n                  break;\n               cur_game = 3;\n               goto exit_shipcomp;\n',
+    why: 'Delta Sector: its button in the ship computer.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '            SND_PlaySong ( songsg3 [ game_wave [ cur_game ] ], TRUE, TRUE );\n            break;\n',
+    replace: '            SND_PlaySong ( songsg3 [ game_wave [ cur_game ] ], TRUE, TRUE );\n            break;\n' +
+      '         case 3:\n            SND_PlaySong ( songsg4 [ game_wave [ cur_game ] ], TRUE, TRUE );\n            break;\n',
+    why: 'Delta Sector: its music.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '   DWORD    dtext[4] = { END1_TXT, END2_TXT, END3_TXT, END0_TXT };\n   INT      window;\n\n   if ( game > 3 )\n      return;\n',
+    replace: '   DWORD    dtext[5] = { END1_TXT, END2_TXT, END3_TXT, END0_TXT, END3_TXT };\n   INT      window;\n\n   if ( game > 4 )\n      return;\n\n' +
+      '   if ( game == 4 )                   // Delta Sector won\n      dtext[4] = DELTA_EndText ( END3_TXT );\n',
+    why: 'Delta Sector: the text shown when it is won (game 4 here, as the ending of game 3 is the third sector\'s).',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '      tp.diff[2] = diff;\n',
+    replace: '      tp.diff[2] = diff;\n      tp.diff[3] = diff;               // Delta Sector goes by the chosen level too\n',
+    why: 'Delta Sector: a new pilot has the level they chose in it as well.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '         if ( cur_game >= 3 )\n            cur_game = 0;\n\n         if ( !gameflag [ cur_game ] )\n            cur_game = 0;\n',
+    replace: '         if ( cur_game == 3 && !sector4_installed )\n            cur_game = 0;              // after the third sector comes Delta Sector, when it is there\n\n' +
+      '         if ( cur_game >= 4 )\n            cur_game = 0;\n\n' +
+      '         if ( cur_game != 3 && !gameflag [ cur_game ] )\n            cur_game = 0;\n',
+    why: 'Delta Sector: the sector after the third is Delta Sector, and after that the first again.',
+  },
+  {
+    file: 'SOURCE/INTRO.C',
+    find: 'INTRO_EndGame (\nINT game\n)\n{\n   IMS_StartAck();\n',
+    replace: 'INTRO_EndGame (\nINT game\n)\n{\n   INT delta_ending;\n\n   IMS_StartAck();\n',
+    why: 'Delta Sector: it ends with the third sector\'s film and its own text.',
+  },
+  {
+    file: 'SOURCE/INTRO.C',
+    find: '   if ( game > 2 )\n      game = 2;\n',
+    replace: '   delta_ending = ( game == 3 );\n\n   if ( game > 2 )\n      game = 2;\n',
+    why: 'Delta Sector: it ends with the third sector\'s film and its own text.',
+  },
+  {
+    file: 'SOURCE/INTRO.C',
+    find: '   WIN_WinGame ( game );\n',
+    replace: '   WIN_WinGame ( delta_ending ? 4 : game );\n',
+    why: 'Delta Sector: it ends with the third sector\'s film and its own text.',
+  },
+  {
+    file: 'SOURCE/LOADSAVE.C',
+    find: '   close ( handle );\n\n   cur_game = plr.cur_game;\n',
+    replace: '   cur_game = plr.cur_game;\n   DELTA_LoadProgress ( handle );      // what follows the pilot\'s objects: the wave in Delta Sector, and whether the pilot is in it\n   close ( handle );\n',
+    why: 'Delta Sector: the pilot\'s progress in it is kept after the data the original game reads.',
+  },
+  {
+    file: 'SOURCE/LOADSAVE.C',
+    find: '   plr.cur_game        = cur_game;\n',
+    replace: '   plr.cur_game        = ( cur_game == 3 ) ? 0 : cur_game;   // the original game knows three sectors; Delta Sector is in the tail of the file\n',
+    why: 'Delta Sector: a saved pilot stays one the original game can load.',
+  },
+  {
+    file: 'SOURCE/LOADSAVE.C',
+    find: /(   rval = TRUE;[ \t]*\n(?:[ \t]*\n)*)(   close \( handle \);[ \t]*\n(?:[ \t]*\n)*   return \( rval \);)/g,
+    replace: '$1   DELTA_SaveProgress ( handle );\n\n$2',
+    why: 'Delta Sector: the pilot\'s progress in it is kept after the data the original game reads.',
+  },
+  {
+    file: 'SOURCE/LOADSAVE.C',
+    find: '   if ( ( handle = open ( filename, O_BINARY | O_WRONLY | O_CREAT |\n      O_TRUNC,S_IREAD | S_IWRITE ) ) == -1 )\n',
+    replace: '   DELTA_PeekProgress ( filename, sizeof ( PLAYEROBJ ), (INT)( (BYTE *)&plr.numobjs - (BYTE *)&plr ), sizeof ( OBJ ) );   // before the file is cut to nothing\n\n' +
+      '   if ( ( handle = open ( filename, O_BINARY | O_WRONLY | O_CREAT |\n      O_TRUNC,S_IREAD | S_IWRITE ) ) == -1 )\n',
+    why: 'Delta Sector: saving a pilot while Delta Sector is switched off does not lose the progress the file had.',
+  },
+  // --- God mode (the Cheats section of the page; wasm/platform/web_host.c wasm_set_godmode) -------------------------------------------------
+  // The original turns its god mode on when the environment variable S_HOST is "CASTLE" (RAP.C main); a browser has no such variable, so the page's choice is
+  // read as well (wasm_godmode_start in platform.c, set before the game starts), and the page can change `godmode` itself while the game runs.
+  {
+    file: 'SOURCE/RAP.C',
+    find: '   if ( strcmp ( ( CHAR *)var1, gdmodestr ) == 0 )\n   {\n      godmode = TRUE;\n   }\n   else\n      godmode = FALSE;\n',
+    replace: '   if ( strcmp ( ( CHAR *)var1, gdmodestr ) == 0 )\n   {\n      godmode = TRUE;\n   }\n   else\n   {\n' +
+      '      extern int wasm_godmode_get ( void );    /* platform.c: the choice of the page */\n      godmode = wasm_godmode_get();\n   }\n',
+    why: 'God mode: the page can start the game in it (the S_HOST variable of the original cannot be set in a browser).',
+  },
+  // --- Easter eggs (the Easter eggs section of the page; wasm/platform/platform.c wasm_egg_*, web_host.c wasm_set_egg) ----------------------------
+  // The game has a few, all decided by something a browser cannot give it as the DOS program got it: the date of the computer (the developers'
+  // birthdays), a hidden light code in the ship computer (the secret enemies) and a define that no build sets (the Taiwan edition).  The page's choices
+  // are read in the same places; with nothing chosen every one of them does what it did.
+  {
+    file: 'SOURCE/PUBLIC.H',
+    find: 'extern INT    bday_num;\n',
+    replace: 'extern INT    bday_num;\n' +
+      'extern INT    wasm_egg_secret;                     /* wasm/platform/platform.c: the choices of the Easter eggs section of the page */\n' +
+      'extern INT    wasm_egg_backspace;\n' +
+      'extern INT    wasm_egg_taiwan_get ( VOID );\n' +
+      'extern VOID   wasm_egg_birthday_start ( VOID );\n',
+    why: 'Easter eggs: what platform.c offers the game.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: '   RAP_Bday();\n\n   if ( bday_num != EMPTY )\n',
+    replace: '   RAP_Bday();\n   wasm_egg_birthday_start();               // the page can choose a developer\'s birthday, or none, in place of the date\n\n   if ( bday_num != EMPTY )\n',
+    why: 'Easter eggs: the birthday the page chose replaces the one of the date (the exit scream, the Apogee screen, the secret enemies of Scott\'s).',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: '   if ( bday_flag )\n',
+    replace: '   if ( bday_flag || wasm_egg_secret )\n',
+    expect: 2,
+    why: 'Easter eggs: the secret enemies can be opened without the light code, as on the birthday of Scott Host.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: '      if ( reg_flag && KBD_Key ( SC_BACKSPACE ) )\n',
+    replace: '      if ( reg_flag && wasm_egg_backspace && KBD_Key ( SC_BACKSPACE ) )\n',
+    why: 'Easter eggs: the Backspace cheat of the registered game can be turned off.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: '   #ifdef TAIWAN_VERSION\n      tai_flag = TRUE;\n      INTRO_Taiwan();\n   #endif\n',
+    replace: '   #ifdef TAIWAN_VERSION\n      tai_flag = TRUE;\n      INTRO_Taiwan();\n   #elif (APPVER_RAPREV >= AV_RR_RAP12)\n      if ( wasm_egg_taiwan_get() )\n      {\n         tai_flag = TRUE;\n         INTRO_Taiwan();\n      }\n   #endif\n',
+    why: 'Easter eggs: the Taiwan edition (its warning screen and logo, which 1.2 has but no build turns on) can be chosen in the page.',
   },
 ];
 
