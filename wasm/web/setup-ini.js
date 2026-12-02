@@ -8,7 +8,9 @@
 
 let io = null;
 
-/** host.js: `impl` has text() (the file as a string), write(text) (a promise: the file is changed and kept) and reload() (restarts the game). */
+/** host.js: `impl` has text() (the file as a string), write(text) (a promise: the file is changed and kept), reload() (restarts the game),
+ * saveNames() (the names of the saved pilots in the game's folder, CHAR0000.FIL ...), saveBytes(name) (one of them), soundfont() (the SoundFont file the
+ * browser keeps, or null) and importFiles({ini, saves, soundfont}) (a promise: keeps what an import brought, to be read when the game starts again). */
 export function attach(impl) { io = impl; }
 export const available = () => !!io;
 
@@ -66,3 +68,25 @@ export async function write(entries) {
 
 /** Restarts the game (it reads SETUP.INI again). */
 export function restart() { if (io) io.reload(); }
+
+/** The names of the saved pilots the game has (CHAR0000.FIL to CHAR0009.FIL), in order; none before the game has started. */
+export const saveNames = () => (io ? io.saveNames() : []);
+/** The bytes of one of them. */
+export const saveBytes = (name) => io.saveBytes(name);
+
+/** The SoundFont file (.sf2) the browser keeps for the SoundFont music choice, as bytes, or null when there is none. */
+export const soundfont = () => (io ? io.soundfont() : null);
+
+/** Keeps what an import brought, for the game that starts next: `ini` the bytes of SETUP.INI, `saves` the saved pilots as {name, bytes} (CHAR0000.FIL ...:
+ * the ones with the same name are replaced, the others stay) and `soundfont` the bytes of a .sf2 file.  Rejects when the browser would not keep them. */
+export async function importFiles(parts) {
+  if (!io) throw new Error('the game has not started');
+  await io.importFiles(parts);
+}
+
+/** What the Saved Data section exports: SETUP.INI (the keys, the buttons and the other choices of the game) and every saved pilot, as {name, bytes}.  They are
+ * the game's own files, so unpacked into the folder of a DOS or Steam copy of Raptor they are used there. */
+export function exportFiles() {
+  if (!io) return [];
+  return [{ name: 'SETUP.INI', bytes: new TextEncoder().encode(io.text()) }, ...saveNames().map((name) => ({ name, bytes: new Uint8Array(io.saveBytes(name)) }))];
+}

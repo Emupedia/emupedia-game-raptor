@@ -11,6 +11,7 @@
 //   MMPX              Morgan McGuire, Mara Gagiu (JCGT 2021); scalepix implementation (c) 2020 Morgan McGuire, MIT
 //   bilinear          scalepix implementations (c) 2020 Morgan McGuire, MIT
 //   xBR 2x            Hyllian; JavaScript implementation xBRjs (c) 2020 Josep del Rio, MIT
+//   Scale3x           AdvMAME3x, Andrea Mazzoleni (GPL 2 or later), in the form of libretro's scale3x.cg; 3x
 //   hq2x              Maxim Stepin; the cases come from hq2x-table.js (javascript-hqx, LGPL 3 or later)
 //   hq3x, hq4x        Maxim Stepin; the cases come from hqx-table.js (js-hqx, a port of hqx's C code, LGPL 2.1 or later), for 3x and 4x
 //   Eagle             Dirk Stevens
@@ -19,11 +20,11 @@
 //   cleanEdge         torcado, the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
 // See wasm/platform/scalers/NOTICE.md for the authors and licences.
 
-export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19 };
+export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22 };
 export const HQ2X = 5;
-/** The hq family: how many times as large the result of one run is.  hq2x makes 2x only; hq3x makes 3x, and 6x by doubling every pixel of its result
- * (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
-export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4 };
+/** The scalers of a fixed output that is not 2x: how many times as large the result of one run is.  hq2x makes 2x only; hq3x and scale3x make 3x, and 6x by
+ * doubling every pixel of their result (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
+export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3 };
 /** The scalers that read the table of their cases from a texture (uHq), and how many rows it has: 256 columns, one case each. */
 export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
@@ -90,6 +91,51 @@ vec4 scale(float sx, float sy) {
       if (eq(B, F) && ne(D, F) && ne(H, F)) { return F; }
     } else {
       if (eq(F, H) && ne(B, H) && ne(D, H)) { return H; }
+    }
+  }
+  return E;
+}
+`;
+
+// Scale3x (AdvMAME3x): the result pixel (sx, sy) of the 3x3 of a pixel E, which is E itself unless B and H differ, D and F differ and the neighbours make
+// the edge the rules of libretro's scale3x.cg say.  E0 E1 E2 / E3 E E5 / E6 E7 E8 are the nine, A B C / D E F / G H I the pixels around E.
+SCALERS.scale3x = `
+vec4 scale(float sx, float sy) {
+  vec4 A = P(-1.0, -1.0);
+  vec4 B = P(0.0, -1.0);
+  vec4 C = P(1.0, -1.0);
+  vec4 D = P(-1.0, 0.0);
+  vec4 E = P(0.0, 0.0);
+  vec4 F = P(1.0, 0.0);
+  vec4 G = P(-1.0, 1.0);
+  vec4 H = P(0.0, 1.0);
+  vec4 I = P(1.0, 1.0);
+  if (eq(B, H) || eq(D, F)) { return E; }
+  bool bd = eq(B, D);
+  bool bf = eq(B, F);
+  bool hd = eq(H, D);
+  bool hf = eq(H, F);
+  if (sy < 0.5) {
+    if (sx < 0.5) {
+      if (bd) { return B; }
+    } else if (sx < 1.5) {
+      if ((bd && ne(E, C)) || (bf && ne(E, A))) { return B; }
+    } else {
+      if (bf) { return B; }
+    }
+  } else if (sy < 1.5) {
+    if (sx < 0.5) {
+      if ((bd && ne(E, G)) || (hd && ne(E, A))) { return D; }
+    } else if (sx > 1.5) {
+      if ((bf && ne(E, I)) || (hf && ne(E, C))) { return F; }
+    }
+  } else {
+    if (sx < 0.5) {
+      if (hd) { return H; }
+    } else if (sx < 1.5) {
+      if ((hd && ne(E, I)) || (hf && ne(E, G))) { return H; }
+    } else {
+      if (hf) { return H; }
     }
   }
   return E;
