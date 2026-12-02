@@ -5,7 +5,7 @@
 //
 //   * it shows and hides the bar: it comes when the pointer is near the bottom edge of the picture (or a finger touches it, or a button of
 //     it has the keyboard focus) and goes a few seconds after the pointer leaves it, unless the panel is open, the pointer is on the bar or
-//     "Keep the game bar visible" is on (the choice is kept in this browser).  While the mouse is captured it stays away.
+//     "Keep game bar visible" is on (the choice is kept in this browser).  While the mouse is captured it stays away.
 //   * it builds the settings panel from the page's own controls: the dropdowns of #settings-model (Scaler, Scale, Renderer, Scanlines,
 //     Frame rate, Controls, Music chip) stay what they are, real <select>s that host.js reads and sets, and the panel lists them: a row
 //     for each, the choice it holds on the right, a click opens the list of its choices (greyed ones stay greyed, as in the dropdown) and a
@@ -13,7 +13,7 @@
 //     Forget data) are rows too and are clicked for you; About opens the text of #help-about and How to play draws the keys and the buttons as they are now (the page has no
 //     title or notes of its own: the picture has the window), and a warning about a browser that keeps nothing shows at the top.  The panel is rebuilt when what it shows changes (the numpad shortcuts and the
 //     page itself change the selects), so it is always what the selects say.
-//   * it sizes the whole of it: the UI size slider of the settings (75 to 200 %, kept in the browser) sets --ui on the frame, which style.css multiplies every size by.
+//   * it sizes the whole of it: the UI Scale slider of the settings (75 to 400 %, kept in the browser) sets --ui on the frame, which style.css multiplies every size by.
 //   * it remaps the keyboard and the mouse: Keyboard keys and Mouse buttons are views of the panel that change the keys of SETUP.INI that the game reads
 //     (setup-ini.js) when it starts; a key is chosen by pressing it, a button's action from a list; the game restarts to use them.
 
@@ -33,37 +33,66 @@ const store = {
 };
 let pinned = store.get(PIN_KEY) === 'pin';
 
-// The UI size of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep the game bar visible).  style.css measures them
+// The UI Scale of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep game bar visible).  style.css measures them
 // all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  Kept in
 // this browser under raptor.ui, so Export data has it with the other settings.
-const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 200, UI_STEP = 5, UI_DEFAULT = 100;
+const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 400, UI_STEP = 5, UI_DEFAULT = 100;
 const clampUi = (v) => {
   const n = Math.round(Number(v) / UI_STEP) * UI_STEP;
   return Number.isFinite(n) ? Math.min(UI_MAX, Math.max(UI_MIN, n)) : UI_DEFAULT;
 };
 let uiPct = clampUi(store.get(UI_KEY) || UI_DEFAULT);
 const uiNow = () => uiPct / 100;
+let uiEff = uiNow();                                            // the size in use: the one chosen, or less when the bar would not fit the window (fitBar)
 let uiTimer = 0;                                                // (the slider applies its value a moment after it is let go of)
 const applyUi = () => frame.style.setProperty('--ui', String(uiNow()));
 applyUi();
-// The frame rate readout of the bar (the FPS counter's In the game bar) gives way when the buttons would not fit beside it: a narrow window, a large UI size.  The
-// buttons are measured with the readout showing; when the last of them is past the picture's edge the bar is tight, and style.css leaves the readout out.
-function fitStats() {
+// The bar has to fit the picture, or the buttons at its right end (Settings, and with it this very slider) cannot be reached.  So, in steps: the frame rate readout
+// of the bar (the FPS counter's In the game bar) leaves when the last button would be past the picture's edge (the class bar-tight, style.css); if the buttons
+// still do not fit, the whole UI is made smaller than the size chosen, just enough (the slider keeps showing the choice, and the size comes back when the window
+// grows).  Measured with the real layout after each step; looked at again when the picture changes size, when the readout's text changes (it is empty at
+// first and its width is that of the number) and when the FPS counter's choice or the UI Scale changes.
+function fitBar() {
   const fr = frame.getBoundingClientRect();
   if (!fr.width) return;                                        // (the picture is not on the page yet)
+  const over = () => $('#b-full').getBoundingClientRect().right > frame.getBoundingClientRect().right - 1;
+  uiEff = uiNow();
+  frame.style.setProperty('--ui', String(uiEff));
   bar.classList.remove('bar-tight');
-  if ($('#b-full').getBoundingClientRect().right > fr.right - 1) bar.classList.add('bar-tight');
+  if (over()) bar.classList.add('bar-tight');
+  for (let i = 0; i < 4 && over() && uiEff > 0.4; i++) {        // (the sizes are not all exactly in proportion: a few steps)
+    const need = $('#b-full').getBoundingClientRect().right - fr.left + 8 * uiEff;     // the width the bar needs: to the last button and its padding
+    uiEff = Math.max(0.4, Math.floor(100 * Math.min(uiEff * 0.99, uiEff * fr.width / need)) / 100);
+    frame.style.setProperty('--ui', String(uiEff));
+  }
+  if (panelOpen()) fitPanel();
 }
-new ResizeObserver(fitStats).observe(frame);
-new MutationObserver(fitStats).observe(frame, { attributes: true, attributeFilter: ['data-fps'] });
+new ResizeObserver(fitBar).observe(frame);
+new MutationObserver(fitBar).observe(frame, { attributes: true, attributeFilter: ['data-fps'] });
+new MutationObserver(fitBar).observe($('#stats'), { childList: true, characterData: true, subtree: true });
 function setUi(pct) {
   uiPct = clampUi(pct);
   store.set(UI_KEY, String(uiPct));
   applyUi();
-  fitStats();
+  fitBar();
   hideTip();                                                    // the bubble would be where the row was
   if (panelOpen()) fitPanel();                                  // the panel is as high as the picture lets it be
 }
+
+// A range input (the volume of the bar, the UI Scale of the settings) is drawn by the stylesheet, so that its track and thumb follow the UI Scale; the filled part of the
+// track is --p, the share of it in percent, which this keeps: when the slider is dragged or moved with the keys (input events) and when the page sets its value
+// (host.js does for the volume), by wrapping the value property of that one input.
+const rangeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function syncRange(r) {
+  const span = Number(r.max) - Number(r.min);
+  r.style.setProperty('--p', `${span > 0 ? (100 * (Number(r.value) - Number(r.min))) / span : 0}%`);
+}
+function watchRange(r) {
+  Object.defineProperty(r, 'value', { configurable: true, get() { return rangeValue.get.call(this); }, set(v) { rangeValue.set.call(this, v); syncRange(this); } });
+  r.addEventListener('input', () => syncRange(r));
+  syncRange(r);
+}
+watchRange($('#volume'));
 
 // ---- showing and hiding the bar ------------------------------------------------------------------------------------------
 let timer = 0, locked = false, dragging = false, overBar = false;
@@ -129,7 +158,7 @@ if (!stage.hidden) show();
 bar.classList.toggle('bar-hidden', !pinned && stage.hidden);
 
 // ---- the settings panel --------------------------------------------------------------------------------------------------
-const SELECTS = ['#video', '#sound', '#controls', '#saved'];   // the sections of the first list (Video: the scaler and what goes with it; Sound; Controls; Saved Data); the rest of the list follows
+const SELECTS = ['#video', '#sound', '#controls', '#interface', '#saved'];   // the sections of the first list (Video: the scaler and what goes with it; Sound; Controls; Saved Data); the rest of the list follows
 const sel = (id) => document.getElementById(id);
 const labelOf = (select) => {
   const span = select.closest('label') && select.closest('label').querySelector('span');
@@ -466,6 +495,19 @@ function describeControls(d) {
   d.push({ kind: 'go', label: 'Mouse buttons', help: 'Choose what the left, right and middle button of the mouse do. Written to SETUP.INI, which the game reads when it starts.', act: () => { view = { label: 'Mouse buttons', bind: 'mouse', parent: view }; render(true); } });
   return d;
 }
+// the User Interface section: the FPS counter, the widescreen filler, the UI Scale of the bar and the menus, and whether the game bar stays visible
+function describeInterface(d) {
+  const fps = sel('fpsshow');
+  if (fps) d.push(selectRow(fps));
+  const wide = sel('b-wide');                           // the button of the bar: its bubble has the explanation
+  if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
+  d.push({
+    kind: 'range', label: 'UI Scale', min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiPct, set: setUi,
+    help: 'How large the game bar, its bubbles and these menus are, from 75% to 400% (double-click the slider to go back to 100%). Kept in this browser, and in Export data.',
+  });
+  d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar stays over the bottom of the picture. Off: it shows when the pointer is near the bottom edge and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
+  return d;
+}
 // the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the SoundFont choice
 function describeSound(d) {
   const chip = sel('chip');
@@ -599,6 +641,7 @@ function describe() {
     if (view.bind === 'howto') { d.push({ kind: 'text', html: howToHtml() }); return d; }
     if (view.bind === 'saved') return describeSaved(d);
     if (view.bind === 'controls') return describeControls(d);
+    if (view.bind === 'interface') return describeInterface(d);
     if (view.bind === 'sound') return describeSound(d);
     if (view.bind === 'keys') return describeKeys(d);
     if (view.bind === 'mouse') return describeMouse(d);
@@ -628,6 +671,10 @@ function describe() {
       d.push({ kind: 'go', label: 'Controls', value: steer ? chosen(steer) : '', help: 'How the ship is steered, and which keys and mouse buttons do what.', act: () => { view = { label: 'Controls', bind: 'controls' }; render(true); } });
       continue;
     }
+    if (id === '#interface') {
+      d.push({ kind: 'go', label: 'User Interface', value: `${uiPct}%`, help: 'How the page looks around the picture: the FPS counter, the widescreen filler, the UI Scale of the game bar and these menus, and whether the game bar stays visible.', act: () => { view = { label: 'User Interface', bind: 'interface' }; render(true); } });
+      continue;
+    }
     if (id === '#saved') {
       const n = setup.saveNames().length;
       d.push({ kind: 'go', label: 'Saved Data', value: n ? `${n} saved ${n === 1 ? 'game' : 'games'}` : 'no saved games', help: 'The games saved in this browser (the pilots), exporting and importing them together with all your settings, and deleting everything the browser keeps: the game files, the saves and the SoundFont.', act: () => { view = { label: 'Saved Data', bind: 'saved' }; render(true); } });
@@ -642,16 +689,6 @@ function describe() {
     if (!select) continue;
     d.push(selectRow(select));
   }
-  d.push({ kind: 'sep' });
-  const fps = sel('fpsshow');
-  if (fps) d.push(selectRow(fps));
-  const wide = sel('b-wide');                           // the button of the bar: its bubble has the explanation
-  if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
-  d.push({
-    kind: 'range', label: 'UI size', min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiPct, set: setUi,
-    help: 'How large the game bar, its bubbles and these menus are, from 75% to 200% (double-click the slider to go back to 100%). Kept in this browser, and in Export data.',
-  });
-  d.push({ kind: 'toggle', label: 'Keep the game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar stays over the bottom of the picture. Off: it shows when the pointer is near the bottom edge and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   const own = sel('b-own');
   if (own && shareware()) { d.push({ kind: 'sep' }); d.push({ kind: 'action', label: own.textContent.trim(), help: own.title, act: () => own.click() }); }
   d.push({ kind: 'sep' });
@@ -683,6 +720,7 @@ function node(item) {
     value.className = 'rv';
     input.type = 'range';
     input.min = item.min; input.max = item.max; input.step = item.step;
+    watchRange(input);
     input.setAttribute('aria-label', item.label);
     const show = (v) => { input.value = v; value.textContent = `${v}%`; input.setAttribute('aria-valuetext', `${v}%`); };
     show(item.get());
@@ -708,7 +746,9 @@ function node(item) {
   }
   if (item.kind === 'toggle') b.setAttribute('aria-checked', String(item.value === 'On'));
   const l = document.createElement('span'); l.className = 'rl'; l.textContent = item.label; b.appendChild(l);
-  if (item.value !== undefined || item.kind === 'go') {            // (a row that opens a text has an empty value: it keeps the arrow at the right edge)
+  if (item.kind === 'toggle') {                                    // a switch, not the words On and Off (the state is aria-checked of the row, which the stylesheet draws)
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.setAttribute('aria-hidden', 'true'); b.appendChild(sw);
+  } else if (item.value !== undefined || item.kind === 'go') {      // (a row that opens a text has an empty value: it keeps the arrow at the right edge)
     const v = document.createElement('span'); v.className = 'rv'; v.textContent = item.value || ''; b.appendChild(v);
   }
   if (item.disabled) b.setAttribute('aria-disabled', 'true');
@@ -746,9 +786,15 @@ function placeBarTip(btn) {
   const tip = btn.querySelector('.tip');
   if (!tip) return;
   const M = 8, fr = frame.getBoundingClientRect();
-  tip.style.maxWidth = `${Math.min(280 * uiNow(), fr.width - 2 * M)}px`;
+  tip.style.maxHeight = ''; tip.style.overflow = '';
+  tip.style.maxWidth = `${Math.min(280 * uiEff, fr.width - 2 * M)}px`;
   tip.style.left = '0px';
-  const b = btn.getBoundingClientRect(), w = tip.offsetWidth;
+  const b = btn.getBoundingClientRect();
+  // a text taller than the room above the button (a long bubble at a large UI Scale in a small window): as wide as the picture, then cut off at its top edge
+  const room = b.top - fr.top - M - parseFloat(getComputedStyle(tip).marginBottom || '0');
+  if (tip.offsetHeight > room) tip.style.maxWidth = `${fr.width - 2 * M}px`;
+  if (tip.offsetHeight > room) { tip.style.maxHeight = `${Math.max(0, room)}px`; tip.style.overflow = 'hidden'; }
+  const w = tip.offsetWidth;
   const left = Math.max(fr.left + M, Math.min(b.left, fr.right - M - w));          // where its left edge goes, in the page
   tip.style.left = `${left - b.left}px`;
   tip.style.transformOrigin = `${b.left + b.width / 2 - left}px 100%`;             // it grows from above the button
