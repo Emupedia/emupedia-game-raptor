@@ -751,14 +751,14 @@ function describeChoice(d) {
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const DIGIT_CAPS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
 // the file (web/keys/NAME.svg) that shows a key, by its KeyboardEvent.code; the keys of the number pad are the set's own keypad-* ones, as on a real pad (the digit with Home, End, the arrows,
-// PgUp ... under it, a double wide 0), but for the "+", which the set draws as a tall key and tools/gen-keycaps.mjs makes one unit high; the keys that are two keys tall on a keyboard (Enter
-// and the keypad's Enter) have none and are drawn as text on a key of the same look
+// PgUp ... under it, a double wide 0, a "+" two keys tall, style.css gives that one its height); the keys that are two keys tall on a keyboard (Enter and the keypad's Enter) have none
+// and are drawn as text on a key of the same look
 const CAP_FILES = {
   Escape: 'ESC', Backspace: 'BACKSPACE', Tab: 'TAB', CapsLock: 'CAPS_LOCK', ShiftLeft: 'SHIFT', ShiftRight: 'SHIFT', ControlLeft: 'CTRL', ControlRight: 'CTRL',
   AltLeft: 'ALT', AltRight: 'ALT', Space: 'SPACE', NumLock: 'num-lock', ScrollLock: 'scroll-lock', Home: 'HOME', End: 'END', PageUp: 'PAGE_UP', PageDown: 'PAGE_DOWN',
   Insert: 'INSERT', Delete: 'DELETE', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Minus: 'MINUS', Equal: 'PLUS', BracketLeft: 'OPEN_BRACKET',
   BracketRight: 'CLOSED_BRACKET', Semicolon: 'SEMICOLON', Quote: 'QUOTES', Backquote: 'BACKTICK', Backslash: 'BACK_SLASH', IntlBackslash: 'BACK_SLASH', Comma: 'COMMA',
-  Period: 'PERIOD', Slash: 'FORWARD_SLASH', NumpadAdd: 'keypad-plus-short', NumpadSubtract: 'keypad-minus', NumpadMultiply: 'keypad-asterix', NumpadDivide: 'keypad-slash', NumpadDecimal: 'keypad-period',
+  Period: 'PERIOD', Slash: 'FORWARD_SLASH', NumpadAdd: 'keypad-plus', NumpadSubtract: 'keypad-minus', NumpadMultiply: 'keypad-asterix', NumpadDivide: 'keypad-slash', NumpadDecimal: 'keypad-period',
 };
 function capFile(code) {
   let m;
@@ -815,7 +815,7 @@ function howToHtml() {
     ? '<section class="how-sec"><h3>Ship computer</h3><ul class="how-keys">' + keyRow(capCode('KeyD', 'D'), 'Choose Delta Sector, the fourth campaign') + '</ul>'
       + '<p class="how-note">The ship computer is the screen before each mission: click a sector, or press D for Delta Sector.</p></section>' : '';
   const pageSec = '<section class="how-sec"><h3>This page</h3><ul class="how-keys compact">'
-    + keyRow(`${capCode('NumpadAdd', 'Num +')}${capCode('NumpadSubtract', 'Num −')}`, 'Next and previous scaler')
+    + keyRow(`<span class="caps stack">${capCode('NumpadSubtract', 'Num −')}${capCode('NumpadAdd', 'Num +')}</span>`, 'Previous and next scaler')       // (the "-" over the tall "+", as on a number pad)
     + keyRow([0, 1, 2, 3].map((n) => capCode(`Numpad${n}`, `Num ${n}`)).join(''), 'Canvas 2D, WebGL, WebGL 2 or WebGPU as the renderer')
     + `${keyRow(capCode('Escape', 'Esc'), 'Lets go of the mouse when Capture mouse has locked it to the game')}</ul>`
     + '<p class="how-note">The bar over the bottom of the picture comes when the pointer is near the bottom edge. Keys and buttons are changed under Controls in the settings.</p></section>';
