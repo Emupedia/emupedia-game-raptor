@@ -704,7 +704,7 @@ static void run_sai(int w, int h, uint32_t *dst, int which)
 
 /* ---- hq2x ----------------------------------------------------------------------------------------- */
 
-/* The colour of the hq2x port's getYUV (y << 16 | u << 8 | v) for a colour, remembered: a picture has few colours (the
+/* The colour of hqx's RGBtoYUV (y << 16 | u << 8 | v) for a colour, remembered: a picture has few colours (the
  * game's palette has 256) and the hq2x cases ask for the same ones over and over.  It is a pure function of the colour,
  * so remembering it does not change a result. */
 typedef struct {
@@ -721,8 +721,10 @@ static const ycolor_t *ycolor(uint32_t c)
     ycolor_t *e = &ycache[(k * 2654435761u) >> 21];
 
     if (!e->valid || e->key != k) {
-        /* the JavaScript reads the red from bits 16-23 and the blue from bits 0-7 here */
-        int hr = (k >> 16) & 255, hg = (k >> 8) & 255, hb = k & 255;
+        /* The pixels are 0xAABBGGRR (a canvas's bytes): the red is in bits 0-7 and the blue in bits 16-23.  The JavaScript this was ported from (and js-hqx)
+         * read them the other way round, which made the colour test see red as blue; hqx's own C code, with its 0x00RRGGBB pixels, reads them as here (the
+         * pictures of the two are the same: wasm/tools/hqx-compare.mjs). */
+        int hr = k & 255, hg = (k >> 8) & 255, hb = (k >> 16) & 255;
 
         e->key = k;
         e->valid = 1;
@@ -738,65 +740,112 @@ static const ycolor_t *ycolor(uint32_t c)
 #define ALPHA(c, sh) ((int64_t)((int32_t)((c) & 0xff000000u) >> (sh)))
 #define ALPHA_OUT(sum) ((uint32_t)(int64_t)(sum) & 0xff000000u)
 
+/* The alpha part of a mix of pixels whose alphas are not all the same, in a function of its own that is never inlined: it is rare (the game's pictures never need it), and
+ * pasted into every one of the thousands of mixes of hq3x and hq4x it was half a megabyte of code. */
+static __attribute__((noinline)) uint32_t Mix3To1_alpha(uint32_t c1, uint32_t c2)
+{
+    return ALPHA_OUT(3 * ALPHA(c1, 2) + ALPHA(c2, 2));
+}
+
 static uint32_t Mix3To1(uint32_t c1, uint32_t c2)
 {
     if (c1 == c2)
         return c1;
     return ((3 * (c1 & 0xff00) + (c2 & 0xff00)) >> 2 & 0xff00)
          | ((3 * (c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 2 & 0xff00ff)
-         | ALPHA_OUT(3 * ALPHA(c1, 2) + ALPHA(c2, 2));
+         | (((((c1) ^ (c2)) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix3To1_alpha(c1, c2));
+}
+
+static __attribute__((noinline)) uint32_t Mix2To1To1_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(2 * ALPHA(c1, 2) + ALPHA(c2, 2) + ALPHA(c3, 2));
 }
 
 static uint32_t Mix2To1To1(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((2 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 2 & 0xff00)
          | ((2 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 2 & 0xff00ff)
-         | ALPHA_OUT(2 * ALPHA(c1, 2) + ALPHA(c2, 2) + ALPHA(c3, 2));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix2To1To1_alpha(c1, c2, c3));
+}
+
+static __attribute__((noinline)) uint32_t Mix4To2To1_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(5 * ALPHA(c1, 3) + 2 * ALPHA(c2, 3) + ALPHA(c3, 3));
 }
 
 static uint32_t Mix4To2To1(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((5 * (c1 & 0xff00) + 2 * (c2 & 0xff00) + (c3 & 0xff00)) >> 3 & 0xff00)
          | ((5 * (c1 & 0xff00ff) + 2 * (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 3 & 0xff00ff)
-         | ALPHA_OUT(5 * ALPHA(c1, 3) + 2 * ALPHA(c2, 3) + ALPHA(c3, 3));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix4To2To1_alpha(c1, c2, c3));
+}
+
+static __attribute__((noinline)) uint32_t Mix6To1To1_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(6 * ALPHA(c1, 3) + ALPHA(c2, 3) + ALPHA(c3, 3));
 }
 
 static uint32_t Mix6To1To1(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((6 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 3 & 0xff00)
          | ((6 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 3 & 0xff00ff)
-         | ALPHA_OUT(6 * ALPHA(c1, 3) + ALPHA(c2, 3) + ALPHA(c3, 3));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix6To1To1_alpha(c1, c2, c3));
+}
+
+static __attribute__((noinline)) uint32_t Mix2To3To3_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(2 * ALPHA(c1, 3) + 3 * ALPHA(c2, 3) + 3 * ALPHA(c3, 3));
 }
 
 static uint32_t Mix2To3To3(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((2 * (c1 & 0xff00) + 3 * (c2 & 0xff00) + 3 * (c3 & 0xff00)) >> 3 & 0xff00)
          | ((2 * (c1 & 0xff00ff) + 3 * (c2 & 0xff00ff) + 3 * (c3 & 0xff00ff)) >> 3 & 0xff00ff)
-         | ALPHA_OUT(2 * ALPHA(c1, 3) + 3 * ALPHA(c2, 3) + 3 * ALPHA(c3, 3));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix2To3To3_alpha(c1, c2, c3));
+}
+
+static __attribute__((noinline)) uint32_t Mix14To1To1_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(14 * ALPHA(c1, 4) + ALPHA(c2, 4) + ALPHA(c3, 4));
 }
 
 static uint32_t Mix14To1To1(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((14 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 4 & 0xff00)
          | ((14 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 4 & 0xff00ff)
-         | ALPHA_OUT(14 * ALPHA(c1, 4) + ALPHA(c2, 4) + ALPHA(c3, 4));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix14To1To1_alpha(c1, c2, c3));
 }
 
 /* The mixes that only hq3x and hq4x use (the Interp3, Interp4, Interp5 and Interp8 of hqx), made like the ones above. */
+static __attribute__((noinline)) uint32_t Mix7To1_alpha(uint32_t c1, uint32_t c2)
+{
+    return ALPHA_OUT(7 * ALPHA(c1, 3) + ALPHA(c2, 3));
+}
+
 static uint32_t Mix7To1(uint32_t c1, uint32_t c2)
 {
     if (c1 == c2)
         return c1;
     return ((7 * (c1 & 0xff00) + (c2 & 0xff00)) >> 3 & 0xff00)
          | ((7 * (c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 3 & 0xff00ff)
-         | ALPHA_OUT(7 * ALPHA(c1, 3) + ALPHA(c2, 3));
+         | (((((c1) ^ (c2)) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix7To1_alpha(c1, c2));
+}
+
+static __attribute__((noinline)) uint32_t Mix2To7To7_alpha(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ALPHA_OUT(2 * ALPHA(c1, 4) + 7 * ALPHA(c2, 4) + 7 * ALPHA(c3, 4));
 }
 
 static uint32_t Mix2To7To7(uint32_t c1, uint32_t c2, uint32_t c3)
 {
     return ((2 * (c1 & 0xff00) + 7 * (c2 & 0xff00) + 7 * (c3 & 0xff00)) >> 4 & 0xff00)
          | ((2 * (c1 & 0xff00ff) + 7 * (c2 & 0xff00ff) + 7 * (c3 & 0xff00ff)) >> 4 & 0xff00ff)
-         | ALPHA_OUT(2 * ALPHA(c1, 4) + 7 * ALPHA(c2, 4) + 7 * ALPHA(c3, 4));
+         | ((((((c1) ^ (c2)) | ((c1) ^ (c3))) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix2To7To7_alpha(c1, c2, c3));
+}
+
+static __attribute__((noinline)) uint32_t Mix1To1_alpha(uint32_t c1, uint32_t c2)
+{
+    return ALPHA_OUT(ALPHA(c1, 1) + ALPHA(c2, 1));
 }
 
 static uint32_t Mix1To1(uint32_t c1, uint32_t c2)
@@ -805,7 +854,12 @@ static uint32_t Mix1To1(uint32_t c1, uint32_t c2)
         return c1;
     return (((c1 & 0xff00) + (c2 & 0xff00)) >> 1 & 0xff00)
          | (((c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 1 & 0xff00ff)
-         | ALPHA_OUT(ALPHA(c1, 1) + ALPHA(c2, 1));
+         | (((((c1) ^ (c2)) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix1To1_alpha(c1, c2));
+}
+
+static __attribute__((noinline)) uint32_t Mix5To3_alpha(uint32_t c1, uint32_t c2)
+{
+    return ALPHA_OUT(5 * ALPHA(c1, 3) + 3 * ALPHA(c2, 3));
 }
 
 static uint32_t Mix5To3(uint32_t c1, uint32_t c2)
@@ -814,98 +868,200 @@ static uint32_t Mix5To3(uint32_t c1, uint32_t c2)
         return c1;
     return ((5 * (c1 & 0xff00) + 3 * (c2 & 0xff00)) >> 3 & 0xff00)
          | ((5 * (c1 & 0xff00ff) + 3 * (c2 & 0xff00ff)) >> 3 & 0xff00ff)
-         | ALPHA_OUT(5 * ALPHA(c1, 3) + 3 * ALPHA(c2, 3));
+         | (((((c1) ^ (c2)) & 0xff000000u) == 0) ? (c1 & 0xff000000u) : Mix5To3_alpha(c1, c2));
 }
 
-static int diff(uint32_t c1, uint32_t c2, int trY, int trU, int trV, int trA)
+/* hqx's thresholds: 48 for y, 7 for u, 6 for v, and 0 for alpha (any other alpha is another colour).  yuv1 and yuv2 are the YUV of c1 and c2 (see yplane). */
+static inline int diffy_opaque(int yuv1, int yuv2, uint32_t c1, uint32_t c2)    /* (the pictures that have no transparency: the alpha is the same) */
 {
-    int yuv1 = ycolor(c1)->hq, yuv2 = ycolor(c2)->hq;
-
-    return abs((yuv1 & 0xff0000) - (yuv2 & 0xff0000)) > trY ||
-           abs((yuv1 & 0xff00) - (yuv2 & 0xff00)) > trU ||
-           abs((yuv1 & 255) - (yuv2 & 255)) > trV ||
-           abs(((int32_t)c1 >> 24) - ((int32_t)c2 >> 24)) > trA;
+    (void)c1;
+    (void)c2;
+    return abs((yuv1 & 0xff0000) - (yuv2 & 0xff0000)) > (48 << 16) ||
+           abs((yuv1 & 0xff00) - (yuv2 & 0xff00)) > (7 << 8) ||
+           abs((yuv1 & 255) - (yuv2 & 255)) > 6;
 }
 
-static void run_hq2x(int width, int height, uint32_t *dp)
+static inline int diffy_alpha(int yuv1, int yuv2, uint32_t c1, uint32_t c2)
 {
-    const int trY = 48 << 16, trU = 7 << 8, trV = 6, trA = 0;
-    const int dpL = 2 * width;
-    int i, j, k, dpIdx;
-    uint32_t w[9];
+    return abs((yuv1 & 0xff0000) - (yuv2 & 0xff0000)) > (48 << 16) ||
+           abs((yuv1 & 0xff00) - (yuv2 & 0xff00)) > (7 << 8) ||
+           abs((yuv1 & 255) - (yuv2 & 255)) > 6 ||
+           ((c1 ^ c2) & 0xff000000u) != 0;
+}
 
-    for (j = 0; j < height; j++) {
-        for (i = next_x(j, 0, width); i < width; i = next_x(j, i + 1, width)) {
-            int pattern = 0, flag = 1;
+/* The YUV of every pixel of the padded picture, worked out once for the picture (a run of the same colour, which is most of a game's picture, costs one comparison):
+ * the colour test used to look the YUV of both colours up again each time it was asked, up to ten times for a pixel. */
+static int yplane[STRIDE * (SC_MAXH + 2 * PAD)];
 
-            dpIdx = j * 2 * dpL + i * 2;
-            w[0] = P(i - 1, j - 1); w[1] = P(i, j - 1); w[2] = P(i + 1, j - 1);
-            w[3] = P(i - 1, j);     w[4] = P(i, j);     w[5] = P(i + 1, j);
-            w[6] = P(i - 1, j + 1); w[7] = P(i, j + 1); w[8] = P(i + 1, j + 1);
-            for (k = 0; k < 9; k++)
-                if (k != 4) {
-                    if (w[k] != w[4] && diff(w[4], w[k], trY, trU, trV, trA))
-                        pattern |= flag;
-                    flag <<= 1;
-                }
-            switch (pattern) {
-#include "hq2x_cases.inc"
-            }
+static void hq_prepare(int h)
+{
+    int n = pad_stride * (h + 2 * PAD), i, lasty = 0;
+    uint32_t last = 0xffffffffu;                       /* (no colour: they are masked to 24 bits) */
+
+    for (i = 0; i < n; i++) {
+        uint32_t c = padbuf[i] & 0xffffffu;
+
+        if (c != last) {
+            last = c;
+            lasty = ycolor(c)->hq;
         }
+        yplane[i] = lasty;
     }
 }
+#define Y(x, y) (yplane[((y) + PAD) * pad_stride + (x) + PAD])
 
-/* ---- hq3x and hq4x -------------------------------------------------------------------------------------- */
+/* the mixes for a picture that has no transparency: the same colours as the ones above, the alpha 0xff */
+static uint32_t Mix3To1_o(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return ((3 * (c1 & 0xff00) + (c2 & 0xff00)) >> 2 & 0xff00)
+         | ((3 * (c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 2 & 0xff00ff)
+         | 0xff000000u;
+}
 
-/* The same as hq2x for a result of 3x3 or 4x4 pixels for each pixel: the 8 neighbours that differ from the centre make the case (the same
- * test, the same bits), and the cases (hq3x_cases.inc, hq4x_cases.inc, made by wasm/tools/gen-hqx.mjs from js-hqx, which is hqx's own
- * tables) say how each pixel of the result is mixed from the nine.  The mixes and the colour test are the ones of hq2x above. */
-#define HQX_PATTERN(n)                                                                          \
-    int pattern = 0, flag = 1;                                                                  \
-                                                                                                \
-    dpIdx = j * (n) * dpL + i * (n);                                                            \
-    w[0] = P(i - 1, j - 1); w[1] = P(i, j - 1); w[2] = P(i + 1, j - 1);                         \
-    w[3] = P(i - 1, j);     w[4] = P(i, j);     w[5] = P(i + 1, j);                             \
-    w[6] = P(i - 1, j + 1); w[7] = P(i, j + 1); w[8] = P(i + 1, j + 1);                         \
-    for (k = 0; k < 9; k++)                                                                     \
-        if (k != 4) {                                                                           \
-            if (w[k] != w[4] && diff(w[4], w[k], trY, trU, trV, trA))                           \
-                pattern |= flag;                                                                \
-            flag <<= 1;                                                                         \
-        }
+static uint32_t Mix2To1To1_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((2 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 2 & 0xff00)
+         | ((2 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 2 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix4To2To1_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((5 * (c1 & 0xff00) + 2 * (c2 & 0xff00) + (c3 & 0xff00)) >> 3 & 0xff00)
+         | ((5 * (c1 & 0xff00ff) + 2 * (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 3 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix6To1To1_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((6 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 3 & 0xff00)
+         | ((6 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 3 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix2To3To3_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((2 * (c1 & 0xff00) + 3 * (c2 & 0xff00) + 3 * (c3 & 0xff00)) >> 3 & 0xff00)
+         | ((2 * (c1 & 0xff00ff) + 3 * (c2 & 0xff00ff) + 3 * (c3 & 0xff00ff)) >> 3 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix14To1To1_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((14 * (c1 & 0xff00) + (c2 & 0xff00) + (c3 & 0xff00)) >> 4 & 0xff00)
+         | ((14 * (c1 & 0xff00ff) + (c2 & 0xff00ff) + (c3 & 0xff00ff)) >> 4 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix7To1_o(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return ((7 * (c1 & 0xff00) + (c2 & 0xff00)) >> 3 & 0xff00)
+         | ((7 * (c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 3 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix2To7To7_o(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((2 * (c1 & 0xff00) + 7 * (c2 & 0xff00) + 7 * (c3 & 0xff00)) >> 4 & 0xff00)
+         | ((2 * (c1 & 0xff00ff) + 7 * (c2 & 0xff00ff) + 7 * (c3 & 0xff00ff)) >> 4 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix1To1_o(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return (((c1 & 0xff00) + (c2 & 0xff00)) >> 1 & 0xff00)
+         | (((c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 1 & 0xff00ff)
+         | 0xff000000u;
+}
+
+static uint32_t Mix5To3_o(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return ((5 * (c1 & 0xff00) + 3 * (c2 & 0xff00)) >> 3 & 0xff00)
+         | ((5 * (c1 & 0xff00ff) + 3 * (c2 & 0xff00ff)) >> 3 & 0xff00ff)
+         | 0xff000000u;
+}
+
+/* Whether no pixel of the picture is transparent in any way: its alpha byte is 0xff everywhere (the game's pictures are).  Then the mixes and the colour test need not look at alpha. */
+static int hq_opaque(int h)
+{
+    int n = pad_stride * (h + 2 * PAD), i;
+    uint32_t all = 0xffffffffu;
+
+    for (i = 0; i < n; i++)
+        all &= padbuf[i];
+    return (all >> 24) == 0xff;
+}
+
+/* The runners, once for each kind of picture.  (A macro that the include undefines is defined again before the second pass.) */
+#define Mix3To1 Mix3To1_o
+#define Mix2To1To1 Mix2To1To1_o
+#define Mix4To2To1 Mix4To2To1_o
+#define Mix6To1To1 Mix6To1To1_o
+#define Mix2To3To3 Mix2To3To3_o
+#define Mix14To1To1 Mix14To1To1_o
+#define Mix7To1 Mix7To1_o
+#define Mix2To7To7 Mix2To7To7_o
+#define Mix1To1 Mix1To1_o
+#define Mix5To3 Mix5To3_o
+#define HQ_DIFFY diffy_opaque
+#define RUN2 run_hq2x_opaque
+#define RUN3 run_hq3x_opaque
+#define RUN4 run_hq4x_opaque
+#include "hq_run.inc"
+#undef Mix3To1
+#undef Mix2To1To1
+#undef Mix4To2To1
+#undef Mix6To1To1
+#undef Mix2To3To3
+#undef Mix14To1To1
+#undef Mix7To1
+#undef Mix2To7To7
+#undef Mix1To1
+#undef Mix5To3
+#undef HQ_DIFFY
+#undef RUN2
+#undef RUN3
+#undef RUN4
+#define HQ_ALL
+#define HQ_DIFFY diffy_alpha
+#define RUN2 run_hq2x_alpha
+#define RUN3 run_hq3x_alpha
+#define RUN4 run_hq4x_alpha
+#include "hq_run.inc"
+#undef HQ_ALL
+#undef HQ_DIFFY
+#undef RUN2
+#undef RUN3
+#undef RUN4
+
+/* hq2x has a runner for pictures without transparency (the game's), which is a third faster; hq3x and hq4x have one only: a copy of them would add half a megabyte to the module for a seventh of the time. */
+static void run_hq2x(int width, int height, uint32_t *dp)
+{
+    hq_prepare(height);
+    if (hq_opaque(height))
+        run_hq2x_opaque(width, height, dp);
+    else
+        run_hq2x_alpha(width, height, dp);
+}
 
 static void run_hq3x(int width, int height, uint32_t *dp)
 {
-    const int trY = 48 << 16, trU = 7 << 8, trV = 6, trA = 0;
-    const int dpL = 3 * width;
-    int i, j, k, dpIdx;
-    uint32_t w[9];
-
-    for (j = 0; j < height; j++) {
-        for (i = next_x(j, 0, width); i < width; i = next_x(j, i + 1, width)) {
-            HQX_PATTERN(3)
-            switch (pattern) {
-#include "hq3x_cases.inc"
-            }
-        }
-    }
+    hq_prepare(height);
+    run_hq3x_alpha(width, height, dp);
 }
 
 static void run_hq4x(int width, int height, uint32_t *dp)
 {
-    const int trY = 48 << 16, trU = 7 << 8, trV = 6, trA = 0;
-    const int dpL = 4 * width;
-    int i, j, k, dpIdx;
-    uint32_t w[9];
-
-    for (j = 0; j < height; j++) {
-        for (i = next_x(j, 0, width); i < width; i = next_x(j, i + 1, width)) {
-            HQX_PATTERN(4)
-            switch (pattern) {
-#include "hq4x_cases.inc"
-            }
-        }
-    }
+    hq_prepare(height);
+    run_hq4x_alpha(width, height, dp);
 }
 
 /* ---- cleanEdge -------------------------------------------------------------------------------------------- */

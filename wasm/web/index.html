@@ -18,7 +18,7 @@
       </div>
       <div id="drop" class="drop" tabindex="0">
         <p class="big">Or drop your own Raptor game folder here, for the full game</p>
-        <p class="hint">The registered v1.2 data: <code>FILE0000.GLB</code> to <code>FILE0004.GLB</code> and <code>FILE_ID.DIZ</code> (the game checks it when it starts), plus <code>SETUP.INI</code> and <code>CHAR*.FIL</code> if you have them. Picking the whole folder is easiest. Nothing is uploaded; the files are kept in this browser's storage so you only do this once.</p>
+        <p class="hint">The registered game's data (version 1.2, or the older 1.0 and 1.1): <code>FILE0000.GLB</code> to <code>FILE0004.GLB</code> and <code>FILE_ID.DIZ</code> (the game checks it when it starts), plus <code>SETUP.INI</code> and <code>CHAR*.FIL</code> if you have them. Picking the whole folder is easiest. Nothing is uploaded; the files are kept in this browser's storage so you only do this once.</p>
         <div class="row">
           <label class="btn primary">Choose folder<input id="pick-dir" type="file" webkitdirectory multiple hidden></label>
           <label class="btn">Choose files<input id="pick-files" type="file" multiple accept=".glb,.ini,.diz,.fil" hidden></label>
@@ -42,7 +42,7 @@
         </div>
         <!-- The bar over the bottom of the picture (web/bar.js shows it when the pointer is near the bottom edge and hides it a few seconds later). -->
         <div id="bar" class="bar bar-hidden" role="toolbar" aria-label="Game controls">
-          <img class="bar-logo" src="emupedia-logo.png" width="22" height="22" alt="Emupedia" draggable="false">
+          <a id="b-logo" class="bb logo" href="https://emupedia.net/beta/emuos/" target="_blank" rel="noopener" aria-label="Emupedia Recomp Shell 1.0"><img class="bar-logo" src="emupedia-logo.png" width="22" height="22" alt="" draggable="false"><span class="tip"><b class="tip-label">Emupedia Recomp Shell 1.0</b><span class="tip-help">Opens emupedia.net</span></span></a>
           <button id="b-capture" type="button" class="bb" aria-pressed="false" aria-label="Capture mouse"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 2.5v7.5M6 10h12"/></svg><span class="tip"><b class="tip-label">Capture mouse</b><span class="tip-help">Lock the pointer to the game; Esc releases it</span></span></button>
           <button id="b-wide" type="button" class="bb" aria-pressed="false" aria-label="Widescreen filler"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5.5" width="20" height="13" rx="2"/><path d="M6.5 12h11M9 9.5L6.5 12 9 14.5M15 9.5l2.5 2.5-2.5 2.5"/></svg><span class="tip"><b class="tip-label">Widescreen filler</b><span class="tip-help">A 16:9 stage. The picture keeps its own shape in the middle and a blurred copy of it fills the sides.</span></span></button>
           <button id="b-aspect" type="button" class="bb" aria-label="Shape"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7.5 9H11M7.5 9v3.5M16.5 15H13M16.5 15v-3.5"/></svg><span class="tip"><b class="tip-label"><span class="tip-dyn">Shape: 16:10 (square pixels)</span></b><span class="tip-help">Original monitors showed 320x200 at 4:3 (tall pixels). Click to cycle: 4:3, 16:10 square pixels, stretch to fill the window.</span></span></button>
@@ -52,7 +52,7 @@
             <button id="b-sound" type="button" class="bb plain" aria-pressed="true" aria-label="Sound: on"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><g class="ic-on"><path d="M16.5 9a4.2 4.2 0 0 1 0 6M19 6.2a8 8 0 0 1 0 11.6"/></g><g class="ic-off"><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></g></svg><span class="tip"><b class="tip-label"><span class="tip-dyn">Sound: on</span></b><span class="tip-help">Mute or unmute the game's music and effects</span></span></button>
             <input id="volume" class="vol" type="range" min="0" max="100" value="80" aria-label="Volume" title="Volume">
           </div>
-          <button id="b-settings" type="button" class="bb" aria-haspopup="menu" aria-expanded="false" aria-controls="bar-panel" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.27 4.50 L10.61 2.10 L13.39 2.10 L13.73 4.50 L16.08 5.47 L18.02 4.01 L19.99 5.98 L18.53 7.92 L19.50 10.27 L21.90 10.61 L21.90 13.39 L19.50 13.73 L18.53 16.08 L19.99 18.02 L18.02 19.99 L16.08 18.53 L13.73 19.50 L13.39 21.90 L10.61 21.90 L10.27 19.50 L7.92 18.53 L5.98 19.99 L4.01 18.02 L5.47 16.08 L4.50 13.73 L2.10 13.39 L2.10 10.61 L4.50 10.27 L5.47 7.92 L4.01 5.98 L5.98 4.01 L7.92 5.47 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.1"/></svg><span class="tip"><b class="tip-label">Settings</b><span class="tip-help">Video (scaler, scale, shape, renderer, scanlines, frame rate), Sound (music chip, SoundFont), Controls (steering, keys, mouse buttons), User Interface (FPS counter, widescreen filler, UI Scale, the game bar), Saved Data (game saves, export and import, forget data), and About, with how to play.</span></span></button>
+          <button id="b-settings" type="button" class="bb" aria-haspopup="menu" aria-expanded="false" aria-controls="bar-panel" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.27 4.50 L10.61 2.10 L13.39 2.10 L13.73 4.50 L16.08 5.47 L18.02 4.01 L19.99 5.98 L18.53 7.92 L19.50 10.27 L21.90 10.61 L21.90 13.39 L19.50 13.73 L18.53 16.08 L19.99 18.02 L18.02 19.99 L16.08 18.53 L13.73 19.50 L13.39 21.90 L10.61 21.90 L10.27 19.50 L7.92 18.53 L5.98 19.99 L4.01 18.02 L5.47 16.08 L4.50 13.73 L2.10 13.39 L2.10 10.61 L4.50 10.27 L5.47 7.92 L4.01 5.98 L5.98 4.01 L7.92 5.47 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.1"/></svg><span class="tip"><b class="tip-label">Settings</b><span class="tip-help">Game (Delta Sector, with Cheats, Easter eggs and Saved Data: game saves, export and import, forget data), Controls (steering, keys, mouse buttons), Sound (volume, mute, music, Load SoundFont), Video (scaler, scale, shape, renderer, scanlines, frame rate), User Interface (FPS counter, widescreen filler, UI Scale, the game bar), How to play, and About.</span></span></button>
           <button id="b-full" type="button" class="bb" aria-label="Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g class="ic-enter"><path d="M4 9.5V4h5.5M20 9.5V4h-5.5M4 14.5V20h5.5M20 14.5V20h-5.5"/></g><g class="ic-exit"><path d="M9.5 4v5.5H4M14.5 4v5.5H20M9.5 20v-5.5H4M14.5 20v-5.5H20"/></g></svg><span class="tip"><b class="tip-label">Fullscreen</b><span class="tip-help">Shows the game over the whole screen, with this bar. In Chromium Esc then goes to the game (it asks whether to abort a mission): hold it to leave fullscreen.</span></span></button>
           <div id="bar-panel" class="pop" role="menu" aria-label="Settings" hidden></div>
         </div>
@@ -153,9 +153,9 @@
           <span>FPS counter</span>
           <select id="fpsshow" aria-label="FPS counter">
             <option value="off" data-help="No frame rate counter anywhere: not over the picture and not in the game bar.">Off</option>
-            <option value="bar" data-help="The number only in the game bar, at its right end, while the bar is showing (a bar too narrow for it, in a small window at a large UI Scale, leaves it out). Nothing over the picture.">In the game bar</option>
+            <option value="bar" data-help="The number only in the game bar, at its right end, while the bar is showing (a bar too narrow for it, in a small window at a large UI Scale, leaves it out). Nothing over the picture. The default.">In the game bar</option>
             <option value="tl" data-help="The counter in the top left corner of the picture.">Top left</option>
-            <option value="tr" data-help="The counter in the top right corner of the picture. The default.">Top right</option>
+            <option value="tr" data-help="The counter in the top right corner of the picture.">Top right</option>
             <option value="bl" data-help="The counter in the bottom left corner of the picture, just above where the bar comes.">Bottom left</option>
             <option value="br" data-help="The counter in the bottom right corner of the picture, just above where the bar comes.">Bottom right</option>
           </select>
@@ -168,19 +168,19 @@
           </select>
         </label>
         <label class="pick" title="Which OPL (AdLib / Sound Blaster) chip emulation, or a SoundFont synth, plays the music. It can be changed while a song plays, to compare them: notes that are sounding at that moment restart from their attack, and everything else carries on.">
-          <span>Music chip</span>
-          <select id="chip" aria-label="Music chip emulation">
+          <span>Music</span>
+          <select id="chip" aria-label="Music: the chip or synthesiser that plays it">
             <option value="0" data-help="Nuked OPL2 Lite: a model of the Yamaha YM3812 (AdLib, Sound Blaster) chip the game's music was written for, mono, with the chip's lossy output. The default.">Nuked OPL2 Lite (YM3812)</option>
             <option value="1" data-help="Nuked OPL3: a model of the YMF262 (Sound Blaster 16) chip in its OPL2-compatible mode; upstream's current code.">Nuked OPL3 (YMF262)</option>
             <option value="3" data-help="An older copy of Nuked OPL3: the same register writes give slightly different samples.">Nuked OPL3 (older copy)</option>
             <option value="2" data-help="This page's own floating-point OPL2 model, its first synthesiser, kept for comparison.">Own model (floating point)</option>
-            <option value="4" disabled data-help="A General MIDI SoundFont (.sf2) played by TinySoundFont. Needs a SoundFont: pick one with SoundFont… just above, in Sound.">SoundFont (TinySoundFont): choose a .sf2 first</option>
+            <option value="4" disabled data-help="A General MIDI SoundFont (.sf2) played by TinySoundFont. Needs a SoundFont: load one with Load SoundFont… just above, in Sound.">SoundFont (TinySoundFont.sf2): load one first</option>
           </select>
         </label>
         <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
         <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the whole playfield is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid, the information bar stays still). Needs a Smooth frame rate.">Sub-pixel scroll</button>
         <input id="pick-import" type="file" accept=".zip,.fil,.ini,.json,.sf2" multiple hidden>
-        <label class="btn" title="A General MIDI SoundFont (.sf2) for the SoundFont choice. It is kept in this browser; nothing is uploaded.">SoundFont…<input id="pick-sf" type="file" accept=".sf2" hidden></label>
+        <label class="btn" title="A General MIDI SoundFont (.sf2) for the SoundFont choice. It is kept in this browser; nothing is uploaded.">Load SoundFont…<input id="pick-sf" type="file" accept=".sf2" hidden></label>
         <button id="b-own" class="btn" title="Play the full game with your own game files instead" data-only="shareware">Use my own game files</button>
         <button id="b-forget" class="btn danger" title="Delete the game files and saves stored in this browser">Forget data</button>
         <!-- Texts the settings panel shows (web/bar.js) and host.js says in a toast. -->
@@ -190,7 +190,7 @@
             <img class="about-logo" src="raptor-icon.png" width="88" height="88" alt="Raptor: Call of the Shadows">
             <h3>Raptor: Call of the Shadows</h3>
             <p>A vertically scrolling shoot 'em up for MS-DOS, made by Cygnus Studios and published by Apogee in 1994. You fly a mercenary pilot's fighter from mission to mission and spend what you earn on new weapons and equipment before the next one.</p>
-            <p>This page runs the reconstructed DOS sources of the game (version 1.2), compiled to WebAssembly. Your game data and your settings stay in this browser.</p>
+            <p>This page runs the reconstructed DOS sources of the game (version <span data-game-version>1.2</span>), compiled to WebAssembly. Your game data and your settings stay in this browser.</p>
             <p data-only="shareware">Shareware, episode 1: Raptor: Call of the Shadows is an Apogee game. The full game has more episodes and needs your own copy.</p>
           </section>
           <section class="about-block" data-about="emupedia">

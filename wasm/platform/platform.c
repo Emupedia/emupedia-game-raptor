@@ -139,6 +139,7 @@ unsigned char wasm_vga_aperture[65536];   /* stands in for segment 0xA000 */
 unsigned char wasm_text_vram[8192];       /* stands in for segment 0xB800 */
 unsigned char wasm_vga_pal[768];          /* 6-bit DAC */
 int           wasm_quick_fades;           /* option: skip palette loads that change nothing (see patches.mjs) */
+int           wasm_godmode_start;         /* option: the game starts in its god mode (the original reads the S_HOST variable; see patches.mjs) */
 
 static unsigned dac_r_idx, dac_r_sub, dac_w_idx, dac_w_sub;
 static unsigned palette_sets;               /* writes to the DAC index port: one per GFX_SetPalette */
@@ -223,6 +224,7 @@ static int clampi(int v, int lo, int hi)
 }
 static void       cfg_init(void);
 static int        cfg_done;
+extern int        wasm_egg_bday, wasm_egg_secret, wasm_egg_taiwan, wasm_egg_backspace;     /* the Easter eggs: defined below, with their functions */
 
 int int386x(int intno, const union REGS *in, union REGS *out, struct SREGS *seg)
 {
@@ -436,6 +438,11 @@ static void cfg_init(void)
     max_presents = getenv_int("RAPTOR_MAX_PRESENTS", 600);
     max_vsec = getenv_int("RAPTOR_MAX_VSEC", 120);
     wasm_quick_fades = getenv_int("RAPTOR_QUICK_FADES", 0);
+    wasm_godmode_start = getenv_int("RAPTOR_GODMODE", 0);
+    wasm_egg_bday = getenv_int("RAPTOR_BDAY", -1);
+    wasm_egg_secret = getenv_int("RAPTOR_EGG_SECRET", 0);
+    wasm_egg_taiwan = getenv_int("RAPTOR_TAIWAN", 0);
+    wasm_egg_backspace = !getenv_int("RAPTOR_NO_BACKSPACE", 0);
 #endif
 
     if (getenv_str("RAPTOR_DUMP", buf, sizeof buf)) {
@@ -478,6 +485,67 @@ static void cfg_init(void)
         }
     }
     atexit(print_summary);
+}
+
+/* What main() in RAP.C starts with (see patches.mjs): the page's choice, set before the game starts (wasm_set_godmode in web_host.c), or in the
+ * headless build RAPTOR_GODMODE=1.  The environment is read here, on the first call, because main() runs before anything else reads it. */
+int wasm_godmode_get(void)
+{
+#ifndef RAPTOR_WEB
+    if (!cfg_done)
+        cfg_init();
+#endif
+    return wasm_godmode_start;
+}
+
+/* The Easter eggs of the page (the Easter eggs section; see patches.mjs).  The page sets them before the game starts and, but for the Taiwan edition, at
+ * any time while it runs; the headless build reads RAPTOR_BDAY, RAPTOR_EGG_SECRET, RAPTOR_TAIWAN and RAPTOR_NO_BACKSPACE. */
+int wasm_egg_bday      = -1;   /* -1: by the date, as the game does; -2: none; 0 to 5: the birthday of that developer (bday[] in RAP.C) */
+int wasm_egg_secret    = 0;    /* the ship computer opens the secret enemies without the light code */
+int wasm_egg_taiwan    = 0;    /* the game starts as the Taiwan edition (read as it starts) */
+int wasm_egg_backspace = 1;    /* the Backspace cheat of the registered game, which the original always has */
+
+extern int bday_num;
+extern int bday_flag;
+static int egg_cal_num = -1, egg_cal_flag, egg_cal_known;     /* what the date made of them, as RAP_Bday left them */
+
+/* Puts the chosen birthday where the game looks for it (bday_num: the exit scream and the Apogee screen; bday_flag: Scott Host's, the secret enemies). */
+void wasm_egg_birthday_apply(void)
+{
+    if (!egg_cal_known)
+        return;                                   /* the game has not worked the date out yet: it will, and then applies the choice */
+    if (wasm_egg_bday == -1) {
+        bday_num = egg_cal_num;
+        bday_flag = egg_cal_flag;
+    } else if (wasm_egg_bday < 0) {
+        bday_num = -1;
+        bday_flag = 0;
+    } else {
+        bday_num = wasm_egg_bday;
+        bday_flag = wasm_egg_bday == 0;
+    }
+}
+
+/* Called by main() in RAP.C right after RAP_Bday() has looked at the date. */
+void wasm_egg_birthday_start(void)
+{
+#ifndef RAPTOR_WEB
+    if (!cfg_done)
+        cfg_init();
+#endif
+    egg_cal_num = bday_num;
+    egg_cal_flag = bday_flag;
+    egg_cal_known = 1;
+    wasm_egg_birthday_apply();
+}
+
+int wasm_egg_taiwan_get(void)
+{
+#ifndef RAPTOR_WEB
+    if (!cfg_done)
+        cfg_init();
+#endif
+    return wasm_egg_taiwan;
 }
 
 /* Delivers a PC set-1 scancode (bit 7 = break) exactly like IRQ1 would. */

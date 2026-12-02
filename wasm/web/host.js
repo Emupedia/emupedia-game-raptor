@@ -15,6 +15,8 @@ import { createGLRenderer } from './gl-renderer.js';
 import { SCALER_IDS, SCALER_OUT } from './scaler-shaders.js';
 import { packDepixelGraph } from './depixel-graph.js';
 import { passDefinition, scalesOf, SCALE_CHOICES } from './scaler-passes.js';
+import { buildDeltaArchive, deltaSignature, archiveSignature } from './delta.js';
+import { adaptLayout } from './glb.js';
 
 const W = 320, H = 200;
 const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
@@ -32,6 +34,9 @@ const SHAREWARE_FILES = ['FILE0000.GLB', 'FILE0001.GLB'];
 const SHAREWARE_SAVE_PREFIX = 'sw/';
 // A General MIDI SoundFont the player gave the page, for the "SoundFont" music choice (kept in the same store).
 const SOUNDFONT_KEY = 'app/soundfont.sf2';
+// The Delta Sector archive made from the game files (delta.js), kept in the same store so that it is made once.  Not a game file, not a save: it is not exported.
+const DELTA_KEY = 'app/delta.glb';
+let deltaStored = null;            // from the store, read at start; the one kept now
 let soundfontBytes = null;           // from the store, read at start
 let edition = 'registered';           // or 'shareware'; decided before the module is loaded
 // Each module comes in two builds that differ only in how the game's busy-wait
@@ -40,7 +45,14 @@ let edition = 'registered';           // or 'shareware'; decided before the modu
 const requested = new URLSearchParams(location.search).get('build');
 const VARIANT = /^[\w.-]+$/.test(requested || '') ? requested
   : typeof WebAssembly.Suspending === 'function' ? 'jspi' : 'asyncify';
-const moduleDir = () => `raptor/${edition}/${VARIANT}/`;
+// The game version to run: 1.0, 1.1 or 1.2 (the last), each its own module because the three differ in code (SOURCE has the three, told apart
+// by APPVER_RAPREV).  The Version row of the Game settings chooses it (kept as raptor.version, read before the module is loaded, so a change reloads the page); ?version=1.0 forces
+// one without keeping it.  The data are those of 1.2 (the only ones there are on most machines) or of 1.0 and 1.1: see adaptLayout in glb.js.
+const GAME_VERSIONS = ['1.0', '1.1', '1.2'];
+const askedVersion = new URLSearchParams(location.search).get('version');
+const gameVersion = GAME_VERSIONS.includes(askedVersion) ? askedVersion : (() => { try { const v = localStorage.getItem('raptor.version'); return GAME_VERSIONS.includes(v) ? v : '1.2'; } catch { return '1.2'; } })();
+let dataLayout = 'full';              // 'full' (the archives of 1.2), 'older' (those of 1.0 and 1.1, which got the four items they lack), or 'unknown'
+const moduleDir = () => `raptor/${edition}/${gameVersion}/${VARIANT}/`;
 
 // Same defaults the retail SETUP program writes (Control=1 is the mouse; 0 would be the keyboard, 2 a joystick); the game
 // refuses to start without a SETUP.INI.
@@ -100,6 +112,21 @@ const prefs = {
   get(key, dflt) { try { const v = localStorage.getItem(`raptor.${key}`); return v === null ? dflt : v; } catch { return dflt; } },
   set(key, value) { try { localStorage.setItem(`raptor.${key}`, value); } catch { /* private mode etc. */ } },
 };
+
+// The Easter eggs section of the settings (bar.js): [the number wasm_set_egg knows it by, what the game does without a choice].  bday: -1 the birthday of the date,
+// -2 none, 0 to 5 a developer; the others 0 or 1.  Kept here, given to the game as it starts and, but for the Taiwan edition, whenever they change.
+const EGGS = { bday: [0, -1], secret: [1, 0], taiwan: [2, 0] };
+const DEATH_RAY_ID = 3;                             // the same call, for the Backspace cheat of the Cheats section (raptor.deathray, on unless turned off)
+const eggGet = (key) => {
+  const n = Number(prefs.get(`egg.${key}`, String(EGGS[key][1])));
+  const ok = Number.isInteger(n) && (key === 'bday' ? n >= -2 && n <= 5 : n === 0 || n === 1);
+  return ok ? n : EGGS[key][1];
+};
+let eggTaiwanRunning = false;                       // whether this run of the game started as the Taiwan edition
+// The Taiwan edition is made of what version 1.2 has (the code of INTRO_Taiwan, and the notice, its palette and the other logo, the four items of 1.2's archives): it is offered when
+// the game that runs is 1.2 and its archives are 1.2's.
+const taiwanOk = () => gameVersion === '1.2' && dataLayout === 'full';
+const taiwanReason = () => (gameVersion !== '1.2' ? `Only version 1.2 has the Taiwan edition, and this is version ${gameVersion}.` : 'The Taiwan edition needs its notice and logo from the game files of version 1.2, and these are older ones.');
 
 // ---- log ---------------------------------------------------------------------
 // Everything the page and the game say (the game's own output too) goes to the browser's console, with [raptor] in front.
@@ -220,9 +247,9 @@ const SCALERS = {
 };
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
 const C_FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
-// What a new browser gets: ScaleFX at 3x with fake scanlines (every other row black, 100%).  A browser whose renderer cannot run ScaleFX (the 2D
-// canvas, or a card without float render targets) gets the plain pixels it had before instead (see applyRenderer); the choices are only kept once made.
-const DEFAULT_SCALING = 'scalefx', DEFAULT_SCALE = 3, DEFAULT_SCAN = 'fake100';
+// What a new browser gets: xBRZ at 2x with the soft CRT scanlines.  A browser whose renderer cannot run xBRZ (the 2D
+// canvas) gets the plain pixels it had before instead (see applyRenderer); the choices are only kept once made.
+const DEFAULT_SCALING = 'xbrz', DEFAULT_SCALE = 2, DEFAULT_SCAN = 'crt';
 let defaultScaling = prefs.get('scaling', '') === '';
 let scaling = prefs.get('scaling', DEFAULT_SCALING);
 // the Scale dropdown: how many times as large as the picture the scaler makes its result (2x, 3x, 4x, 6x, 8x).  What the choice before it called
@@ -316,9 +343,9 @@ let maskDrawn = '';                                     // which mode and size t
 
 // Frame rate: 0 draws what the game presents (23.3 fps in a mission); otherwise the pictures in between are drawn too, with
 // every object at a place between its old and its new position (wasm/platform/interp.c), at most this many a second.
-// The FPS counter over the picture: 'off' or the corner (tl, tr, bl, br); the top right until the player chooses.
-let fpsCorner = prefs.get('fpscorner', 'tr');
-if (!['off', 'bar', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'tr';
+// The FPS counter: 'off', 'bar' (in the game bar) or the corner of the picture (tl, tr, bl, br); in the bar until the player chooses.
+let fpsCorner = prefs.get('fpscorner', 'bar');
+if (!['off', 'bar', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'bar';
 let smoothFps = Number(prefs.get('smooth', '1000'));
 if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
 let nextDraw = 0, drawn = 0;               // nextDraw: when the next smooth picture is due (frameLoop); drawn: pictures drawn since the last statistics update (the depixelizer worker's, for the frame rate readout)
@@ -386,6 +413,36 @@ async function playShareware() {
 // shareware game's under a prefix so the two never overwrite or read each other.
 const saveKey = (name) => (edition === 'shareware' ? SHAREWARE_SAVE_PREFIX : '') + name;
 
+// Delta Sector, the community fourth campaign (delta.js): made from the player's own game files and put into the game's folder as FILE0005.GLB, which the
+// game finds because it looks for six archives.  It is the registered game's only (the shareware game has one episode) and it can be turned off in the settings
+// (raptor.delta, read when the game starts).  The archive is made once and kept in the browser's storage (DELTA_KEY): a kept one is used when the signature it
+// carries is the one of the game files in hand, and it is made again, and kept, only when there is none or the game files are others.  `delta` is what the
+// settings panel shows of it: 'on', 'off' or 'unavailable' (with the reason).
+let delta = { state: 'off' };
+async function addDelta(FS, files) {
+  if (edition !== 'registered') return { state: 'unavailable', reason: 'Delta Sector needs the registered game.' };
+  if (gameVersion !== '1.2') return { state: 'unavailable', reason: `Delta Sector is made for version 1.2 of the game, and this is version ${gameVersion}. Choose version 1.2 under Game, Version.` };
+  if (dataLayout !== 'full') return { state: 'unavailable', reason: 'Delta Sector is made from the game files of version 1.2, and these are older ones.' };
+  if (prefs.get('delta', '1') !== '1') return { state: 'off' };
+  if (files.has('FILE0005.GLB')) return { state: 'unavailable', reason: 'Your game files already include a FILE0005.GLB.' };
+  try {
+    const t0 = performance.now();
+    const signature = deltaSignature(files);                      // throws when a registered file is missing
+    let how = 'the archive kept in this browser';
+    if (!deltaStored || archiveSignature(deltaStored) !== signature) {
+      deltaStored = buildDeltaArchive(files, signature);
+      how = `made from the game files in ${Math.round(performance.now() - t0)} ms`;
+      try { await store.put(DELTA_KEY, deltaStored); how += ' and kept in this browser'; } catch (e) { storageProblem(e); }
+    }
+    FS.writeFile('/game/FILE0005.GLB', deltaStored);
+    log(`Delta Sector: ${how}`);
+    return { state: 'on' };
+  } catch (e) {
+    log(`Delta Sector is not available: ${(e && e.message) || e}`, true);
+    return { state: 'unavailable', reason: String((e && e.message) || e) };
+  }
+}
+
 async function boot(files, which = 'registered') {
   edition = which;
   document.body.dataset.edition = which;
@@ -405,11 +462,17 @@ async function boot(files, which = 'registered') {
     return;
   }
 
+  // the game is built with the item numbers of the 1.2 archives: an older archive gets the four items it lacks (in this copy of the bytes, never in the browser's storage)
+  dataLayout = adaptLayout(files);
+  document.body.dataset.version = gameVersion;
+  log(`Game version ${gameVersion}, ${edition} edition${dataLayout === 'older' ? ', on game files of an older version (FILE0000 and FILE0001 given the four items that 1.2 added)' : ''}`);
+
   const FS = M.FS;
   FS.mkdir('/game');
   FS.chdir('/game');
   for (const [name, bytes] of files) FS.writeFile(`/game/${name}`, bytes);
   if (!files.has('SETUP.INI')) FS.writeFile('/game/SETUP.INI', DEFAULT_SETUP);
+  delta = await addDelta(FS, files);
 
   makeCaseInsensitive(FS, FS.lookupPath('/game').node);
   updateControlUi();
@@ -422,6 +485,21 @@ async function boot(files, which = 'registered') {
       try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
     },
     reload: () => location.reload(),
+    delta: () => ({ ...delta, wanted: prefs.get('delta', '1') === '1' }),
+    setDelta: (on) => prefs.set('delta', on ? '1' : '0'),
+    god: () => prefs.get('god', '0') === '1',
+    setGod: (on) => { prefs.set('god', on ? '1' : '0'); if (M) M._wasm_set_godmode(on ? 1 : 0); },       // at once, also in the middle of a mission
+    eggs: () => ({ bday: eggGet('bday'), secret: eggGet('secret') === 1, taiwan: taiwanOk() && eggGet('taiwan') === 1, taiwanRunning: eggTaiwanRunning, taiwanWhy: taiwanOk() ? '' : taiwanReason() }),
+    version: () => ({ version: gameVersion, versions: GAME_VERSIONS, data: dataLayout, forced: !!askedVersion }),
+    setVersion: (v) => { if (GAME_VERSIONS.includes(v)) { prefs.set('version', v); location.reload(); } },
+    deathRay: () => prefs.get('deathray', '1') === '1',
+    setDeathRay: (on) => { prefs.set('deathray', on ? '1' : '0'); if (M) M._wasm_set_egg(DEATH_RAY_ID, on ? 1 : 0); },       // at once, also in the middle of a mission
+    setEgg: (key, value) => {
+      if (!EGGS[key]) return;
+      const n = typeof value === 'boolean' ? (value ? 1 : 0) : value;
+      prefs.set(`egg.${key}`, String(n));
+      if (M) M._wasm_set_egg(EGGS[key][0], n);                                                         // at once, but for the Taiwan edition (read as the game starts)
+    },
     saveNames: () => M.FS.readdir('/game').filter((n) => /^CHAR\d{4}\.FIL$/.test(n)).sort(),
     saveBytes: (name) => M.FS.readFile(`/game/${name}`),
     soundfont: () => soundfontBytes,
@@ -442,6 +520,10 @@ async function boot(files, which = 'registered') {
   palPtr = M._wasm_get_pal();
   textPtr = M._wasm_get_text();
   M._wasm_set_option(0, quickFades ? 1 : 0);
+  M._wasm_set_godmode(prefs.get('god', '0') === '1' ? 1 : 0);      // the Cheats section: read by the game as it starts
+  for (const key of Object.keys(EGGS)) M._wasm_set_egg(EGGS[key][0], key === 'taiwan' && !taiwanOk() ? 0 : eggGet(key));      // the Easter eggs section: the same
+  M._wasm_set_egg(DEATH_RAY_ID, prefs.get('deathray', '1') === '1' ? 1 : 0);
+  eggTaiwanRunning = taiwanOk() && eggGet('taiwan') === 1;
 
   sound = new Sound(M, { volume, muted, log });
   await sound.start(files.get('FILE0000.GLB'));
@@ -1246,7 +1328,7 @@ function updateControlUi() {
 }
 el.control.addEventListener('change', async () => {
   const want = el.control.value;
-  if (!M || !confirm(`Restart the game to steer with ${want === '1' ? 'the mouse' : 'the keyboard'}? Progress in the current mission is lost.`)) {
+  if (!M) {                                          // (the settings panel has asked already: the game restarts to steer the other way)
     el.control.value = shownControl;
     return;
   }
@@ -1262,11 +1344,11 @@ el.control.addEventListener('change', async () => {
 let chip = Number(prefs.get('chip', '0'));
 if (![0, 1, 2, 3, 4].includes(chip)) chip = 0;
 let soundfontLabel = '';             // where the loaded SoundFont came from, '' = none
-const CHIP_SF_NONE = 'SoundFont (TinySoundFont): choose a .sf2 first';
+const CHIP_SF_NONE = 'SoundFont (TinySoundFont.sf2): load one first';
 function updateChipUi() {
   const opt = [...el.chip.options].find((o) => o.value === '4');
   opt.disabled = !soundfontLabel;
-  opt.textContent = soundfontLabel ? `SoundFont (TinySoundFont, ${soundfontLabel})` : CHIP_SF_NONE;
+  opt.textContent = soundfontLabel ? 'SoundFont (TinySoundFont.sf2)' : CHIP_SF_NONE;
   el.chip.value = String(chip === 4 && !soundfontLabel ? 0 : chip);
 }
 // Starts the chosen chip in the module.  A remembered SoundFont choice waits for a SoundFont.
@@ -1285,7 +1367,7 @@ async function devSoundFont() {
 }
 async function prepareSoundFont() {
   let bytes = soundfontBytes, from = 'kept in this browser';
-  if (!bytes) { bytes = await devSoundFont(); from = 'from the dev server'; }
+  if (!bytes) { bytes = await devSoundFont(); from = 'SoundFont.sf2'; }
   if (!bytes) return;
   if (sound.loadSoundFont(bytes)) {
     soundfontLabel = from;
@@ -1648,6 +1730,8 @@ addEventListener('drop', (e) => e.preventDefault());
   for (const key of [...stored.keys()]) if (key.startsWith(SHAREWARE_SAVE_PREFIX)) stored.delete(key);
   soundfontBytes = stored.get(SOUNDFONT_KEY) || null;     // not a game file either
   stored.delete(SOUNDFONT_KEY);
+  deltaStored = stored.get(DELTA_KEY) || null;            // nor is the Delta Sector archive (addDelta)
+  stored.delete(DELTA_KEY);
 
   window.__raptor = {   // debugging / automated tests
     get module() { return M; }, get running() { return running; },

@@ -674,9 +674,9 @@ vec4 scale(float sx, float sy) {${SAI_NEIGHBOURS}
 // hq2x: the 8 neighbours that differ from the centre make the case (0..255), the table says what each of the four pixels is made of
 const HQ_COMMON = `
 vec3 hqyuv(vec4 c) {
-  float hr = c.b;
+  float hr = c.r;
   float hg = c.g;
-  float hb = c.r;
+  float hb = c.b;
   float y = floor((299.0 * hr + 587.0 * hg + 114.0 * hb + 0.5) / 1000.0);
   float u = floor((-169.0 * hr - 331.0 * hg + 500.0 * hb + 128000.0 + 0.5) / 1000.0);
   float v = floor((500.0 * hr - 419.0 * hg - 81.0 * hb + 128000.0 + 0.5) / 1000.0);
