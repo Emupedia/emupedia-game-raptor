@@ -190,7 +190,7 @@ they took on a VGA card.
   left it; it stays while the pointer is on it, while the settings are open, and when *Keep the bar visible* (in the settings, remembered per
   browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
   to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
-  (the F1 help), and only the buttons, the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it.
+  (the F1 help), and only the buttons, the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
   The **settings** (the gear) are a panel above the bar with a row for each of *Scaler*, *Scale*, *Renderer*, *Scanlines*, *Frame rate*,
   *FPS counter*, *Controls* and *Music chip*, each showing its choice, then *Keyboard keys* and *Mouse buttons*; a row opens the list of that dropdown's choices (greyed ones stay greyed, a tick marks the
   current one, the list stays open so scalers can be compared one after the other, and the arrow at the top goes back), then *Quick fades*,

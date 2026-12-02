@@ -32,14 +32,22 @@ const store = {
 let pinned = store.get(PIN_KEY) === 'pin';
 
 // ---- showing and hiding the bar ------------------------------------------------------------------------------------------
-let timer = 0, locked = false, dragging = false;
+let timer = 0, locked = false, dragging = false, overBar = false;
 const panelOpen = () => !panel.hidden;
+
+// The pointer is on the bar (anywhere in its rectangle, the gaps between the buttons too, which take no mouse events): the mouse cursor, which the
+// game's picture hides because the game draws its own, is shown there (the class bar-cursor of the frame, see style.css), and the bar stays while it is.
+function setOverBar(on) {
+  if (on === overBar) return;
+  overBar = on;
+  frame.classList.toggle('bar-cursor', on);
+}
 
 function hide() {
   // (the pointer on a button of the bar, the panel or the keyboard in them keep it; :hover is on the bar while it is on one of them, though the bar
   // itself takes no mouse events; a look again in half a second, as nothing tells us when it leaves)
   if (pinned) return;
-  if (dragging || panelOpen() || bar.matches(':focus-within') || bar.matches(':hover')) { clearTimeout(timer); timer = setTimeout(hide, 500); return; }
+  if (dragging || overBar || panelOpen() || bar.matches(':focus-within') || bar.matches(':hover')) { clearTimeout(timer); timer = setTimeout(hide, 500); return; }
   bar.classList.add('bar-hidden');
 }
 function show(ms = SHOW_MS) {
@@ -58,16 +66,18 @@ addEventListener('pointerup', () => { if (dragging) { dragging = false; show(); 
 
 // the pointer near the bottom edge of the picture; a finger or a pen anywhere on it
 addEventListener('pointermove', (e) => {
-  if (locked || stage.hidden) return;
+  if (locked || stage.hidden) { setOverBar(false); return; }
   const r = frame.getBoundingClientRect();
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { setOverBar(false); return; }
+  setOverBar(r.bottom - e.clientY <= bar.offsetHeight);
   if (r.bottom - e.clientY <= bar.offsetHeight + 4) show();
 }, { passive: true });
+frame.addEventListener('pointerleave', () => setOverBar(false));
 frame.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !locked) show(); }, { passive: true });
 
 document.addEventListener('pointerlockchange', () => {
   locked = !!document.pointerLockElement;
-  if (locked) { closePanel(false); clearTimeout(timer); bar.classList.add('bar-hidden'); } else show();
+  if (locked) { setOverBar(false); closePanel(false); clearTimeout(timer); bar.classList.add('bar-hidden'); } else show();
 });
 document.addEventListener('fullscreenchange', () => { show(); if (panelOpen()) fitPanel(); });
 new MutationObserver(() => { if (!stage.hidden) show(); }).observe(stage, { attributes: true, attributeFilter: ['hidden'] });
