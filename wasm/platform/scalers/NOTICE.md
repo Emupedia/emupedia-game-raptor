@@ -19,9 +19,13 @@ same pictures and compares every output pixel.
 | hq2x | Maxim Stepin | javascript-hqx <https://github.com/Eliastik/javascript-hqx> (the minified copy in scalepix), Copyright 2003 Maxim Stepin, 2010 Cameron Zemek, 2011 Tamme Schichler, 2012 A. Eduardo Garcia, 2013 Kevin Kwok | LGPL 3 or later |
 | Eagle | Dirk Stevens (the Eagle engine, 1990s; the rule is a published, simple one: a corner takes the colour of the three pixels around it when they agree) | written from that definition in `scalers.c` (`run_eagle`) | the repository's |
 | 2xSaI, Super 2xSaI, Super Eagle | Derek Liauw Kie Fa ("Kreed"), 1999 to 2001 | `src/gui/render_templates_sai.h` of DOSBox (the checkout at `dosbox-wasm.git/vendor/dosbox`), Copyright 2002-2010 The DOSBox Team; `run_sai` in `scalers.c` is a translation of it | GPL 2 or later (the DOSBox header says so) |
+| cleanEdge | torcado, "cleanEdge, a pixel art upscaling algorithm for clean rotations" (<https://torcado.com/cleanEdge/>) | the shader of the gist <https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329> (`cleanEdge.gdshader` / `cleanEdge-shadertoy.glsl`), Copyright (c) 2022 torcado; `run_cleanedge` in `scalers.c` and the cleanEdge shader of `wasm/web/scaler-shaders.js` are translations of it; `wasm/tools/cleanedge-original.glsl` is the unchanged Shadertoy version, kept for the check of the ports | MIT |
+| xBRZ | Zenju (xBRZ) | the "xbrz-freescale" shader of libretro's common-shaders (<https://github.com/libretro/common-shaders>, `xbrz/shaders/xbrz-freescale.cg`: "4xBRZ shader - Copyright (C) 2014-2016 DeSmuME team", with Hyllian's xBR vertex code and texel mapping, Copyright (C) 2011/2016 Hyllian); the shader in `wasm/web/scaler-shaders.js` is a translation of it for a result of any whole number of times the picture (the positions of the result pixels and the scale of the blend come from the factor; 2x is the original's 4xBRZ shader's rules at the scale 2; the alpha channel goes into its distances and tests, which makes no difference for an opaque picture); it exists only as a shader (WebGL, WebGL 2, WebGPU) | GPL 2 or later (the DeSmuME header), MIT for Hyllian's part |
+| Super-xBR | Hyllian (sergiogdb@gmail.com), "Super-xBR", 2015 | the passes `super-xbr-pass0.cg`, `-pass1.cg` and `-pass2.cg` of libretro's common-shaders (<https://github.com/libretro/common-shaders>, `xbr/shaders/super-xbr`), "Copyright (c) 2015 Hyllian", with the default parameters of the presets `super-xbr-2p` and `super-xbr-3p-smoother` (their last pass, `custom-jinc2-sharper`, is not used: the sharp step of the page resamples); `wasm/web/scaler-passes.js` is a line by line translation of them into the dialect of the shaders (premultiplied alpha added); it exists only as a shader (WebGL, WebGL 2, WebGPU) | MIT |
+| ScaleFX | Sp00kyFox (ScaleFX@web.de), "ScaleFX", 2016 | the passes `scalefx-pass0.cg` to `scalefx-pass4.cg` and the preset `scalefx.cgp` of libretro's common-shaders (<https://github.com/libretro/common-shaders>, `scalefx/shaders`), "Copyright (c) 2016 Sp00kyFox - ScaleFX@web.de" (MIT), with the default parameters of their `#pragma parameter` lines; `wasm/web/scaler-passes.js` is a line by line translation of them into the dialect of the shaders (boolean vectors as floats of 0 or 1; the metric of the first pass looks at alpha too, which changes nothing for an opaque picture); it exists only as a shader (WebGL, WebGL 2, WebGPU; it needs float render targets) | MIT |
 | Depixelizing Pixel Art | Johannes Kopf and Dani Lischinski, "Depixelizing Pixel Art", SIGGRAPH 2011 (<https://johanneskopf.de/publications/pixelart/>) | `depixel.c` follows function by function Jimb Esser's JavaScript port depixel-js (<https://github.com/Jimbly/depixel-js>, MIT per its README and `package.json`), which is in turn a port of Felix Kreuzer's GPU version "Depixelizing Pixel Art on GPUs", 2014 (<https://github.com/falichs/Depixelizing-Pixel-Art-on-GPUs>, MIT per depixel-js's README) | MIT |
 
-The pieces under the MIT license (the scalepix ones, xBR and the depixelizer; the depixelizer is a port of code that carries the line
+The pieces under the MIT license (the scalepix ones, xBR, Super-xBR, ScaleFX, cleanEdge and the depixelizer; the depixelizer is a port of code that carries the line
 "Copyright (c) 2015 Felix Kreuzer ... This source is subject to the MIT License" in its source headers, and depixel-js, which
 Jimb Esser says in its README and `package.json` is MIT as well, has no copyright line of its own):
 
@@ -58,6 +62,16 @@ which only the test builds, includes DOSBox's header at test time and does not c
 
 The repository is "GPL version 2 or newer" (`orig-doc/README.md`), so the combination can be conveyed
 under version 3 of the GPL; a build for a place that needs GPL 2 only has to leave `hq2x` out.
+
+The shader versions of the scalers (`wasm/web/scaler-shaders.js`, run by the WebGL, WebGL 2 and WebGPU renderers) are translations of the C
+versions in this folder and have the licences of the C versions they come from (xBRZ, Super-xBR and ScaleFX have no C version: their rows above are their licences): EPX, MMPX, bilinear, xBR and cleanEdge MIT (the same notices apply),
+HQ2x LGPL 3 or later (`wasm/web/hq2x-table.js` is generated from `hq2x_cases.inc` by `wasm/tools/gen-hq2x-table.mjs`; the mixing and the
+colour test in the shader follow the JavaScript port of hqx), the 2xSaI family GPL 2 or later, Eagle as above.
+
+The rendering stage of the GPU renderers (`wasm/web/depixel-shaders.js`) is a translation of `gauss_rasterize` and `build_cell_segments` of
+`depixel.c` into GLSL and WGSL and has its licence (MIT; depixel-js by Jimb Esser after Felix Kreuzer's GPU version).  Kreuzer's checkout
+(<https://github.com/falichs/Depixelizing-Pixel-Art-on-GPUs>, `shaders/GaussRasterizer/GaussRasterizer.frag`, `src/CellGraphBuilder.cpp`: "Copyright (c) 2015
+Felix Kreuzer ... subject to the MIT License") was the reference for how the stages and the data between them are laid out; no code is copied from it.
 
 What differs from depixel-js, on purpose: nothing in the output (46 pictures at 2x, and 9 each at 1x, 3x and 4x, are identical pixel for pixel).
 The code is C, with static arrays instead of
