@@ -37,6 +37,7 @@
       <div id="frame" class="frame">
         <canvas id="backdrop" width="64" height="40" aria-hidden="true"></canvas>
         <canvas id="screen" width="320" height="200" tabindex="0" aria-label="Raptor game screen"></canvas>
+        <canvas id="scanmask" aria-hidden="true"></canvas>
         <div id="overlay" class="overlay" hidden>
           <h2 id="overlay-title">Game ended</h2>
           <pre id="overlay-text"></pre>
@@ -57,12 +58,41 @@
             <option value="1000">Smooth (display rate)</option>
           </select>
         </label>
-        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses).">
+        <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the whole playfield is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid, the information bar stays still). Needs a Smooth frame rate.">Sub-pixel scroll</button>
+        <label class="pick" title="How the 320x200 picture is enlarged. Pixelated: nearest pixels, hard edges. Smooth scaling: the browser enlarges it bilinearly, soft. Sharp scaling: drawn first with nearest pixels at a whole multiple of 320x200, then smoothed down to the window, so pixels stay crisp without shimmering (the method skynettx/raptor uses). The pixel-art scalers (MMPX, EPX, xBR, HQ2x, bilinear: the algorithms of quadplay's scalepix) first enlarge the picture 2x by their own rules, rounding corners and diagonals instead of copying pixels, and then go through the same sharp step. MMPX and EPX only use colours of the picture; xBR can blend edges; HQ2x and the bilinear ones make new colours.">
           <span>Scaling</span>
           <select id="scaling" aria-label="Scaling">
-            <option value="pixel">Pixelated (nearest)</option>
-            <option value="smooth">Smooth scaling</option>
-            <option value="sharp">Sharp scaling</option>
+            <optgroup label="Browser filters">
+              <option value="pixel">Pixelated (nearest)</option>
+              <option value="smooth">Smooth scaling</option>
+              <option value="sharp">Sharp scaling</option>
+            </optgroup>
+            <optgroup label="Pixel-art scalers (2x, then sharp)">
+              <option value="mmpx">MMPX</option>
+              <option value="epx">EPX (Scale2x)</option>
+              <option value="xbr">xBR</option>
+              <option value="xbra">xBR, blended edges</option>
+              <option value="hq2x">HQ2x</option>
+              <option value="bilinear">Bilinear 2x</option>
+              <option value="ubilinear">Unbiased bilinear 2x</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="pick" title="Scanlines over the picture. CRT scanlines: a dark gap in the lower part of every row of the game's picture, drawn into the picture at a finer grid (it stays still while the ground scrolls). Fake scanlines: every other row of your screen is made black as a mask on top of whatever is shown, at 50, 75 or 100% strength. With aperture grille: the same, plus vertical red, green and blue stripes as on a Trinitron tube, at the same strength.">
+          <span>Scanlines</span>
+          <select id="scan" aria-label="Scanlines">
+            <option value="off">Off</option>
+            <option value="crt">CRT scanlines (soft)</option>
+            <optgroup label="Fake scanlines (every other row black)">
+              <option value="fake50">Fake scanlines 50%</option>
+              <option value="fake75">Fake scanlines 75%</option>
+              <option value="fake100">Fake scanlines 100%</option>
+            </optgroup>
+            <optgroup label="Scanlines with aperture grille">
+              <option value="grille50">Aperture grille 50%</option>
+              <option value="grille75">Aperture grille 75%</option>
+              <option value="grille100">Aperture grille 100%</option>
+            </optgroup>
           </select>
         </label>
         <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
