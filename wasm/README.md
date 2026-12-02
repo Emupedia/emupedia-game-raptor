@@ -90,7 +90,11 @@ Controls: the game's own. The game reads `Control=` of `SETUP.INI` when it start
 fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`). The
 **Controls** choice on the page rewrites that line and restarts the game. "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
-cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). F11
+cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). The
+game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
+hopped 15 times a second however fast the mouse moved (the SDL ports of the game redraw it at every
+refresh instead); `patches.mjs` starts it at 140, the game's own timer rate, and a menu now repaints
+at the speed of the mouse (about 127 pictures a second against 14.5 measured before). F11
 and F12 stay with the browser and never reach the game (any key press skips a cutscene), keys are
 released when the tab loses focus or is hidden, and in fullscreen (Chromium) Esc reaches the
 game's "Abort Mission?" instead of leaving fullscreen: hold it to leave.
@@ -123,6 +127,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
 | `platform/platform.c` | Emulated hardware: VGA DAC and a 70 Hz retrace bit, keyboard controller + IRQ1 vector, INT 10h/33h (mouse driver position and callback), DPMI memory, and the timer-service scheduler. |
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
+| `platform/scalers/` | The pixel-art scalers of the Scaling dropdown (EPX, MMPX, xBR, HQ2x, bilinear): C ports of the JavaScript in quadplay's `tools/scalepix.html`, `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares them with that JavaScript, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
@@ -172,8 +177,8 @@ they took on a VGA card.
   canvas on every animation frame (a CRT scans out continuously). A cheap hash
   of the VGA contents skips the conversion and upload when nothing changed, which
   matters on a 144 Hz display showing a 23 fps game. "Shape" cycles 4:3 (the
-  original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels, and
-  stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
+  original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
+  of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
 * **Scaling** (a dropdown, remembered per browser) is how the 320x200 picture is enlarged:
   *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
@@ -184,14 +189,77 @@ they took on a VGA card.
   1016x634 shown makes 1280x800; capped at 12x and 20x), and the browser then smooths that
   down to fit, which keeps pixels crisp without the shimmer of pixelated at odd sizes. The
   canvas follows the window, shape and fullscreen changes.
+  - **Pixel-art scalers** (the second group of the dropdown) start from Sharp scaling: the
+    320x200 picture is first enlarged 2x by one of the algorithms of quadplay's `scalepix`,
+    which rounds corners and diagonals instead of copying pixels, and the 640x400 result is
+    then drawn with nearest pixels onto a canvas that is a whole multiple of it (an even
+    multiple of 320x200) and smoothed down by the browser. *MMPX* (Morgan McGuire and Mara
+    Gagiu, JCGT 2021: keeps square corners and handles 2:1 slopes, built for small sprites and
+    fonts) and *EPX / Scale2x* (Eric Johnston, Andrea Mazzoleni) only use colours of the
+    picture; *xBR* (Hyllian) too, or with blended edges (*xBR, blended edges*: the
+    antialias switch of scalepix); *HQ2x* (Maxim Stepin) and the two *bilinear 2x* versions
+    (scalepix's, shifted half a pixel, and the unbiased one that is averaged with the
+    picture) make new colours. scalepix's "nearest" is Sharp scaling itself, and its half-size
+    scalers shrink and have no use here.
+  - The scalers are C in the module (`platform/scalers/scalers.c`), not JavaScript, because
+    they run for every picture at the display rate. Each is meant to give the very same
+    pixels as the JavaScript it comes from, and `node wasm/tools/scaler-test.mjs` checks
+    that: all seven were identical on 61 pictures (random pictures of few colours at odd
+    sizes, drawn ones with transparency and half-transparent pixels, and 14 frames of the
+    game's own demo missions). The information bar of the sub-pixel scroll goes through the
+    same scaler on its own, with transparency, once per game tick.
+  - A slot of the module remembers its last picture and, when the next is mostly the same
+    (the ground between two frames of a tick), works out only the 8-pixel tiles within three
+    pixels of a change, which gives the same result as doing it all (the test checks that
+    too). Measured in a demo mission in the browser, median per picture: EPX 0.4 ms,
+    unbiased bilinear 0.5 ms, MMPX 1.1 ms (mean 1.6), HQ2x 1.3 ms (mean 2.0), xBR 5.4 ms
+    (mean 11.7; 30 ms in one picture of ten, when the ground steps). With Smooth (display rate) at 144 Hz
+    everything but xBR kept up (144 pictures a second; xBR about 72). The page also does not
+    make pictures so often that it spends more than two thirds of its time on them (the game
+    runs on the same thread), so a slow scaler means fewer pictures, not a slower game. In
+    Node, outside the incremental path, a picture costs 0.6 / 3 / 11 / 5 ms (EPX / MMPX / xBR /
+    HQ2x).
+  - What is not here: xBR's 3x and 4x, which the same JavaScript has but scalepix does not use,
+    and any GPU path. The reference JavaScript is read from your own `quadplay.git` checkout
+    when the test is run; it is not copied into this repository, but the code ported from it
+    is (see `NOTICE.md`; HQ2x is LGPL 3 or later, the others MIT).
+* **Scanlines** (a dropdown, remembered per browser, off by default; the old on/off button's
+  "on" became the first choice):
+  - *CRT scanlines (soft)* draw a dark gap in the lower part of every row of the game's picture
+    over the finished picture, as a CRT showed it. They are drawn on the big canvas (at least
+    4 canvas rows to a game row, so the lines line up with the game's rows at any size), after
+    the playfield has been moved by the sub-pixel scroll, so the lines stay where they are while
+    the ground slides under them. The browser's smoothing is turned on for them whatever the
+    Scaling choice, or the lines would come out uneven.
+  - *Fake scanlines 50 / 75 / 100 %* make every other row of your screen black, at that
+    strength, as a mask over whatever is shown. *Aperture grille 50 / 75 / 100 %* are the same
+    scanlines plus the vertical red, green and blue stripes of a Trinitron-type tube at the same
+    strength: three columns that let their own colour through and darken the other two to
+    (1 - strength) of it, so at 100 % each column shows one primary only and the picture is a
+    third as bright. These two kinds are not drawn into the picture. They are an overlay canvas
+    over it, with one pixel for each pixel of your screen (its size is the picture's size
+    in device pixels, rounded down; it follows the window, fullscreen, Shape and Widescreen),
+    filled with a repeating 1x2 or 3x2 pixel tile and blended by multiplication (CSS
+    `mix-blend-mode`), so a row is exactly one pixel at any zoom, nothing is scaled or smoothed,
+    it costs nothing per frame and the mouse goes through it. The thread that suggested them
+    (petrockblock's "scanlines fullscreen without border", about RetroArch overlays) makes the
+    same point: an overlay has to be made for the screen's own resolution, or the lines
+    come out uneven. It says nothing about the pattern itself, only that the samples were
+    made at 100, 75 and 50 % opacity, so the stripes' colours here are this port's own reading.
+  - Checked in a browser: the overlay's pixels are the tile's (rows 255 / 128 / 64 / 0 for the
+    three strengths, columns 255/128/128, 128/255/128, 128/128/255 for the 50 % grille), it
+    stays within one pixel of the picture through Widescreen, every Shape and window sizes from
+    800 to 1500 px wide, and a mission runs at the same 144 pictures a second with it on. The
+    pixel density of a high-DPI screen (device pixel ratio above 1) and fullscreen were not
+    tried: the code takes both into account, and no test here had either.
 * **Widescreen** (a button, remembered per browser) makes the stage 16:9: the picture keeps
   its own shape (4:3 or 16:10) in the middle and a blurred, darkened copy of it fills the
   sides, the way raptor-web presents the game. The copy is a 64x40 canvas the page draws
   from the picture each time it changes and the browser blurs; fullscreen uses the whole
   screen whatever its shape. "Stretch to fill" shows no sides, by definition.
-* **Frame rate** (a dropdown, remembered per browser, Original by default) draws more than
-  the game's 23.3 pictures a second during a mission: *Smooth 60 fps*, *120 fps* or *display
-  rate*. The game logic is untouched and presents when it always did; this is the
+* **Frame rate** (a dropdown, remembered per browser, *Smooth (display rate)* by default) draws
+  more than the game's 23.3 pictures a second during a mission: *Smooth 60 fps*, *120 fps*
+  or *display rate*; *Original (23 fps)* shows only what the game presents. The game logic is untouched and presents when it always did; this is the
   frame interpolation of raptor-web (`interp.cpp` there). `platform/interp.c` records, for
   every game tick, the drawing calls (sprites, shaded shapes, tiles, shadows, flames, lines,
   boxes) with the identity of the object that made each one, matches them with the previous
@@ -212,12 +280,59 @@ they took on a VGA card.
   - A picture costs about 0.04 ms in the module; the page's colour conversion and painting
     cost more. In the browser the recording found about 100 to 170 operations a tick, 88 % of
     them matched with the previous tick.
-  - Not done: the ground scrolls one whole game pixel per tick, so it still moves in
-    steps while the sprites move smoothly (raptor-web shifts the playfield by a fraction of a
-    pixel when scaling it up and keeps the HUD in a layer of its own); the recorded drawing
-    calls point at the game's sprite data, which the game could in principle free before a
-    redraw (it never did in the demo missions run here); nobody has played a whole mission
-    this way.
+  - **Sub-pixel scroll** (a button, on by default, remembered per browser; it needs a Smooth
+    frame rate): the ground moves one whole game pixel per tick, which would still show as
+    steps while everything else moves smoothly, and the original picture has no finer grid.
+    So, as raptor-web does, the module draws the playfield (every recorded call that is not
+    the information bar) at whole pixels, `shift` = (pixels the ground moves per tick,
+    counted from the tiles that matched, 0 to 2) x alpha, at most 1, higher than it should be,
+    and the page draws the playfield part of the picture (columns 16 to 303) again on a canvas
+    that is a whole multiple of 320x200, lower by `shift` of a game pixel (to a quarter or
+    finer, the canvas is at least 4 rows per game row high); every object comes out at
+    its interpolated place plus the fraction, ground and sprites alike. The information bar
+    is built as a layer of its own (the calls between `INTERP_Overlay(1)` and `(0)` in `RAP.C`,
+    drawn over 0 and over 255 on the module's side, the pixels that came out the same are the
+    bar's) and the page puts it over the shifted playfield, so it does not move with the
+    ground. While the screen shakes the picture is made whole, without the layers. With
+    Smooth *scaling* the browser enlarges the canvas bilinearly, with the others by nearest
+    pixels; the first row of the playfield shows the unmoved picture's row while the rest is
+    lower.
+  - Check of the layers: `RAPTOR_INTERP_CHECK=1` also puts the layered picture together the
+    way the page does at alpha = 1 and compares it with the game's picture: over 5,400 mission
+    ticks no pixel differs, except where air shadows (`SHADOW_Draw` projects them in
+    perspective from the middle of the screen) and the flames (`FLAME_Up/Down` work their
+    shading steps out from the height left after clipping at the top or bottom edge) landed:
+    those depend on the exact row they are drawn at, so their edge pixels may differ by one
+    row's worth in between ticks (they are excluded from the check). In the browser the
+    ground profile of consecutive pictures at display rate moved by 2 canvas rows (half a game
+    pixel) a picture, steadily, where without it 0 and 4 alternated.
+  - **Sprite memory** (a bug found by a user, 2026-12-02: pressing Esc in a mission, then
+    "garbled stuff and a black screen"): the recorded drawing calls point at the game's sprite
+    data, and when a mission ends the game frees it and loads other graphics over it, so redrawing
+    the last tick read rubbish and finally outside memory (`RuntimeError: memory access out of
+    bounds` in `wasm_interp_render`). Because a trap in the middle of a redraw leaves the
+    game's drawing buffers swapped for the redraw's, the game then drew into those and the
+    screen stayed black for good. Three defences now: `patches.mjs` calls `INTERP_Reset()`
+    when the mission loop ends and at each dialog the mission opens (help, pause, exit, abort),
+    so the recorded ticks are dropped before anything is freed; every recorded picture
+    keeps a fingerprint of its first 24 bytes (size and first line), compared before each
+    redraw, and a picture whose memory has changed makes the redraw give up (the page shows
+    the game's own screen until two new ticks are recorded); and the page catches a trap
+    in the redraw, puts the game's buffers back (`wasm_interp_recover`) and restores the stack.
+  - **Recording across a redraw**: the redraw used to turn recording off and leave it off,
+    so a tick the game was suspended in the middle of (the retrace waits of the mega bomb's
+    flash do that) was never completed and the interpolation went on showing an old tick
+    while the game ran on: on screen that was a stutter for a second after a bomb, while the
+    game itself kept its 23 frames a second (measured through a bomb flash with a test hook:
+    22 to 25 game frames a second all the time). It now restores the state it found.
+  - **The fps figure** beside the buttons counts the game's own frames. It used to count
+    every picture put through `TILE_DisplayScreen`, the redraws included, and read about 167 with
+    the frame rate on Smooth; interpolated pictures no longer count (`wasm_present_quiet`).
+  - Not done: the display rate is paced by the browser's animation frames, so when the game's
+    tick comes late the last picture is held for a frame (the alpha is capped at 1); nobody
+    has played a whole mission this way. A test-only build hook (`RAPTOR_TEST_BOMB=1 node
+    wasm/build.mjs ...`, then `module._wasm_test_set_bomb(1)` in the page) sets off the bomb's
+    flash and shake without a bomb in the ship; no normal build has it.
 * **Fades and "Quick fades"**: the original fades the palette in up to 128 steps,
   one per screen refresh (`INTRO.C`, `MOVIE.C`: `GFX_FadeOut(..., 100..128)`),
   i.e. up to 1.8 s, including dim pictures fading to black that look like nothing
@@ -340,8 +455,14 @@ would otherwise alias wasm linear memory.
   linearly from their 11025 Hz samples, which is smoother than the reference's
   sample-and-hold.
 * **Joystick/gamepad**: port 0x201 reports no joystick.
-* **Pointer lock** is implemented but untested: the embedded browser pane used for
-  development refuses it ("root document not valid for pointer lock").
+* **Pointer lock** (Capture mouse) is still untested against a real lock: the embedded browser
+  pane refuses it ("root document not valid for pointer lock") and so does headless Chromium. A
+  user found that with it on no click fired: the pointer-down handler called `setPointerCapture`
+  first, which throws `InvalidStateError` while the pointer is locked (pointer lock takes priority;
+  [Chromium's code review](https://codereview.chromium.org/2807433003), the Pointer Events spec),
+  so the button press was never passed on. It is now passed on first and the capture is
+  skipped while locked or wrapped in `try`. Checked only with the lock faked (the lock element
+  reported, `setPointerCapture` made to throw): press and release reach the game.
 * **Touch**: a finger acts as a left-button mouse; there are no on-screen keys.
 * `rand()` parity with Watcom's CRT (demo playback), golden-frame regression
   tests, a Safari/Firefox pass (Asyncify path), modules for the 1.0 and 1.1 versions

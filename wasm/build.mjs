@@ -103,6 +103,7 @@ const units = [
   { src: 'wasm/platform/interp.c', group: 'platform' },
   ...(web ? [
     { src: 'wasm/platform/web_host.c', group: 'platform' },
+    { src: 'wasm/platform/scalers/scalers.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl2-lite/opl2.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl3/opl3.c', group: 'platform' },
     { src: 'wasm/platform/audio/own-opl2/own_opl2.c', group: 'platform' },
@@ -233,7 +234,7 @@ const linkFlags = [
     '-sINVOKE_RUN=0',                 // the page copies the game data into the FS, then calls main
     '-sFORCE_FILESYSTEM=1',
     '-sINITIAL_MEMORY=67108864',
-    '-sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain',
+    '-sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain,stackSave,stackRestore',
     ...(yieldMode === 'jspi' ? ['-sJSPI'] : ['-sASYNCIFY=1', '-sASYNCIFY_STACK_SIZE=65536']),
   ] : [
     '-sENVIRONMENT=node',

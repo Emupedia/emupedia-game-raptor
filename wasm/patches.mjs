@@ -119,6 +119,19 @@ export const patches = [
     replace: '$1      INTERP_Presented();\n',
     why: 'frame interpolation: the time of a present is where the next interval of pictures starts.',
   },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /(SWD_SetClearFlag \( FALSE \);)/g,
+    replace: '$1\n         INTERP_Reset();',
+    expect: 4,                  // help (F1), pause (P), exit (Alt-X), abort (Esc)
+    why: 'frame interpolation: a dialog (help, pause, exit, abort) draws over the mission and may load graphics over the memory the recorded sprites are in; no pictures in between until the mission has drawn two new ticks.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /(      if \( end_wave \)[ \t]*\n[ \t]*break;[ \t]*\n[ \t]*\}[ \t]*\n(?:[ \t]*\n)*)(   GFX_FadeOut \( 0, 0, 0, 32 \);)/g,
+    replace: '$1   INTERP_Reset();\n$2',
+    why: 'frame interpolation: the mission is over (aborted, won, lost, demo ended): its sprites are about to be freed, so the recorded ticks must not be drawn again.',
+  },
 
   // --- input polling = pump points -------------------------------------------
   // On DOS the keyboard/mouse/timer ISRs ran asynchronously, so a loop such as
@@ -146,6 +159,16 @@ export const patches = [
     replace: (m, name, i) => `#define ${name} (*wasm_poll_ref(&buttons[${i}]))`,
     expect: 4,
     why: 'buttons[] is filled by the IPT_GetButtons timer service; reads must pump.',
+  },
+  // The mouse cursor of the menus is drawn by a timer service (PTR_UpdateCursor) that the game starts at 15 calls a second, so
+  // the cursor hops 15 times a second however fast the mouse moves (the SDL ports of the game call it for every screen refresh
+  // instead).  140 is the rate of the game's timer (TSM_Install ( 140 )), the most a service could ever have been given.
+  {
+    file: 'GFX/PTRAPI.C',
+    find: /TSM_NewService \( PTR_UpdateCursor, 15,/g,
+    replace: 'TSM_NewService ( PTR_UpdateCursor, 140,',
+    expect: 2,
+    why: 'the cursor is redrawn 15 times a second in the original: it lags behind the mouse.',
   },
   {
     file: 'GFX/IMSAPI.C',
@@ -287,3 +310,16 @@ export const patches = [
     why: 'quick fades: skip palette loads that change nothing on screen (optional, off by default).',
   },
 ];
+
+// A test-only hook, in no normal build: with RAPTOR_TEST_BOMB=1 the page can set off the mega bomb's flash and shake in a
+// mission (module._wasm_test_set_bomb(1)), to measure that effect without a bomb in the ship (the demo missions have none to
+// fire, and a key press ends a demo).
+if (process.env.RAPTOR_TEST_BOMB) {
+  patches.push({
+    file: 'SOURCE/RAP.C',
+    find: /(      if \( startfadeflag \)[ \t]*\n[ \t]*\{)/g,
+    replace: '      {\n         extern int wasm_test_bomb;\n         if ( wasm_test_bomb )\n         {\n            wasm_test_bomb = 0;\n            startfadeflag = TRUE;\n         }\n      }\n$1',
+    why: 'test only: the page sets off the bomb effect (wasm_test_set_bomb).',
+  });
+}
+

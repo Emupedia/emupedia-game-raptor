@@ -85,7 +85,7 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), smooth: $('#smooth'), wide: $('#b-wide'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
   sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), storageNote: $('#storage-note'), soundHint: $('#sound-hint'),
   stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
 };
@@ -214,17 +214,51 @@ const ctx = el.canvas.getContext('2d', { alpha: false });
 // How the picture is enlarged (the Scaling choice).  'pixel': the 320x200 canvas shown with nearest pixels.  'smooth': the
 // browser enlarges it bilinearly.  'sharp': the picture is drawn with nearest pixels onto a canvas that is a whole multiple
 // of 320x200, and the browser smooths that down to the window: skynettx/raptor's method (i_video.cpp, from Chocolate Doom).
+//
+// The pixel-art scalers (wasm/platform/scalers/scalers.c, the algorithms of quadplay's scalepix) are 'sharp' with a 2x
+// enlargement by their own rules in front: the picture goes through the scaler, and the 640x400 result is drawn with nearest
+// pixels onto the canvas, which is a whole multiple of 640x400.  The numbers are those of the scalers' enum.
+const SCALERS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7 };
+const SCALE = 2;
 let scaling = prefs.get('scaling', 'pixel');
-if (!['pixel', 'smooth', 'sharp'].includes(scaling)) scaling = 'pixel';
+if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = 'pixel';
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
+const scaledCanvas = document.createElement('canvas');  // the picture after a pixel-art scaler, 640x400
+scaledCanvas.width = W * SCALE; scaledCanvas.height = H * SCALE;
+const scaledCtx = scaledCanvas.getContext('2d', { alpha: false });
+const hudScaledCanvas = document.createElement('canvas');   // the same for the information bar, with transparency
+hudScaledCanvas.width = W * SCALE; hudScaledCanvas.height = H * SCALE;
+const hudScaledCtx = hudScaledCanvas.getContext('2d');
+
+// Scanlines (a dropdown).  'off'.  'crt': a dark gap in the lower part of every row of the game's picture, drawn over the canvas
+// (which is a whole multiple of 200 rows, so the rows line up) after everything else.  'fakeNN': every other row of the screen
+// black at NN % as a mask over whatever is shown, and 'grilleNN': the same with the red, green and blue stripes of an aperture
+// grille as well; both are an overlay at the resolution of the screen (updateScanMask), nothing is drawn into the picture.
+const SCAN_MODES = ['off', 'crt', 'fake50', 'fake75', 'fake100', 'grille50', 'grille75', 'grille100'];
+let scanMode = prefs.get('scanlines', 'off');
+if (scanMode === '1') scanMode = 'crt';                  // the old on/off button
+if (!SCAN_MODES.includes(scanMode)) scanMode = 'off';
+const scanPatterns = new Map();                         // rows of canvas per row of the picture -> a pattern for fillStyle
+const maskPatterns = new Map();                         // 'fake50', ... -> the repeating tile of the screen-resolution overlay
+let maskDrawn = '';                                     // which mode and size the overlay shows (it is only drawn when that changes)
 
 // Frame rate: 0 draws what the game presents (23.3 fps in a mission); otherwise the pictures in between are drawn too, with
 // every object at a place between its old and its new position (wasm/platform/interp.c), at most this many a second.
-let smoothFps = Number(prefs.get('smooth', '0'));
-if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 0;
+let smoothFps = Number(prefs.get('smooth', '1000'));
+if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
 let lastSmooth = 0, drawn = 0;             // drawn: interpolated pictures since the last statistics update
+// Sub-pixel scroll: the ground moves a whole game pixel per step, so the playfield is also moved by the fraction in between, which
+// needs a canvas finer than 320x200 (a whole multiple of it); the information bar is a layer of its own that stays where it is.
+let subpixel = prefs.get('subpixel', '1') === '1';
+const MAP_LEFT = 16, MAP_WIDTH = 288;      // the playfield's columns (RAP.H, TILE.H)
+const hudCanvas = document.createElement('canvas');     // the information bar of the last step, transparent where it drew nothing
+hudCanvas.width = W; hudCanvas.height = H;
+const hudCtx = hudCanvas.getContext('2d');
+const hudImg = new ImageData(W, H);
+const hud32 = new Uint32Array(hudImg.data.buffer);
+let hudKey = '';                            // which step and palette hudCanvas shows
 
 // Widescreen (a checkbox-style button): a 16:9 stage with the picture in the middle and a blurred copy of it behind, as in raptor-web.
 let wide = prefs.get('wide', '0') === '1';
@@ -306,6 +340,7 @@ async function boot(files, which = 'registered') {
 
   fbPtr = M._wasm_get_fb();
   M._wasm_interp_enable(smoothFps ? 1 : 0);
+  M._wasm_interp_subpixel(subpixel ? 1 : 0);
   palPtr = M._wasm_get_pal();
   textPtr = M._wasm_get_text();
   M._wasm_set_option(0, quickFades ? 1 : 0);
@@ -429,32 +464,105 @@ function drawFrame(force = false) {
 }
 
 // Puts a 320x200 picture of palette indexes (at `ptr` in the module's memory) on the screen with the current palette.
-function paintIndexed(ptr) {
+//
+// `layer` (from the frame interpolation, with sub-pixel scroll on) makes it a picture in layers: the playfield part of the
+// picture is moved down by `layer.shift` of a game pixel and the information bar (`layer.hud`, where `layer.mask` is set,
+// indexes into the same palette) is put over it, unmoved.
+function paintIndexed(ptr, layer = null) {
   const mem = M.HEAPU8;
+  const algo = (M._wasm_scale_run && SCALERS[scaling]) || 0;      // the pixel-art scaler in use, if any
+  let sig = 0;
   for (let i = 0; i < 256; i++) {
     const o = palPtr + i * 3;
     const r = mem[o] & 63, g = mem[o + 1] & 63, b = mem[o + 2] & 63;
     pal32[i] = 0xff000000 | (((b << 2) | (b >> 4)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 2) | (r >> 4));
+    sig = Math.imul(sig ^ pal32[i], 16777619);
   }
   for (let i = 0; i < W * H; i++) px[i] = pal32[mem[ptr + i]];
-  if (scaling === 'sharp' || wide) srcCtx.putImageData(img, 0, 0);
-  if (scaling === 'sharp') {
-    ctx.imageSmoothingEnabled = false;                  // nearest, up to the whole multiple; the browser smooths it from there
-    ctx.drawImage(srcCanvas, 0, 0, el.canvas.width, el.canvas.height);
+  const big = el.canvas.width !== W || el.canvas.height !== H;       // a whole multiple of 320x200 (see updateScaling)
+  if (layer) {
+    const key = `${layer.tick}:${sig}:${algo}`;
+    if (big && key !== hudKey) {                                    // the bar is the same for the whole step: converted (and scaled) once
+      for (let i = 0; i < W * H; i++) hud32[i] = mem[layer.mask + i] ? pal32[mem[layer.hud + i]] : 0;
+      hudCtx.putImageData(hudImg, 0, 0);
+      if (algo) scaleInto(hud32, 1, algo, hudScaledCtx);
+      hudKey = key;
+    } else if (!big) {                                              // cannot move the playfield by a fraction: the bar goes into the picture
+      for (let i = 0; i < W * H; i++) if (mem[layer.mask + i]) px[i] = pal32[mem[layer.hud + i]];
+    }
+  }
+  if (big || wide) srcCtx.putImageData(img, 0, 0);
+  if (big) {
+    const cw = el.canvas.width, ch = el.canvas.height, kx = cw / W, ky = ch / H;
+    let top = srcCanvas, bar = hudCanvas;                           // what is drawn: the picture and the bar, scaled or not
+    if (algo && scaleInto(px, 0, algo, scaledCtx)) { top = scaledCanvas; bar = hudScaledCanvas; }
+    const k = top.width / W;                                        // pixels of `top` for a pixel of the game's picture
+    ctx.imageSmoothingEnabled = scaling === 'smooth';             // 'smooth' enlarges bilinearly, the others with nearest pixels
+    ctx.drawImage(top, 0, 0, cw, ch);
+    if (layer) {
+      // the playfield again, lower by the fraction (the first rows keep the picture drawn above; the last ones fall off)
+      ctx.drawImage(top, MAP_LEFT * k, 0, MAP_WIDTH * k, H * k, MAP_LEFT * kx, Math.round(layer.shift * ky), MAP_WIDTH * kx, ch);
+      ctx.drawImage(bar, 0, 0, cw, ch);
+    }
+    if (scanMode === 'crt') {
+      ctx.fillStyle = scanPattern(ky);
+      ctx.fillRect(0, 0, cw, ch);
+    }
   } else {
     ctx.putImageData(img, 0, 0);
   }
-  if (wide) backdropCtx.drawImage(srcCanvas, 0, 0, el.backdrop.width, el.backdrop.height);   // the blurred sides
+  if (wide) {                                                       // the blurred sides
+    backdropCtx.drawImage(srcCanvas, 0, 0, el.backdrop.width, el.backdrop.height);
+    if (layer && big) backdropCtx.drawImage(hudCanvas, 0, 0, el.backdrop.width, el.backdrop.height);
+  }
 }
 
-// The size of the canvas follows the scaling choice: 320x200, or for 'sharp' the next whole multiple of 320x200 above the
-// size the picture has on the screen, in device pixels (each direction on its own, as skynettx/raptor does).
+// Enlarges the 320x200 `pixels` (0xAABBGGRR) with the pixel-art scaler `algo` in the module (slot 0 for the picture, 1 for the bar,
+// which keeps its result until the next call) and puts the 640x400 result on the canvas behind `cctx`.
+function scaleInto(pixels, slot, algo, cctx) {
+  const buf = M.HEAPU8.buffer;                                      // re-read: memory growth replaces it
+  new Uint32Array(buf, M._wasm_scale_input(slot), W * H).set(pixels);
+  const out = M._wasm_scale_run(slot, algo);
+  if (!out) return false;
+  cctx.putImageData(new ImageData(new Uint8ClampedArray(buf, out, W * SCALE * H * SCALE * 4), W * SCALE, H * SCALE), 0, 0);
+  return true;
+}
+
+// A pattern one pixel wide and `ky` rows high that darkens the lower part of a row of the picture: nothing in the upper
+// half, then more and more towards the gap between two rows.
+function scanPattern(ky) {
+  let pat = scanPatterns.get(ky);
+  if (!pat) {
+    const c = document.createElement('canvas');
+    c.width = 1; c.height = ky;
+    const cc = c.getContext('2d');
+    for (let r = 0; r < ky; r++) {
+      const x = Math.min(1, Math.max(0, ((r + 0.5) / ky - 0.35) / 0.65));
+      cc.fillStyle = `rgba(0,0,0,${(0.6 * x * x * (3 - 2 * x)).toFixed(3)})`;
+      cc.fillRect(0, r, 1, 1);
+    }
+    pat = ctx.createPattern(c, 'repeat');
+    scanPatterns.set(ky, pat);
+  }
+  return pat;
+}
+
+// Does the canvas have to be a whole multiple of 320x200?  For 'sharp' scaling and the pixel-art scalers, for scanlines, and to
+// move the playfield by fractions of a pixel.
+const wantsBig = () => scaling === 'sharp' || !!SCALERS[scaling] || scanMode === 'crt' || (smoothFps > 0 && subpixel);
+
+// The size of the canvas follows the scaling choice: 320x200, or (for 'sharp', the pixel-art scalers, scanlines and the sub-pixel
+// scroll) the next whole multiple of 320x200 above the size the picture has on the screen, in device pixels (each direction on
+// its own, as skynettx/raptor does; a multiple of 2 for the scalers, whose result is twice as large).  The sub-pixel scroll and
+// the scanlines need at least 4 rows of canvas for each row of the game's picture.
 function updateScaling(force = false) {
   let w = W, h = H;
-  if (scaling === 'sharp') {
+  if (wantsBig()) {
     const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const kx = Math.min(12, Math.max(1, Math.ceil((r.width * dpr) / W - 1e-6)));
-    const ky = Math.min(20, Math.max(1, Math.ceil((r.height * dpr) / H - 1e-6)));
+    const s = SCALERS[scaling] ? SCALE : 1;                      // a pixel-art scaler's result must fit a whole number of times
+    const minKy = scanMode === 'crt' || (smoothFps > 0 && subpixel) ? 4 : s;   // at least quarters of a row for the scroll and the scanlines
+    const kx = Math.min(12, Math.max(s, Math.ceil((r.width * dpr) / W / s - 1e-6) * s));
+    const ky = Math.min(20, Math.max(minKy, Math.ceil((r.height * dpr) / H / s - 1e-6) * s));
     w = W * kx;
     h = H * ky;
   }
@@ -467,15 +575,36 @@ function updateScaling(force = false) {
 }
 
 let statT = 0, statPresents = 0;
+let paintMs = 0;                                          // how long a smooth picture takes to make and show (smoothed)
+let interpFailed = 0;                                      // redraws that trapped (see frameLoop)
 function frameLoop(t) {
   if (!M) return;
+  const t0 = performance.now();
   if (running) requestAnimationFrame(frameLoop);
   if (smoothFps) {
     // in a mission: a picture between the last two steps of the game, at most smoothFps a second; elsewhere the screen as it is
-    if (t - lastSmooth < 1000 / smoothFps - 3) return;
-    const p = M._wasm_interp_render(performance.now());
-    if (p) { paintIndexed(p); lastHash = -1; lastSmooth = t; drawn++; }
-    else drawFrame();
+    // (and not so often that making the pictures takes more than two thirds of the page's time: the game runs on it as well, so a
+    // slow pixel-art scaler gives fewer pictures a second instead of a slower game)
+    if (t - lastSmooth < Math.max(1000 / smoothFps - 3, paintMs * 1.5)) return;
+    let p = 0;
+    const sp = M.stackSave ? M.stackSave() : 0;
+    try {
+      p = M._wasm_interp_render(performance.now());
+      if (p) {
+        const hud = M._wasm_interp_hud();                   // set when the picture is in layers (sub-pixel scroll)
+        paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), tick: M._wasm_interp_tick() } : null);
+        paintMs += (performance.now() - t0 - paintMs) * 0.2;
+        lastHash = -1; lastSmooth = t; drawn++;
+      }
+    } catch (e) {
+      // A trap in the redraw must not leave the game drawing into the redraw's buffers (it would stay black): give them back
+      // and go on with the screen as the game has it.
+      if (M.stackRestore) M.stackRestore(sp);
+      M._wasm_interp_recover();
+      p = 0; lastHash = -1;
+      if (!interpFailed++) log(`frame interpolation stopped a picture: ${(e && e.message) || e}`, true);
+    }
+    if (!p) drawFrame();
   } else {
     drawFrame();
   }
@@ -590,9 +719,11 @@ function attachInput() {
     if (!running) return;
     el.canvas.focus();
     if (captureWanted && !locked) capturePointer();
-    el.canvas.setPointerCapture(e.pointerId);
     buttons = e.buttons & 7;
     (locked ? sendRel : sendAbs)(e);
+    // Not while the pointer is locked: then setPointerCapture throws InvalidStateError (pointer lock takes priority), and
+    // a handler that threw before here lost every click of a captured mouse.
+    if (!locked) { try { el.canvas.setPointerCapture(e.pointerId); } catch { /* the pointer was released already */ } }
     e.preventDefault();
   });
   const up = (e) => {
@@ -660,13 +791,14 @@ const ASPECTS = [
   { id: '16:10', label: 'Shape: 16:10 (square pixels)', cls: 'square' },
   { id: 'fill', label: 'Shape: stretch to fill', cls: 'fill' },
 ];
-let aspectIndex = Math.max(0, ASPECTS.findIndex((a) => a.id === prefs.get('aspect', '4:3')));
+let aspectIndex = Math.max(0, ASPECTS.findIndex((a) => a.id === prefs.get('aspect', '16:10')));
 function applyAspect() {
   const a = ASPECTS[aspectIndex];
   el.frame.classList.remove('square', 'fill');
   if (a.cls) el.frame.classList.add(a.cls);
   el.aspect.textContent = a.label;
   prefs.set('aspect', a.id);
+  if (typeof updateScanMask === 'function') updateScanMask();   // (called once before the mask code has run)
 }
 applyAspect();
 el.aspect.addEventListener('click', () => {
@@ -830,6 +962,20 @@ el.smooth.addEventListener('change', () => {
   prefs.set('smooth', String(smoothFps));
   if (M) M._wasm_interp_enable(smoothFps ? 1 : 0);
   lastHash = -1;                                        // show the screen as it is when switching back
+  applySubpixel();
+  el.canvas.focus();
+});
+
+function applySubpixel() {
+  el.subpixel.disabled = smoothFps === 0;               // the scroll in between needs the pictures in between
+  toggle(el.subpixel, subpixel);
+  if (M) M._wasm_interp_subpixel(subpixel ? 1 : 0);
+  updateScaling(true);                                  // the canvas gets (or loses) the finer grid
+}
+el.subpixel.addEventListener('click', () => {
+  subpixel = !subpixel;
+  prefs.set('subpixel', subpixel ? '1' : '0');
+  applySubpixel();
   el.canvas.focus();
 });
 
@@ -837,6 +983,7 @@ function applyWide() {
   el.frame.classList.toggle('wide', wide);
   toggle(el.wide, wide);
   prefs.set('wide', wide ? '1' : '0');
+  if (typeof updateScanMask === 'function') updateScanMask();
   lastHash = -1;                                        // the backdrop needs the current picture at once
   if (M && fbPtr) drawFrame(true);
 }
@@ -849,10 +996,69 @@ el.wide.addEventListener('click', () => {
 
 function applyScaling() {
   el.scaling.value = scaling;
-  el.frame.classList.toggle('smooth', scaling !== 'pixel');     // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels
+  // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels; the CRT scanlines need that to come out even
+  el.frame.classList.toggle('smooth', scaling !== 'pixel' || scanMode === 'crt');
+  el.scan.value = scanMode;
   updateScaling(true);
+  updateScanMask();
 }
+applySubpixel();
 applyScaling();
+el.scan.addEventListener('change', () => {
+  scanMode = el.scan.value;
+  prefs.set('scanlines', scanMode);
+  applyScaling();
+  el.canvas.focus();
+});
+
+// The overlay of the 'fake' and 'grille' scanlines: a canvas with one pixel for each pixel of the screen, over the picture and
+// multiplied with it (CSS mix-blend-mode), so it is the same at any window size and never scaled or smoothed, which is what
+// makes a one pixel row come out even.  Its pattern is a tile that repeats: two rows (the second one darkened to 1 - strength),
+// and for the grille three columns, one for each of red, green and blue, which let their own colour through and darken the
+// other two to 1 - strength.  Nothing changes from frame to frame, so it is only drawn when its size or mode changes.
+function maskPattern(kind, strength) {
+  const id = kind + strength;
+  let pat = maskPatterns.get(id);
+  if (!pat) {
+    const cols = kind === 'grille' ? 3 : 1, tile = new ImageData(cols, 2), d = tile.data, dark = 1 - strength;
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < cols; x++) {
+        const row = y ? dark : 1, o = (y * cols + x) * 4;
+        d[o] = Math.round(255 * row * (cols === 3 && x !== 0 ? dark : 1));
+        d[o + 1] = Math.round(255 * row * (cols === 3 && x !== 1 ? dark : 1));
+        d[o + 2] = Math.round(255 * row * (cols === 3 && x !== 2 ? dark : 1));
+        d[o + 3] = 255;
+      }
+    }
+    const t = document.createElement('canvas');
+    t.width = cols; t.height = 2;
+    t.getContext('2d').putImageData(tile, 0, 0);
+    pat = el.scanmask.getContext('2d').createPattern(t, 'repeat');
+    maskPatterns.set(id, pat);
+  }
+  return pat;
+}
+function updateScanMask() {
+  const m = /^(fake|grille)(\d+)$/.exec(scanMode), r = el.canvas.getBoundingClientRect(), s = el.scanmask;
+  if (!m || r.width < 2 || r.height < 2) { s.style.display = 'none'; return; }
+  const dpr = window.devicePixelRatio || 1, f = el.frame, fr = f.getBoundingClientRect();
+  // whole pixels of the screen, so that the mask is not scaled (the last fraction of a pixel of the picture goes without)
+  const w = Math.max(1, Math.floor(r.width * dpr)), h = Math.max(1, Math.floor(r.height * dpr));
+  s.style.display = 'block';
+  s.style.left = `${r.left - fr.left - f.clientLeft}px`;
+  s.style.top = `${r.top - fr.top - f.clientTop}px`;
+  s.style.width = `${w / dpr}px`;
+  s.style.height = `${h / dpr}px`;
+  const key = `${scanMode}:${w}x${h}`;
+  if (key === maskDrawn) return;
+  if (s.width !== w || s.height !== h) { s.width = w; s.height = h; }
+  const c = s.getContext('2d');
+  c.fillStyle = maskPattern(m[1], Number(m[2]) / 100);
+  c.fillRect(0, 0, w, h);
+  maskDrawn = key;
+}
+new ResizeObserver(updateScanMask).observe(el.frame);
+document.addEventListener('fullscreenchange', updateScanMask);
 el.scaling.addEventListener('change', () => {
   scaling = el.scaling.value;
   prefs.set('scaling', scaling);
@@ -860,8 +1066,8 @@ el.scaling.addEventListener('change', () => {
   el.canvas.focus();
 });
 // The 'sharp' size depends on how big the picture is on the screen.
-new ResizeObserver(() => { if (scaling === 'sharp') updateScaling(); }).observe(el.canvas);
-addEventListener('resize', () => { if (scaling === 'sharp') updateScaling(); });
+new ResizeObserver(() => { if (wantsBig()) updateScaling(); updateScanMask(); }).observe(el.canvas);
+addEventListener('resize', () => { if (wantsBig()) updateScaling(); updateScanMask(); });
 el.forget.addEventListener('click', async () => {
   if (!confirm('Delete the game files, saved games and SoundFont stored in this browser?')) return;
   await store.clear();
