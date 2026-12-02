@@ -51,8 +51,8 @@ await new Promise((resolve, reject) => {
 });
 const S = await createRequire(import.meta.url)(path.join(buildDir, 'scalers.js'))();
 
-const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, cleanedge: 14, hq3x: 15, hq4x: 16 };
-const FACTOR = { hq3x: 3, hq4x: 4 };                  // how many times as large the result is (2 for the others)
+const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, cleanedge: 14, hq3x: 15, hq4x: 16, scale3x: 22 };
+const FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                  // how many times as large the result is (2 for the others)
 const fac = (algo) => FACTOR[algo] || 2;
 const MAXW = 320, MAXH = 200;
 const srcPtr = S._malloc(MAXW * MAXH * 4);
@@ -149,6 +149,29 @@ function eagleRef(src, w, h) {
   return out;
 }
 
+// Scale3x as AdvMAME3x is published (the Scale2x project's rules, with every condition written out; libretro's scale3x.cg, which scalers.c follows, factors the
+// common ones into "B != H and D != F"): the nine pixels of each source pixel, on whole 32-bit pixels
+function scale3xRef(src, w, h) {
+  const at = (x, y) => src[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  const out = new Uint32Array(9 * w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const A = at(x - 1, y - 1), B = at(x, y - 1), C = at(x + 1, y - 1), D = at(x - 1, y), E = at(x, y), F = at(x + 1, y), G = at(x - 1, y + 1), H = at(x, y + 1), I = at(x + 1, y + 1);
+    const E0 = D === B && B !== F && D !== H ? D : E;
+    const E1 = (D === B && B !== F && D !== H && E !== C) || (B === F && B !== D && F !== H && E !== A) ? B : E;
+    const E2 = B === F && B !== D && F !== H ? F : E;
+    const E3 = (D === B && B !== F && D !== H && E !== G) || (D === H && D !== B && H !== F && E !== A) ? D : E;
+    const E5 = (B === F && B !== D && F !== H && E !== I) || (H === F && H !== D && B !== F && E !== C) ? F : E;
+    const E6 = D === H && D !== B && H !== F ? D : E;
+    const E7 = (D === H && D !== B && H !== F && E !== I) || (H === F && H !== D && B !== F && E !== G) ? H : E;
+    const E8 = H === F && H !== D && B !== F ? F : E;
+    const o = (3 * y) * 3 * w + 3 * x;
+    out.set([E0, E1, E2], o);
+    out.set([E3, E, E5], o + 3 * w);
+    out.set([E6, E7, E8], o + 6 * w);
+  }
+  return out;
+}
+
 // the reference for an algorithm, as a function of (picture, width, height), or null
 const SAI_WHICH = { sai2x: 0, supersai: 1, supereagle: 2 };
 // depixel-js (Jimb Esser's port of Kopf and Lischinski's algorithm, as Felix Kreuzer made it run on the GPU)
@@ -198,6 +221,7 @@ function refFor(algo) {
   if (algo === 'cleanedge') return null;          // no JavaScript to compare with: the original shader is the reference (scaler-gpu-check.js)
   if (algo === 'depixel') return depixelRef;
   if (algo === 'eagle') return eagleRef;
+  if (algo === 'scale3x') return scale3xRef;
   if (algo in SAI_WHICH) return saiRef ? (src, w, h) => saiRef(SAI_WHICH[algo], src, w, h) : null;
   return ref ? (src, w, h) => ref(algo, src, w, h) : null;
 }
@@ -332,7 +356,7 @@ for (const algo of Object.keys(ALGOS)) {
       fail(`${algo}: ${pic.name}: ${diffs} of ${r.length} pixels differ (first at ${x},${y}: JavaScript ${r[first].toString(16)}, C ${c.out[first].toString(16)})`);
     }
   }
-  if (compared) console.log(`${algo.padEnd(10)} ${compared - bad}/${compared} pictures identical to ${algo === 'eagle' ? 'its definition' : (algo in SAI_WHICH) ? 'DOSBox' : (algo === 'hq3x' || algo === 'hq4x') ? 'js-hqx' : algo === 'depixel' ? 'depixel-js' : 'the JavaScript'}`);
+  if (compared) console.log(`${algo.padEnd(10)} ${compared - bad}/${compared} pictures identical to ${algo === 'eagle' || algo === 'scale3x' ? 'its definition' : (algo in SAI_WHICH) ? 'DOSBox' : (algo === 'hq3x' || algo === 'hq4x') ? 'js-hqx' : algo === 'depixel' ? 'depixel-js' : 'the JavaScript'}`);
 }
 
 // ---- depixel at other scales ---------------------------------------------------------------------

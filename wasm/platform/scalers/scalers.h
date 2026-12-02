@@ -26,10 +26,12 @@ enum {
     SC_CLEANEDGE,   /* cleanEdge by torcado (MIT): clean diagonals and 2:1 slopes, 2x here */
     SC_HQ3X,        /* hq3x (Maxim Stepin), 3x */
     SC_HQ4X,        /* hq4x (Maxim Stepin), 4x */
+    /* 17 to 21 are the numbers of the scalers that only exist as shaders (wasm/web/host.js) */
+    SC_SCALE3X = 22, /* Scale3x / AdvMAME3x (Andrea Mazzoleni), 3x */
     SC_COUNT
 };
 
-/* dst gets 2w x 2h pixels (3w x 3h for SC_HQ3X, 4w x 4h for SC_HQ4X and SC_DEPIXEL4); w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size
+/* dst gets 2w x 2h pixels (3w x 3h for SC_HQ3X and SC_SCALE3X, 4w x 4h for SC_HQ4X and SC_DEPIXEL4); w <= SC_MAXW, h <= SC_MAXH.  Returns 0 when the algorithm or the size
  * is not supported. */
 int sc_scale(int algo, const uint32_t *src, int w, int h, uint32_t *dst);
 

@@ -42,7 +42,7 @@ const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
 const SOUNDFONT = /^SoundFont\.sf2$/i;     // served too, but not listed: the page asks for it by name
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
 };
 
 function send(res, status, body, type = 'text/plain; charset=utf-8') {
@@ -77,6 +77,9 @@ http.createServer((req, res) => {
   if ((m = /^\/shareware\/([\w.-]+)$/.exec(p)) && fs.existsSync(path.join(webDir, 'shareware', m[1]))) {
     return sendFile(res, path.join(webDir, 'shareware', m[1]));
   }
+
+  // the keys that How to play draws (web/keys/, the keyboard set of ssf2hd)
+  if ((m = /^\/keys\/([\w-]+\.svg)$/.exec(p)) && fs.existsSync(path.join(webDir, 'keys', m[1]))) return sendFile(res, path.join(webDir, 'keys', m[1]));
 
   // static page files: a flat directory, no traversal possible
   const name = p === '/' ? 'index.html' : p.slice(1);

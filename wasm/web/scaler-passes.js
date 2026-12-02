@@ -245,6 +245,8 @@ PASS_SCALERS.superxbr3 = {
 // float_framebuffer: the metric must not be quantized), the others into RGBA8.  Where a renderer has no float render targets supports() says so.
 //   scalefx   the preset scalefx.cgp: pass0 (1x, float) + pass1 (1x, float) + pass2 (1x) + pass3 (1x) + pass4 (3x), the result is 3x the picture
 //   scalefx6  the same and a sixth pass that doubles the result (nearest), 6x; it is the `variants` entry of scalefx for a scale of 6, see passNameFor
+//   scalefxhybrid, scalefxhybrid6   ScaleFX-Hybrid, the preset scalefx-hybrid.cgp: the same passes but a pass 1 with SFX_SAA 0.0 (the preset's one parameter) and
+//             pass 4 of scalefx-pass4-hybrid.cg instead of scalefx-pass4.cg (see SFX_PASS4_HYBRID below); 3x and 6x like scalefx
 // How it works (the four corners of a pixel are x = upper left, y = upper right, z = lower right, w = lower left; A B C / D E F / G H I are the pixel
 // E and its neighbours, and the same letters name the same pixels in every pass):
 //   pass0  reads src: the colour distance (Compuphase's, "redmean") from E to A, B, C and F: x y z w
@@ -298,9 +300,9 @@ vec4 shade(float ox, float oy) {
 // pass 1: T0 = p0.  The strength of one corner of E (the upper left one is made from D and B, the pixels beside E at it, and A, the one across): d is the
 // distance between the two pixels beside E (D.z), a the distances of E to them, b those of the pixel across to them; the condition (SFX_SAA || ...) of
 // the original is true with SFX_SAA 1.00
-const SFX_PASS1 = `
+const sfxPass1 = (saa) => `
 const float SFX_CLR = 0.50;
-const float SFX_SAA = 1.00;
+const float SFX_SAA = ${saa.toFixed(2)};
 float str(float d, vec2 a, vec2 b) {
   float diff = a.x - a.y;
   float wght1 = max(SFX_CLR - d, 0.0) / SFX_CLR;
@@ -325,6 +327,7 @@ vec4 shade(float ox, float oy) {
     str(H.z, vec2(E.w, H.y), vec2(H.w, I.y)),
     str(H.x, vec2(D.w, H.y), vec2(G.w, G.y)));
 }`;
+const SFX_PASS1 = sfxPass1(1);
 
 // pass 2: T0 = p1 (the strengths, "As" .. "Is" below), T1 = p0 (the metric, "A" .. "I").  jS and jD are the strength and the dominance of the four
 // corners that meet at one of the four junctions of the pixel (jx = at its upper left corner ...); vote() is the majority vote of the original for one of
@@ -594,6 +597,122 @@ PASS_SCALERS.scalefx6 = {
   passes: PASS_SCALERS.scalefx.passes.concat([{ out: 6, inputs: ['p4'], source: SFX_DOUBLE }]),
 };
 PASS_SCALERS.scalefx.variants = { 6: 'scalefx6' };
+
+// ScaleFX-Hybrid: the preset scalefx-hybrid.cgp of libretro's common-shaders (scalefx/scalefx-hybrid.cgp, scalefx/shaders/scalefx-pass4-hybrid.cg, Copyright (c) 2016
+// Sp00kyFox, MIT).  Passes 0 to 3 are those of ScaleFX, except that the preset sets SFX_SAA to 0.0 (the filter of pass 1 that leaves out the strengths that no
+// pixel beside it supports: `sfxPass1(0)`); pass 4 is ScaleFX's with the reverse antialiasing of the "+rAA" preset added: where ScaleFX has found nothing to
+// move into a sub-pixel (it would show the pixel itself, a hard block), the sub-pixel is interpolated from the pixel and the ones beside it instead (the filter
+// res2x, SFX_RAA = 2.0 by default of the `#pragma parameter` line), limited to the range of the five pixels of the cross so that it never overshoots; where
+// ScaleFX has found an edge the sub-pixel is a copy of a neighbour, as in ScaleFX.  So slopes come out as clean as in ScaleFX and gradients and curved shapes
+// stay smooth instead of turning into blocks.  The reverse antialiasing is off beside a sub-pixel that ScaleFX moved (the neighbour test of the original, the
+// `hn` and `vn` taps of pass 3's result), so it does not blur an edge ScaleFX made.
+// Differences from the original: its taps outside the picture are the nearest edge pixel (as everywhere in this file); and the colours of the rAA are only
+// calculated with where all nine pixels it reads are opaque (alpha 1): beside transparency the sub-pixel shows the pixel itself, as in ScaleFX, so that no
+// translucent fringe comes of it (the game's pictures have alpha 0 or 1 only, and the information bar's holes are where this matters).  For an opaque picture
+// the result is the original's, with the same rounding (the filter is its own code, line for line, on the rgb channels).
+const SFX_DIGITS = `
+vec4 digits(vec4 x, float k, float o) {
+  vec4 t = x * k + vec4(o);
+  return floor(t - 9.0 * floor(t / 9.0));
+}
+vec4 loadCrn(vec4 x) { return digits(x, 80.0, 0.5); }
+vec4 loadMid(vec4 x) { return digits(x, 8.888888, 0.055555); }
+`;
+// pass 4 of the hybrid: T0 = p3, T1 = src.  (fx, fy) is the sub-pixel of the pixel (x, y), fc the place of its middle in the pixel (frac(texCoord * size) of the
+// original), hn and vn the tags of the pixel beside it on the side of the sub-pixel (the one left of the left sub-pixels, right of the right ones ...: x + fx - 1)
+// and above or below it; res is the original's float3 (sp, hp, vp): the pixel the sub-pixel is taken from, and what the corner or mid of the pixel beside it
+// (horizontally, vertically) says; the taps E0 .. H1 are those of the original (the pixel and up to two beside it)
+const SFX_PASS4_HYBRID = `
+const float SFX_RAA = 2.0;
+${SFX_DIGITS}
+vec3 res2x(vec3 pre2, vec3 pre1, vec3 px, vec3 pos1, vec3 pos2) {
+  vec3 d0 = pre1 - pre2;
+  vec3 d1 = px - pre1;
+  vec3 d2 = pos1 - px;
+  vec3 d3 = pos2 - pos1;
+  vec3 m = mix(px, 1.0 - px, step(px, vec3(0.5)));
+  m = SFX_RAA * min(m, min(abs(d1), abs(d2)));
+  vec3 t = (7.0 * (d1 + d2) - 3.0 * (d0 + d3)) / 16.0;
+  return clamp(t, -m, m);
+}
+vec4 shade(float ox, float oy) {
+  float x = idiv(ox, 3.0);
+  float y = idiv(oy, 3.0);
+  float fx = ox - 3.0 * x;
+  float fy = oy - 3.0 * y;
+  vec2 fc = vec2((fx + 0.5) / 3.0, (fy + 0.5) / 3.0);
+  vec4 E = T0(x, y);
+  vec4 hn = T0(x + fx - 1.0, y);
+  vec4 vn = T0(x, y + fy - 1.0);
+  vec4 crn = loadCrn(E);
+  vec4 hc = loadCrn(hn);
+  vec4 vc = loadCrn(vn);
+  vec4 mid = loadMid(E);
+  vec4 hm = loadMid(hn);
+  vec4 vm = loadMid(vn);
+  float sp = 0.0;
+  float hp = 0.0;
+  float vp = 0.0;
+  if (fy < 0.5) {
+    if (fx < 0.5) { sp = crn.x; hp = hc.y; vp = vc.w; }
+    else if (fx < 1.5) { sp = mid.x; vp = vm.z; }
+    else { sp = crn.y; hp = hc.x; vp = vc.z; }
+  } else if (fy < 1.5) {
+    if (fx < 0.5) { sp = mid.w; hp = hm.y; }
+    else if (fx > 1.5) { sp = mid.y; hp = hm.w; }
+  } else {
+    if (fx < 0.5) { sp = crn.w; hp = hc.z; vp = vc.x; }
+    else if (fx < 1.5) { sp = mid.z; vp = vm.x; }
+    else { sp = crn.z; hp = hc.w; vp = vc.y; }
+  }
+  float dx = 0.0;
+  float dy = 0.0;
+  if (sp > 7.5) { dy = 2.0; }
+  else if (sp > 6.5) { dy = 1.0; }
+  else if (sp > 5.5) { dy = -2.0; }
+  else if (sp > 4.5) { dy = -1.0; }
+  else if (sp > 3.5) { dx = 2.0; }
+  else if (sp > 2.5) { dx = 1.0; }
+  else if (sp > 1.5) { dx = -2.0; }
+  else if (sp > 0.5) { dx = -1.0; }
+  if (sp > 0.5) { return T1(x + dx, y + dy); }
+  vec4 E0 = T1(x, y);
+  vec4 B0 = T1(x, y - 1.0);
+  vec4 B1 = T1(x, y - 2.0);
+  vec4 H0 = T1(x, y + 1.0);
+  vec4 H1 = T1(x, y + 2.0);
+  vec4 D0 = T1(x - 1.0, y);
+  vec4 D1 = T1(x - 2.0, y);
+  vec4 F0 = T1(x + 1.0, y);
+  vec4 F1 = T1(x + 2.0, y);
+  float alpha = min(min(min(E0.a, min(B0.a, B1.a)), min(H0.a, H1.a)), min(min(D0.a, D1.a), min(F0.a, F1.a)));
+  if (alpha < 0.999) { return E0; }
+  float wx = 2.0 * fc.x - 1.0;
+  float wy = 2.0 * fc.y - 1.0;
+  if (hp != 0.0) { wx = 0.0; }
+  if (vp != 0.0) { wy = 0.0; }
+  vec3 t1 = res2x(D1.rgb, D0.rgb, E0.rgb, F0.rgb, F1.rgb);
+  vec3 t2 = res2x(B1.rgb, B0.rgb, E0.rgb, H0.rgb, H1.rgb);
+  vec3 lo = min(min(min(min(B0.rgb, D0.rgb), E0.rgb), F0.rgb), H0.rgb);
+  vec3 hi = max(max(max(max(B0.rgb, D0.rgb), E0.rgb), F0.rgb), H0.rgb);
+  return vec4(clamp(E0.rgb + wx * t1 + wy * t2, lo, hi), 1.0);
+}`;
+
+PASS_SCALERS.scalefxhybrid = {
+  scale: 3,
+  passes: [
+    { out: 1, inputs: ['src'], source: SFX_PASS0, float: true },
+    { out: 1, inputs: ['p0'], source: sfxPass1(0), float: true },
+    { out: 1, inputs: ['p1', 'p0'], source: SFX_PASS2 },
+    { out: 1, inputs: ['p2'], source: SFX_PASS3 },
+    { out: 3, inputs: ['p3', 'src'], source: SFX_PASS4_HYBRID },
+  ],
+};
+PASS_SCALERS.scalefxhybrid6 = {
+  scale: 6,
+  passes: PASS_SCALERS.scalefxhybrid.passes.concat([{ out: 6, inputs: ['p4'], source: SFX_DOUBLE }]),
+};
+PASS_SCALERS.scalefxhybrid.variants = { 6: 'scalefxhybrid6' };
 // ---- end of ScaleFX ------------------------------------------------------------------------------------------------------------------
 
 export const passDefinition = (name) => PASS_SCALERS[name] || null;
