@@ -122,6 +122,7 @@ code, kbd {
   mix-blend-mode: multiply; pointer-events: none; image-rendering: pixelated;
 }
 .frame.capture #screen { cursor: none; }
+.frame.bar-cursor #screen { cursor: default; }      /* over the bar: the mouse cursor is shown (bar.js) */
 
 /* Widescreen: a 16:9 stage; the picture keeps its own shape in the middle and a blurred copy of it fills the sides. */
 #backdrop { display: none; }
