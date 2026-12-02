@@ -4,7 +4,8 @@
 
 import { wgslModule, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
-import { passDefinition, passNameFor, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
+import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
+import { passDefinition, passNameFor, levelName, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { wgslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 // the uniforms of a draw: canvas size, mode, the rectangle of the canvas, the part of the texture, the scanlines (see presentSource in gl-renderer.js)
@@ -70,8 +71,8 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
   let ext = null, extHud = null;
   let srcDirty = true, hudDirty = true, hudPresent = false;
   let scaledAlgo = '', scaledHudAlgo = '';                      // which scaler (at which scale: 'xbr@2') made what scaledSrc / scaledHud hold
-  const hq = makeTex(256, 8);
-  upload(hq, HQ2X_TABLE);
+  const hqTex = {};                                            // the tables of the cases of hq2x, hq3x and hq4x (HQ_ROWS rows of 256 cases)
+  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE]]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
 
   // ---- scaler pipelines ----
   const scalerPipelines = new Map();
@@ -95,7 +96,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     let bg = sp.groups.get(from);
     if (!bg) {
       const entries = [{ binding: 0, resource: from.t.createView() }];
-      if (name === 'hq2x') entries.push({ binding: 1, resource: hq.t.createView() });
+      if (hqTex[name]) entries.push({ binding: 1, resource: hqTex[name].t.createView() });
       bg = device.createBindGroup({ layout: sp.pipeline.getBindGroupLayout(0), entries });
       sp.groups.set(from, bg);
     }
@@ -157,13 +158,14 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
   function encodeLevel(encoder, name, from, slot, level, K) {
     const pname = passNameFor(name, K), def = passDefinition(pname);
     if (def) return encodePasses(encoder, pname, def, from, slot, level);
+    const sname = levelName(name, level);                              // (the second run of hq3x or hq4x doubles the pixels of the first)
     const to = scaledTex(slot, from.w * K, from.h * K);
-    const sp = scalerPipeline(name, K);
+    const sp = scalerPipeline(sname, K);
     const pass = encoder.beginRenderPass({
       colorAttachments: [{ view: to.t.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
     });
     pass.setPipeline(sp.pipeline);
-    pass.setBindGroup(0, scalerGroup(name, sp, from));
+    pass.setBindGroup(0, scalerGroup(sname, sp, from));
     pass.draw(3);
     pass.end();
     return to;

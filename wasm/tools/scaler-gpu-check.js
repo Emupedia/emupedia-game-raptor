@@ -24,7 +24,8 @@
 
 (() => {
   const W = 320, H = 200;
-  const IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14 };
+  const IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16 };
+  const FAC = { hq3x: 3, hq4x: 4 };                    // how many times as large the result is (2 for the others)
 
   function rng(seed) {
     let s = seed >>> 0;
@@ -126,12 +127,13 @@
         const gpu = await rend.scaleOnly(p.px, name);
         new Uint32Array(M.HEAPU8.buffer, M._wasm_scale_input(1), W * H).set(p.px);
         const o = M._wasm_scale_run(1, IDS[name]);
-        const cpu = new Uint32Array(M.HEAPU8.buffer.slice(o, o + W * H * 16));
+        const f = FAC[name] || 2;
+        const cpu = new Uint32Array(M.HEAPU8.buffer.slice(o, o + W * H * f * f * 4));
         let diff = 0, first = null;
         for (let i = 0; i < cpu.length; i++) {
           if (cpu[i] !== gpu[i]) {
             diff++;
-            if (!first) first = { x: i % (W * 2), y: Math.floor(i / (W * 2)), cpu: cpu[i].toString(16), gpu: gpu[i].toString(16) };
+            if (!first) first = { x: i % (W * f), y: Math.floor(i / (W * f)), cpu: cpu[i].toString(16), gpu: gpu[i].toString(16) };
           }
         }
         const cell = row[p.kind] || (row[p.kind] = { pictures: 0, differing: 0, pixels: 0 });

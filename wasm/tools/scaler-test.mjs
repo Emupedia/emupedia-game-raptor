@@ -12,7 +12,10 @@
 //                                   [--frames=<folder with PNGs>] [--seed=1]
 //
 // Depixelizing Pixel Art is compared with depixel-js (--depixel-js=<path to its lib.js>, a checkout of github.com/Jimbly/depixel-js),
-// 2x on every picture and 3x / 4x on a few small ones.  Eagle is compared with a short JavaScript version of its definition, 2xSaI, Super 2xSaI and Super Eagle with DOSBox's own code
+// 2x on every picture and 3x / 4x on a few small ones.
+// hq3x and hq4x are compared with js-hqx (--js-hqx=<path to its hqx.js>, a checkout of github.com/phoboslab/js-hqx, a port of hqx's own C
+// code) on the opaque pictures: its handling of alpha is not the one of hq2x's port, which hq3x and hq4x follow.
+// Eagle is compared with a short JavaScript version of its definition, 2xSaI, Super 2xSaI and Super Eagle with DOSBox's own code
 // (wasm/tools/sai-ref.c built around its render_templates_sai.h) on opaque pictures.  Without scalepix.html or the DOSBox
 // header those comparisons are skipped.
 
@@ -31,6 +34,7 @@ const opt = (name, dflt) => { const a = args.find((x) => x.startsWith(`--${name}
 const scalepixPath = opt('scalepix', '../quadplay.git/tools/scalepix.html');
 const framesDir = opt('frames', path.join(root, 'wasm/run/RAP12R-rel/out'));
 const depixelJs = opt('depixel-js', '../depixel-js.git/lib.js');   // a checkout of https://github.com/Jimbly/depixel-js
+const hqxJsPath = opt('js-hqx', '../js-hqx.git/hqx.js');
 const saiHeader = opt('dosbox-sai', '../dosbox-wasm.git/vendor/dosbox/src/gui/render_templates_sai.h');
 let seed = Number(opt('seed', '1')) >>> 0;
 const buildDir = path.join(root, 'wasm/build/scaler-test');
@@ -47,14 +51,16 @@ await new Promise((resolve, reject) => {
 });
 const S = await createRequire(import.meta.url)(path.join(buildDir, 'scalers.js'))();
 
-const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, cleanedge: 14 };
+const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12, cleanedge: 14, hq3x: 15, hq4x: 16 };
+const FACTOR = { hq3x: 3, hq4x: 4 };                  // how many times as large the result is (2 for the others)
+const fac = (algo) => FACTOR[algo] || 2;
 const MAXW = 320, MAXH = 200;
 const srcPtr = S._malloc(MAXW * MAXH * 4);
 const GUARD = 64, GUARD_WORD = 0xDEADBEEF;
-const dstPtr = S._malloc((4 * MAXW * MAXH + GUARD) * 4);
+const dstPtr = S._malloc((16 * MAXW * MAXH + GUARD) * 4);
 
 function cScale(algo, src, w, h) {
-  const n = 4 * w * h;
+  const n = fac(algo) * fac(algo) * w * h;
   new Uint32Array(S.HEAPU8.buffer, srcPtr, w * h).set(src);
   const dst = new Uint32Array(S.HEAPU8.buffer, dstPtr, n + GUARD);
   dst.fill(0, 0, n);
@@ -158,7 +164,37 @@ if (fs.existsSync(depixelJs)) {
   console.log(`depixel-js not found (${depixelJs}): Depixelizing Pixel Art is not compared with it`);
 }
 
+// js-hqx (a port of hqx's C code): its hqx(canvas, scale) reads and writes a canvas, here a stub with the two calls it makes
+let hqxRef = null;
+if (fs.existsSync(hqxJsPath)) {
+  class StubCanvas {
+    constructor(w, h, bytes) { this.width = w; this.height = h; this.bytes = bytes; this.served = false; this.result = null; }
+    getContext() {
+      const cv = this;
+      return {
+        getImageData(x, y, w, h) {                        // the first call gets the picture, the one after it the empty result
+          if (!cv.served) { cv.served = true; return { data: new Uint8ClampedArray(cv.bytes) }; }
+          return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+        },
+        putImageData(img) { cv.result = img.data; },
+      };
+    }
+  }
+  const sandbox = { console, HTMLCanvasElement: StubCanvas };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(hqxJsPath, 'utf8'), sandbox, { filename: 'hqx.js' });
+  hqxRef = (algo, src, w, h) => {
+    const cv = new StubCanvas(w, h, new Uint8Array(src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength)));
+    sandbox.hqx(cv, fac(algo));
+    return new Uint32Array(cv.result.buffer.slice(cv.result.byteOffset, cv.result.byteOffset + cv.result.byteLength));
+  };
+  console.log(`reference for hq3x and hq4x (opaque pictures): js-hqx, ${hqxJsPath}`);
+} else {
+  console.log(`js-hqx not found (${hqxJsPath}): hq3x and hq4x are not compared with it`);
+}
+
 function refFor(algo) {
+  if (algo === 'hq3x' || algo === 'hq4x') return hqxRef ? (src, w, h) => hqxRef(algo, src, w, h) : null;
   if (algo === 'cleanedge') return null;          // no JavaScript to compare with: the original shader is the reference (scaler-gpu-check.js)
   if (algo === 'depixel') return depixelRef;
   if (algo === 'eagle') return eagleRef;
@@ -284,7 +320,7 @@ for (const algo of Object.keys(ALGOS)) {
     if (!c.guardOk) fail(`${algo}: ${pic.name}: wrote beyond the output`);
     const rf = refFor(algo);
     if (!rf) continue;
-    if ((algo in SAI_WHICH) && pic.img.some((v) => (v >>> 24) !== 255)) continue;   // the originals know no alpha
+    if ((algo in SAI_WHICH || algo === 'hq3x' || algo === 'hq4x') && pic.img.some((v) => (v >>> 24) !== 255)) continue;   // the originals know no alpha (js-hqx has its own)
     if (algo === 'depixel' && (pic.w < 2 || pic.h < 2)) continue;                    // no cells in a picture one pixel wide
     const r = rf(pic.img, pic.w, pic.h);
     compared++;
@@ -292,11 +328,11 @@ for (const algo of Object.keys(ALGOS)) {
     for (let i = 0; i < r.length; i++) if (r[i] !== c.out[i]) { if (first < 0) first = i; diffs++; }
     if (diffs) {
       bad++;
-      const x = first % (2 * pic.w), y = Math.floor(first / (2 * pic.w));
+      const x = first % (fac(algo) * pic.w), y = Math.floor(first / (fac(algo) * pic.w));
       fail(`${algo}: ${pic.name}: ${diffs} of ${r.length} pixels differ (first at ${x},${y}: JavaScript ${r[first].toString(16)}, C ${c.out[first].toString(16)})`);
     }
   }
-  if (compared) console.log(`${algo.padEnd(10)} ${compared - bad}/${compared} pictures identical to ${algo === 'eagle' ? 'its definition' : (algo in SAI_WHICH) ? 'DOSBox' : algo === 'depixel' ? 'depixel-js' : 'the JavaScript'}`);
+  if (compared) console.log(`${algo.padEnd(10)} ${compared - bad}/${compared} pictures identical to ${algo === 'eagle' ? 'its definition' : (algo in SAI_WHICH) ? 'DOSBox' : (algo === 'hq3x' || algo === 'hq4x') ? 'js-hqx' : algo === 'depixel' ? 'depixel-js' : 'the JavaScript'}`);
 }
 
 // ---- depixel at other scales ---------------------------------------------------------------------
@@ -336,11 +372,18 @@ if (depixelRef) {
   console.log('depixel 2x and 4x through the slots: same as sc_depixel, an unchanged picture is left alone');
 }
 
+// ---- the factor the page asks the module for ---------------------------------------------------
+for (const algo of Object.keys(ALGOS)) {
+  if (algo === 'depixel') continue;
+  checks++;
+  if (S._wasm_scale_factor(ALGOS[algo]) !== fac(algo)) fail(`${algo}: wasm_scale_factor says ${S._wasm_scale_factor(ALGOS[algo])}, not ${fac(algo)}`);
+}
+
 // ---- incremental: the page's slots work out only what changed since their last picture --------
 function slotScale(slot, algo, img) {
   new Uint32Array(S.HEAPU8.buffer, S._wasm_scale_input(slot), MAXW * MAXH).set(img);
   const p = S._wasm_scale_run(slot, ALGOS[algo]);
-  return p ? new Uint32Array(new Uint32Array(S.HEAPU8.buffer, p, 4 * MAXW * MAXH)) : null;
+  return p ? new Uint32Array(new Uint32Array(S.HEAPU8.buffer, p, fac(algo) * fac(algo) * MAXW * MAXH)) : null;
 }
 const baseFrames = pictures.filter((p) => p.w === MAXW && p.h === MAXH);
 for (const algo of Object.keys(ALGOS).filter((a) => a !== 'depixel')) {
