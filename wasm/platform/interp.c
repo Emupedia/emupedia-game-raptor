@@ -13,6 +13,12 @@
  * the new one over that wait costs no extra latency: at its end the new picture is exactly
  * what the game presents.
  *
+ * Scrolling moves the ground one pixel per tick, which cannot be shown in between at 320x200.
+ * So the playfield is drawn at whole pixels and the page shifts it down by the fraction
+ * (wasm_interp_shift) when it scales the picture up; the HUD goes into a layer of its own
+ * (wasm_interp_hud / wasm_interp_mask) so that it does not move with the ground.  This is
+ * how raptor-web does it too.
+ *
  * Hooks: the primitives (sprite, shade, tile, shadow, flame, line, box) record themselves,
  * the loops that draw objects tag them (INTERP_Key), and RAP.C marks a tick's start and
  * end, the HUD and the present.  wasm/patches.mjs puts those calls into the mirrored
@@ -51,10 +57,11 @@ void TILE_ShakeScreen(void);
 #define MAP_WIDTH 288
 
 typedef struct {
-    unsigned char  op, kind;
+    unsigned char  op, kind, overlay;      /* overlay: part of the HUD */
     intptr_t       id;
     int            sub;                 /* n-th operation of the same object in this tick */
     unsigned char *pic;
+    unsigned       fp;                  /* fingerprint of the start of *pic when it was recorded (see pic_fp) */
     int            v[5];
     int            prev;                /* the same operation in the previous tick, or -1 */
 } iop_t;
@@ -65,15 +72,20 @@ static iop_t    lists[3][MAX_OPS];
 static int      counts[3];
 static int      rec, ready = -1, prev = -1;     /* lists: being recorded, newest complete, the one before it */
 static int      enabled, env_done, check_picture;
-static int      key_kind, key_sub;
+static int      key_kind, key_sub, overlay;
 static intptr_t key_id;
 static double   present_ms, ready_base_ms, ready_ms;
-static int      ready_shake, ready_mapleft;
+static int      ready_shake, ready_mapleft, ready_scroll;
+static int      subpixel = 1;           /* shift the playfield by the fraction of a pixel (wasm_interp_subpixel) */
+static int      layered;                /* the last picture came as playfield + HUD layer + shift */
+static double   last_shift;
+static unsigned hud_tick;               /* the tick the HUD layer was built for */
 static unsigned tick_no, frames_rendered;
 static int      matched_ops;
 
 static unsigned char scratch[64000];            /* the picture being rebuilt */
 static unsigned char out8[64000];               /* the picture that goes to the page: the real screen with the playfield replaced */
+static unsigned char hud0[64000], hud255[64000], hudmask[64000];   /* the HUD drawn over 0 and over 255, and where it drew */
 
 EMSCRIPTEN_KEEPALIVE void wasm_interp_enable(int on)
 {
@@ -111,6 +123,7 @@ void interp_begin_tick(void)
     key_kind = IK_NONE;
     key_id = 0;
     key_sub = 0;
+    overlay = 0;
     interp_recording = 1;
 }
 
@@ -124,11 +137,27 @@ void interp_key(int kind, intptr_t id)
 /* The HUD follows: its operations belong to no object. */
 void interp_overlay(int on)
 {
-    (void)on;
+    overlay = on != 0;
     key_kind = IK_NONE;
     key_id = 0;
     key_sub = 0;
 }
+
+/* The sprites a tick drew are in the game's memory for graphics, which the game may free and fill with something else
+ * (leaving a mission, a dialog, a purge for new graphics).  Replaying a picture from changed memory draws rubbish or
+ * reads outside memory, so the start of each picture (its size and first line, 24 bytes) is remembered and compared
+ * before every redraw. */
+static unsigned pic_fp(const unsigned char *p)
+{
+    unsigned h = 2166136261u;
+    int i;
+
+    for (i = 0; i < 24; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+static int pics_stale;                          /* a redraw found a picture whose memory has changed */
 
 void interp_op(int op, void *pic, int a, int b, int c, int d, int e)
 {
@@ -139,9 +168,11 @@ void interp_op(int op, void *pic, int a, int b, int c, int d, int e)
     r = &lists[rec][counts[rec]++];
     r->op = (unsigned char)op;
     r->kind = (unsigned char)key_kind;
+    r->overlay = (unsigned char)overlay;
     r->id = key_id;
     r->sub = key_sub++;
     r->pic = (unsigned char *)pic;
+    r->fp = pic ? pic_fp((const unsigned char *)pic) : 0;
     r->v[0] = a;
     r->v[1] = b;
     r->v[2] = c;
@@ -154,6 +185,7 @@ void interp_op(int op, void *pic, int a, int b, int c, int d, int e)
 
 #define HSIZE 16384                             /* a power of two, more than twice MAX_OPS */
 static int htab[HSIZE];                         /* index + 1 into the previous list, 0 = empty */
+static int scroll_moves[3];                     /* tiles that moved 0, 1 or 2 pixels since the previous tick */
 
 static unsigned hash_of(const iop_t *r)
 {
@@ -186,6 +218,7 @@ static void match(const iop_t *old, int nold, iop_t *now, int nnow)
         htab[h] = i + 1;
     }
     matched_ops = 0;
+    scroll_moves[0] = scroll_moves[1] = scroll_moves[2] = 0;
     for (i = 0; i < nnow; i++) {
         unsigned h;
 
@@ -200,6 +233,12 @@ static void match(const iop_t *old, int nold, iop_t *now, int nnow)
             if (abs(was->v[0] - now[i].v[0]) <= MAX_JUMP && abs(was->v[1] - now[i].v[1]) <= MAX_JUMP) {
                 now[i].prev = htab[h] - 1;
                 matched_ops++;
+                if (now[i].kind == IK_TILE) {
+                    int dy = now[i].v[1] - was->v[1];
+
+                    if (dy >= 0 && dy <= 2)
+                        scroll_moves[dy]++;
+                }
             }
         }
     }
@@ -209,6 +248,10 @@ static void match(const iop_t *old, int nold, iop_t *now, int nnow)
 
 static void replay(const iop_t *r, int x, int y, int x2, int y2)
 {
+    if (r->pic && pic_fp(r->pic) != r->fp) {    /* its memory has been reused: draw nothing, and the page will not use this picture */
+        pics_stale = 1;
+        return;
+    }
     switch (r->op) {
     case IOP_SPRITE:     GFX_PutSprite(r->pic, x, y); break;
     case IOP_SHADESHAPE: GFX_ShadeShape(r->v[2], r->pic, x, y); break;
@@ -222,13 +265,16 @@ static void replay(const iop_t *r, int x, int y, int x2, int y2)
     }
 }
 
-static int lerp(int from, int to, double alpha)
+static int lerp(int from, int to, double alpha, double shift)
 {
-    return (int)floor(from + (to - from) * alpha + 0.5);
+    return (int)floor(from + (to - from) * alpha - shift + 0.5);
 }
 
-/* Draws list `now` into the display buffer, objects that were in `old` at their place between the two. */
-static void draw_list(const iop_t *old, const iop_t *now, int nnow, double alpha)
+/* Draws list `now` into the display buffer, objects that were in `old` at their place between the two.
+ * which: 0 = the playfield (every operation that is not the HUD, drawn `shift` pixels higher, because the
+ * page will move the whole playfield down by that much), 1 = the HUD (where it was drawn), 2 = everything
+ * in the order it was recorded (no shift: the picture the game presents). */
+static void draw_pass(const iop_t *old, const iop_t *now, int nnow, double alpha, double shift, int which)
 {
     int i;
 
@@ -236,19 +282,29 @@ static void draw_list(const iop_t *old, const iop_t *now, int nnow, double alpha
         const iop_t *r = &now[i];
         int x = r->v[0], y = r->v[1], x2 = r->v[2], y2 = r->v[3];
 
-        if (r->prev >= 0 && old) {
+        if (which == 0 && r->overlay)
+            continue;
+        if (which == 1 && !r->overlay)
+            continue;
+        if (which != 1 && r->prev >= 0 && old) {
             const iop_t *was = &old[r->prev];
 
-            x = lerp(was->v[0], r->v[0], alpha);
-            y = lerp(was->v[1], r->v[1], alpha);
+            x = lerp(was->v[0], r->v[0], alpha, 0);
+            y = lerp(was->v[1], r->v[1], alpha, which == 0 ? shift : 0);
             if (r->op == IOP_LINE) {
-                x2 = lerp(was->v[2], r->v[2], alpha);
-                y2 = lerp(was->v[3], r->v[3], alpha);
+                x2 = lerp(was->v[2], r->v[2], alpha, 0);
+                y2 = lerp(was->v[3], r->v[3], alpha, which == 0 ? shift : 0);
             }
+        } else if (which == 0 && shift > 0) {       /* new this tick: held where the ground will carry it */
+            y = lerp(r->v[1], r->v[1], alpha, shift);
+            if (r->op == IOP_LINE)
+                y2 = lerp(r->v[3], r->v[3], alpha, shift);
         }
         replay(r, x, y, x2, y2);
     }
 }
+
+static unsigned layered_bad, layered_worst;      /* the results of layered_check, reported with those of self_check */
 
 /* Rebuilding a tick's picture from its list at alpha = 1 must give the picture the game drew:
  * the check that every drawing routine is hooked.  RAPTOR_INTERP_CHECK=1 reports differences. */
@@ -260,7 +316,7 @@ static void self_check(void)
 
     memset(scratch, 0xA7, sizeof scratch);
     displaybuffer = scratch;
-    draw_list(NULL, lists[rec], counts[rec], 1.0);
+    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 2);
     displaybuffer = real;
     for (y = 0; y < 200; y++)
         for (x = MAP_LEFT; x < MAP_LEFT + MAP_WIDTH; x++)
@@ -279,7 +335,82 @@ static void self_check(void)
                     tick_no, counts[rec], diff, MAP_WIDTH * 200, first % 320, first / 320);
     }
     if (checked % 200 == 0)
-        fprintf(stderr, "[interp] check: %u ticks, %u with differences, worst %u pixels\n", checked, bad, worst);
+        fprintf(stderr, "[interp] check: %u ticks, %u with differences, worst %u pixels; in layers: %u, worst %u\n",
+                checked, bad, worst, layered_bad, layered_worst);
+}
+
+/* The same check for the picture in layers: the playfield pass drawn with the ground's full shift, moved down by that
+ * (what the page does at alpha = 1) with the HUD over it, must give the picture the game drew, but for the first
+ * `shift` rows, which the page fills from the unmoved picture.  And but for what depends on where on the screen it is
+ * drawn: air shadows are projected in perspective from the middle of the screen (SHADOW_Draw), and the flames shade
+ * in steps worked out from the height left after clipping (FLAME_Up / FLAME_Down, at the top and bottom edge).  Their
+ * pixels are allowed to differ where they land, drawn at the place or one row higher. */
+static void shadow_footprint(unsigned char *allowed, int dy)
+{
+    static unsigned char buf[64000];
+    static const unsigned char fills[2] = { 100, 150 };
+    int k, f, i;
+
+    for (k = 0; k < counts[rec]; k++) {
+        const iop_t *r = &lists[rec][k];
+
+        if ((r->op != IOP_SHADOW && r->op != IOP_FLAMEUP && r->op != IOP_FLAMEDOWN) || r->overlay)
+            continue;
+        for (f = 0; f < 2; f++) {
+            memset(buf, fills[f], sizeof buf);
+            displaybuffer = buf;
+            replay(r, r->v[0], r->v[1] - dy, r->v[2], r->v[3]);
+            for (i = 0; i < 64000 - dy * 320; i++)
+                if (buf[i] != fills[f])
+                    allowed[i + dy * 320] = 1;
+        }
+    }
+}
+
+static void layered_check(void)
+{
+    static unsigned char pf[64000], h0[64000], h255[64000], allowed[64000];
+    unsigned char *real = displaybuffer;
+    int sc = 0, sh, x, y, diff = 0, first = -1;
+
+    if (scroll_moves[1] > scroll_moves[sc])
+        sc = 1;
+    if (scroll_moves[2] > scroll_moves[sc])
+        sc = 2;
+    sh = sc > 1 ? 1 : sc;
+    memset(pf, 0xA7, sizeof pf);
+    displaybuffer = pf;
+    draw_pass(ready >= 0 ? lists[ready] : NULL, lists[rec], counts[rec], 1.0, sh, 0);
+    memset(h0, 0, sizeof h0);
+    displaybuffer = h0;
+    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 1);
+    memset(h255, 255, sizeof h255);
+    displaybuffer = h255;
+    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 1);
+    memset(allowed, 0, sizeof allowed);
+    shadow_footprint(allowed, 0);
+    shadow_footprint(allowed, sh);
+    displaybuffer = real;
+    for (y = sh; y < 200; y++)
+        for (x = MAP_LEFT; x < MAP_LEFT + MAP_WIDTH; x++) {
+            int i = y * 320 + x, v = pf[(y - sh) * 320 + x];
+
+            if (h0[i] == h255[i])
+                v = h0[i];
+            if (v != real[i] && !allowed[i]) {
+                if (first < 0)
+                    first = i;
+                diff++;
+            }
+        }
+    if (diff) {
+        layered_bad++;
+        if ((unsigned)diff > layered_worst)
+            layered_worst = (unsigned)diff;
+        if (layered_bad <= 12)
+            fprintf(stderr, "[interp] tick %u: layered picture (scroll %d): %d playfield pixels differ (first at x=%d y=%d)\n",
+                    tick_no, sc, diff, first % 320, first / 320);
+    }
 }
 
 void interp_end_tick(int shake, int mapleft)
@@ -289,14 +420,21 @@ void interp_end_tick(int shake, int mapleft)
     interp_recording = 0;
     if (ready >= 0)
         match(lists[ready], counts[ready], lists[rec], counts[rec]);
-    if (check_picture)
+    if (check_picture) {
         self_check();
+        layered_check();
+    }
     prev = ready;
     ready = rec;
     ready_base_ms = present_ms;                 /* the picture before this tick's was presented then */
     ready_ms = emscripten_get_now();
     ready_shake = shake;
     ready_mapleft = mapleft;
+    ready_scroll = 0;                           /* the ground moved by what most tiles moved */
+    if (scroll_moves[1] > scroll_moves[ready_scroll])
+        ready_scroll = 1;
+    if (scroll_moves[2] > scroll_moves[ready_scroll])
+        ready_scroll = 2;
     tick_no++;
 }
 
@@ -309,35 +447,102 @@ void interp_presented(void)
 
 /* The picture to show at `now_ms` (the page's performance.now), as 320x200 palette indexes, or NULL when
  * the game is not in a mission or has not drawn two ticks yet (the page then shows the screen as it is). */
+extern int wasm_present_quiet;
+
+static unsigned char *saved_buf, *saved_scr;      /* the game's own buffers while a render has them swapped */
+static int saved_mapleft, in_render;
+
+/* Puts the game's buffers back and forgets the ticks: for after a render was cut short, by a picture whose memory
+ * had changed or (the page calls it) by a trap, which would leave the game drawing into the render's buffers. */
+EMSCRIPTEN_KEEPALIVE void wasm_interp_recover(void)
+{
+    if (in_render) {
+        displaybuffer = saved_buf;
+        displayscreen = saved_scr;
+        g_mapleft = saved_mapleft;
+        in_render = 0;
+    }
+    wasm_present_quiet = 0;
+    interp_recording = 0;
+    interp_reset();
+}
+
 EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
 {
     unsigned char *real_buf = displaybuffer, *real_scr = displayscreen;
     int real_mapleft = g_mapleft;
-    double alpha;
+    int was_recording = interp_recording;
+    double alpha, shift = 0;
 
     if (!enabled || ready < 0 || prev < 0 || now_ms - ready_ms > STALE_MS)
         return NULL;
+    saved_buf = real_buf;
+    saved_scr = real_scr;
+    saved_mapleft = real_mapleft;
+    in_render = 1;
+    pics_stale = 0;
     alpha = (now_ms - ready_base_ms) / TICK_MS;
     alpha = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+    /* in layers (playfield, HUD, shift) unless the screen is shaking or fading: then the picture as a whole */
+    layered = subpixel && !ready_shake;
+    if (layered) {
+        shift = ready_scroll * alpha;
+        shift = shift > 1 ? 1 : shift;
+    }
+    last_shift = shift;
 
-    interp_recording = 0;                       /* the game may be suspended in the middle of a tick: do not record this */
+    interp_recording = 0;                       /* the redraw's own drawing is not the game's: do not record it (the game may be
+                                                 * suspended in the middle of a tick, which goes on recording afterwards) */
     memcpy(out8, real_scr, sizeof out8);        /* the screen as it is: the sides keep what the game put there */
     memcpy(scratch, real_buf, sizeof scratch);
     displaybuffer = scratch;
     displayscreen = out8;
-    draw_list(lists[prev], lists[ready], counts[ready], alpha);
+    draw_pass(lists[prev], lists[ready], counts[ready], alpha, shift, layered ? 0 : 2);
     g_mapleft = ready_mapleft;
+    wasm_present_quiet = 1;                     /* not a frame of the game: it must not count as one */
     if (ready_shake)
         TILE_ShakeScreen();
     else
         TILE_DisplayScreen();
+    wasm_present_quiet = 0;
     g_mapleft = real_mapleft;
+
+    if (layered && hud_tick != tick_no) {       /* the HUD does not change between two ticks: built once per tick */
+        int i;
+
+        memset(hud0, 0, sizeof hud0);
+        displaybuffer = hud0;
+        draw_pass(NULL, lists[ready], counts[ready], 1.0, 0, 1);
+        memset(hud255, 255, sizeof hud255);
+        displaybuffer = hud255;
+        draw_pass(NULL, lists[ready], counts[ready], 1.0, 0, 1);
+        for (i = 0; i < 64000; i++) {           /* the same on both backgrounds: the HUD drew this pixel */
+            int col = i % 320;                  /* only the playfield's columns ever reach the screen (TILE_DisplayScreen) */
+
+            hudmask[i] = hud0[i] == hud255[i] && col >= MAP_LEFT && col < MAP_LEFT + 288;
+        }
+        hud_tick = tick_no;
+    }
     displaybuffer = real_buf;
     displayscreen = real_scr;
-    interp_recording = 0;
+    interp_recording = was_recording;
+    in_render = 0;
+    if (pics_stale) {                           /* a picture was gone from memory: this tick cannot be shown */
+        pics_stale = 0;
+        interp_reset();
+        return NULL;
+    }
     frames_rendered++;
     return out8;
 }
+
+/* The page shows the HUD of the last picture over the playfield, which it moves down by wasm_interp_shift() pixels
+ * (columns 16 to 303 only): NULL unless the last picture was made in layers. */
+EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_hud(void)  { return layered ? hud0 : NULL; }
+EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_mask(void) { return layered ? hudmask : NULL; }
+EMSCRIPTEN_KEEPALIVE double wasm_interp_shift(void)              { return last_shift; }
+EMSCRIPTEN_KEEPALIVE int wasm_interp_tick(void)                  { return (int)tick_no; }
+EMSCRIPTEN_KEEPALIVE void wasm_interp_subpixel(int on)           { subpixel = on != 0; }
 
 /* 0 ticks recorded, 1 operations in the newest tick, 2 of them matched with the tick before, 3 pictures rendered */
 EMSCRIPTEN_KEEPALIVE int wasm_interp_info(int which)
@@ -350,3 +555,8 @@ EMSCRIPTEN_KEEPALIVE int wasm_interp_info(int which)
     default: return 0;
     }
 }
+
+/* For wasm/patches.mjs's test-only hook (RAPTOR_TEST_BOMB): the page sets this to make the next mission frame set off the
+ * mega bomb's flash and shake. */
+int wasm_test_bomb;
+EMSCRIPTEN_KEEPALIVE void wasm_test_set_bomb(int on) { wasm_test_bomb = on; }
