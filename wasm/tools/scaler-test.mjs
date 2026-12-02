@@ -8,9 +8,13 @@
 //     output, tiny pictures work;
 //   - times each scaler on a 320x200 picture (and the JavaScript, for comparison).
 //
-//   node wasm/tools/scaler-test.mjs [--scalepix=<path to scalepix.html>] [--frames=<folder with PNGs>] [--seed=1]
+//   node wasm/tools/scaler-test.mjs [--scalepix=<path to scalepix.html>] [--dosbox-sai=<path to DOSBox's render_templates_sai.h>]
+//                                   [--frames=<folder with PNGs>] [--seed=1]
 //
-// Without scalepix.html the comparison with the JavaScript is skipped.
+// Depixelizing Pixel Art is compared with depixel-js (--depixel-js=<path to its lib.js>, a checkout of github.com/Jimbly/depixel-js),
+// 2x on every picture and 3x / 4x on a few small ones.  Eagle is compared with a short JavaScript version of its definition, 2xSaI, Super 2xSaI and Super Eagle with DOSBox's own code
+// (wasm/tools/sai-ref.c built around its render_templates_sai.h) on opaque pictures.  Without scalepix.html or the DOSBox
+// header those comparisons are skipped.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,6 +30,8 @@ const args = process.argv.slice(2);
 const opt = (name, dflt) => { const a = args.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : dflt; };
 const scalepixPath = opt('scalepix', '../quadplay.git/tools/scalepix.html');
 const framesDir = opt('frames', path.join(root, 'wasm/run/RAP12R-rel/out'));
+const depixelJs = opt('depixel-js', 'C:/Users/Dell/AppData/Local/Temp/claude/cc0d7ab72cfecc36/baaf1697-da33-41d6-984e-bd2a14e91997/scratchpad/dl-jimbly/repo/lib.js');
+const saiHeader = opt('dosbox-sai', '../dosbox-wasm.git/vendor/dosbox/src/gui/render_templates_sai.h');
 let seed = Number(opt('seed', '1')) >>> 0;
 const buildDir = path.join(root, 'wasm/build/scaler-test');
 fs.mkdirSync(buildDir, { recursive: true });
@@ -33,15 +39,15 @@ fs.mkdirSync(buildDir, { recursive: true });
 // ---- build ---------------------------------------------------------------------
 await new Promise((resolve, reject) => {
   const p = spawn(emcc, [
-    'wasm/platform/scalers/scalers.c', '-O2', '-Iwasm/platform/scalers', '-o', path.join(buildDir, 'scalers.js'),
+    'wasm/platform/scalers/scalers.c', 'wasm/platform/scalers/depixel.c', '-O2', '-Iwasm/platform/scalers', '-o', path.join(buildDir, 'scalers.js'),
     '-sMODULARIZE=1', '-sEXPORT_NAME=createScalers', '-sENVIRONMENT=node', '-sALLOW_MEMORY_GROWTH=1',
-    '-sEXPORTED_FUNCTIONS=_malloc,_free,_sc_scale,_wasm_scale_input,_wasm_scale_run', '-sEXPORTED_RUNTIME_METHODS=HEAPU8',
+    '-sEXPORTED_FUNCTIONS=_malloc,_free,_sc_scale,_sc_depixel,_wasm_scale_input,_wasm_scale_run,_wasm_scale_factor', '-sEXPORTED_RUNTIME_METHODS=HEAPU8',
   ], { cwd: root, env, stdio: 'inherit' });
   p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`emcc failed (${c})`))));
 });
 const S = await createRequire(import.meta.url)(path.join(buildDir, 'scalers.js'))();
 
-const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7 };
+const ALGOS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12 };
 const MAXW = 320, MAXH = 200;
 const srcPtr = S._malloc(MAXW * MAXH * 4);
 const GUARD = 64, GUARD_WORD = 0xDEADBEEF;
@@ -59,7 +65,7 @@ function cScale(algo, src, w, h) {
 }
 
 // ---- the JavaScript reference ----------------------------------------------------
-let ref = null;
+let ref = null;                                  // scalepix's JavaScript, by algorithm name
 if (fs.existsSync(scalepixPath)) {
   const html = fs.readFileSync(scalepixPath, 'utf8');
   const flags = { xbr_blend: false, bilinear_unbiased: false };
@@ -92,6 +98,71 @@ if (fs.existsSync(scalepixPath)) {
   console.log(`reference: ${scalepixPath}`);
 } else {
   console.log(`scalepix.html not found (${scalepixPath}): the comparison with the JavaScript is skipped`);
+}
+
+// ---- DOSBox's 2xSaI family and a definition of Eagle -------------------------------------
+let saiRef = null;
+if (fs.existsSync(saiHeader)) {
+  await new Promise((resolve, reject) => {
+    const p = spawn(emcc, [
+      'wasm/tools/sai-ref.c', '-O2', '-w', `-DSAI_HEADER="${saiHeader}"`, '-o', path.join(buildDir, 'sairef.js'),
+      '-sMODULARIZE=1', '-sEXPORT_NAME=createSaiRef', '-sENVIRONMENT=node', '-sALLOW_MEMORY_GROWTH=1',
+      '-sEXPORTED_FUNCTIONS=_malloc,_free,_ref_sai', '-sEXPORTED_RUNTIME_METHODS=HEAPU8',
+    ], { cwd: root, env, stdio: 'inherit' });
+    p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`emcc failed for sai-ref.c (${c})`))));
+  });
+  const R = await createRequire(import.meta.url)(path.join(buildDir, 'sairef.js'))();
+  saiRef = (which, src, w, h) => {
+    const stride = w + 6, pad = new Uint32Array(stride * (h + 6));
+    for (let y = -3; y < h + 3; y++) for (let x = -3; x < w + 3; x++) pad[(y + 3) * stride + x + 3] = src[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+    const pp = R._malloc(pad.length * 4), dp = R._malloc(4 * w * h * 4);
+    new Uint32Array(R.HEAPU8.buffer, pp, pad.length).set(pad);
+    R._ref_sai(which, pp, stride, w, h, dp);
+    const out = new Uint32Array(new Uint32Array(R.HEAPU8.buffer, dp, 4 * w * h));
+    R._free(pp); R._free(dp);
+    for (let i = 0; i < out.length; i++) out[i] = (out[i] | 0xff000000) >>> 0;   // DOSBox's interpolation drops the alpha byte
+    return out;
+  };
+  console.log(`reference for 2xSaI, Super 2xSaI and Super Eagle: DOSBox, ${saiHeader}`);
+} else {
+  console.log(`DOSBox's render_templates_sai.h not found (${saiHeader}): 2xSaI, Super 2xSaI and Super Eagle are not compared with it`);
+}
+
+// Eagle 2x from its definition: a corner takes the colour of the three pixels around it when they agree
+function eagleRef(src, w, h) {
+  const at = (x, y) => src[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  const out = new Uint32Array(4 * w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const S = at(x - 1, y - 1), T = at(x, y - 1), U = at(x + 1, y - 1), V = at(x - 1, y), C = at(x, y), W = at(x + 1, y), X = at(x - 1, y + 1), Y = at(x, y + 1), Z = at(x + 1, y + 1);
+    const o = (2 * y) * 2 * w + 2 * x;
+    out[o] = V === S && S === T ? S : C;
+    out[o + 1] = T === U && U === W ? U : C;
+    out[o + 2 * w] = V === X && X === Y ? X : C;
+    out[o + 2 * w + 1] = W === Z && Z === Y ? Z : C;
+  }
+  return out;
+}
+
+// the reference for an algorithm, as a function of (picture, width, height), or null
+const SAI_WHICH = { sai2x: 0, supersai: 1, supereagle: 2 };
+// depixel-js (Jimb Esser's port of Kopf and Lischinski's algorithm, as Felix Kreuzer made it run on the GPU)
+let depixelRef = null;
+if (fs.existsSync(depixelJs)) {
+  const { scaleImage } = createRequire(import.meta.url)(depixelJs);
+  depixelRef = (src, w, h, scale = 2) => {
+    const r = scaleImage({ data: Buffer.from(src.buffer, src.byteOffset, src.byteLength), width: w, height: h }, { height: h * scale });
+    return new Uint32Array(r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength));
+  };
+  console.log(`reference for Depixelizing Pixel Art: depixel-js, ${depixelJs}`);
+} else {
+  console.log(`depixel-js not found (${depixelJs}): Depixelizing Pixel Art is not compared with it`);
+}
+
+function refFor(algo) {
+  if (algo === 'depixel') return depixelRef;
+  if (algo === 'eagle') return eagleRef;
+  if (algo in SAI_WHICH) return saiRef ? (src, w, h) => saiRef(SAI_WHICH[algo], src, w, h) : null;
+  return ref ? (src, w, h) => ref(algo, src, w, h) : null;
 }
 
 // ---- pictures --------------------------------------------------------------------
@@ -208,10 +279,13 @@ for (const algo of Object.keys(ALGOS)) {
   for (const pic of pictures) {
     const c = cScale(algo, pic.img, pic.w, pic.h);
     checks++;
-    if (!c.ok) { fail(`${algo}: ${pic.name}: not supported`); continue; }
+    if (!c.ok) { if (algo === 'depixel' && (pic.w < 2 || pic.h < 2)) continue; fail(`${algo}: ${pic.name}: not supported`); continue; }
     if (!c.guardOk) fail(`${algo}: ${pic.name}: wrote beyond the output`);
-    if (!ref) continue;
-    const r = ref(algo, pic.img, pic.w, pic.h);
+    const rf = refFor(algo);
+    if (!rf) continue;
+    if ((algo in SAI_WHICH) && pic.img.some((v) => (v >>> 24) !== 255)) continue;   // the originals know no alpha
+    if (algo === 'depixel' && (pic.w < 2 || pic.h < 2)) continue;                    // no cells in a picture one pixel wide
+    const r = rf(pic.img, pic.w, pic.h);
     compared++;
     let diffs = 0, first = -1;
     for (let i = 0; i < r.length; i++) if (r[i] !== c.out[i]) { if (first < 0) first = i; diffs++; }
@@ -221,7 +295,44 @@ for (const algo of Object.keys(ALGOS)) {
       fail(`${algo}: ${pic.name}: ${diffs} of ${r.length} pixels differ (first at ${x},${y}: JavaScript ${r[first].toString(16)}, C ${c.out[first].toString(16)})`);
     }
   }
-  if (ref) console.log(`${algo.padEnd(9)} ${compared - bad}/${compared} pictures identical to the JavaScript`);
+  if (compared) console.log(`${algo.padEnd(10)} ${compared - bad}/${compared} pictures identical to ${algo === 'eagle' ? 'its definition' : (algo in SAI_WHICH) ? 'DOSBox' : algo === 'depixel' ? 'depixel-js' : 'the JavaScript'}`);
+}
+
+// ---- depixel at other scales ---------------------------------------------------------------------
+if (depixelRef) {
+  for (const scale of [1, 3, 4]) {
+    let bad = 0, n = 0;
+    for (const pic of pictures.filter((p) => p.w >= 5 && p.w * p.h <= 97 * 61).slice(0, 9)) {
+      new Uint32Array(S.HEAPU8.buffer, srcPtr, pic.w * pic.h).set(pic.img);
+      const dst = new Uint32Array(S.HEAPU8.buffer, dstPtr, pic.w * pic.h * scale * scale);
+      S._sc_depixel(srcPtr, pic.w, pic.h, scale, dstPtr);
+      const mine = new Uint32Array(dst), r = depixelRef(pic.img, pic.w, pic.h, scale);
+      n++; checks++;
+      let diffs = 0;
+      for (let i = 0; i < r.length; i++) if (r[i] !== mine[i]) diffs++;
+      if (diffs) { bad++; fail(`depixel x${scale}: ${pic.name}: ${diffs} of ${r.length} pixels differ`); }
+    }
+    console.log(`depixel x${scale}  ${n - bad}/${n} pictures identical to depixel-js`);
+  }
+}
+
+// ---- depixel through the page's slots: whole pictures only, and nothing when the picture is the same ----
+{
+  const pic = pictures.find((p) => p.w === MAXW && p.h === MAXH && p.name.startsWith('drawn ('))
+    || pictures.find((p) => p.w === MAXW && p.h === MAXH);
+  for (const [id, scale] of [[12, 2], [13, 4]]) {
+    new Uint32Array(S.HEAPU8.buffer, S._wasm_scale_input(1), MAXW * MAXH).set(pic.img);
+    const p1 = S._wasm_scale_run(1, id), got = new Uint32Array(new Uint32Array(S.HEAPU8.buffer, p1, scale * scale * MAXW * MAXH));
+    new Uint32Array(S.HEAPU8.buffer, srcPtr, MAXW * MAXH).set(pic.img);
+    S._sc_depixel(srcPtr, MAXW, MAXH, scale, dstPtr);
+    const want = new Uint32Array(new Uint32Array(S.HEAPU8.buffer, dstPtr, scale * scale * MAXW * MAXH));
+    const p2 = S._wasm_scale_run(1, id);
+    checks += 2;
+    if (S._wasm_scale_factor(id) !== scale) fail(`depixel x${scale}: wasm_scale_factor says ${S._wasm_scale_factor(id)}`);
+    if (!got.every((v, i) => v === want[i])) fail(`depixel x${scale}: the slot's result differs from sc_depixel`);
+    if (p2 !== p1) fail(`depixel x${scale}: an unchanged picture was not left alone`);
+  }
+  console.log('depixel 2x and 4x through the slots: same as sc_depixel, an unchanged picture is left alone');
 }
 
 // ---- incremental: the page's slots work out only what changed since their last picture --------
@@ -231,7 +342,7 @@ function slotScale(slot, algo, img) {
   return p ? new Uint32Array(new Uint32Array(S.HEAPU8.buffer, p, 4 * MAXW * MAXH)) : null;
 }
 const baseFrames = pictures.filter((p) => p.w === MAXW && p.h === MAXH);
-for (const algo of Object.keys(ALGOS)) {
+for (const algo of Object.keys(ALGOS).filter((a) => a !== 'depixel')) {
   let bad = 0, total = 0;
   for (const base of [baseFrames[0], baseFrames.find((p) => p.name.startsWith('drawn with')), baseFrames[baseFrames.length - 1]]) {
     if (!base) continue;

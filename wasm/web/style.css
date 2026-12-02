@@ -135,6 +135,9 @@ code, kbd {
 .frame.wide.fill:not(:fullscreen) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
 
 .frame:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; aspect-ratio: auto; display: grid; place-items: center; }
+/* The backdrop is positioned, and a positioned element paints over one that is not, whatever their order: out of fullscreen the
+ * picture is absolutely placed (above), in fullscreen it sits in the grid and the backdrop would blur all of it. */
+.frame.wide:fullscreen #screen { position: relative; }
 .frame:fullscreen #screen { width: min(100vw, 100vh * 4 / 3); height: min(100vh, 100vw * 3 / 4); }
 .frame.square:fullscreen #screen { width: min(100vw, 100vh * 1.6); height: min(100vh, 100vw / 1.6); }
 .frame.fill:fullscreen { width: 100vw; height: 100vh; }
