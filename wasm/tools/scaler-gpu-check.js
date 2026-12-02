@@ -24,8 +24,8 @@
 
 (() => {
   const W = 320, H = 200;
-  const IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16 };
-  const FAC = { hq3x: 3, hq4x: 4 };                    // how many times as large the result is (2 for the others)
+  const IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, scale3x: 22 };
+  const FAC = { hq3x: 3, hq4x: 4, scale3x: 3 };                    // how many times as large the result is (2 for the others)
 
   function rng(seed) {
     let s = seed >>> 0;

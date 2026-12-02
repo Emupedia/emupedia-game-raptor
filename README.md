@@ -1,6 +1,14 @@
 Modified "Raptor: Call of the Shadows" sources with reconstructed DOS versions
 ==============================================================================
 
+> [!IMPORTANT]
+> ## 🤖 Slopcoded with AI, from start to finish
+>
+> **The browser port in [`wasm/`](wasm/) (Raptor compiled to WebAssembly, with its web page, renderers, pixel-art scalers, audio, tools, tests and documentation) was made with AI
+> from the first line to the last.** It was written by an AI (Claude, through Claude Code), with a human giving the directions and trying out the results: it is *slopcoded*, not
+> written by hand, and has not had a human code review. See [`wasm/README.md`](wasm/README.md). The game's own sources (`SOURCE/`, `GFX/`) described below are the
+> reconstructed Raptor sources and are **not** AI work.
+
 This source tree covers a modification of the open-source release
 of Raptor: Call of the Shadows for DOS, with the main goal being
 a reconstruction of sources matching multiple released binaries.

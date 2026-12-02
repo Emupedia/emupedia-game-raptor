@@ -12,7 +12,7 @@ import * as setupIni from './setup-ini.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
 import { createGLRenderer } from './gl-renderer.js';
-import { SCALER_IDS } from './scaler-shaders.js';
+import { SCALER_IDS, SCALER_OUT } from './scaler-shaders.js';
 import { packDepixelGraph } from './depixel-graph.js';
 import { passDefinition, scalesOf, SCALE_CHOICES } from './scaler-passes.js';
 
@@ -90,7 +90,7 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
   sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'),
   renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
@@ -215,10 +215,11 @@ const SCALERS = {
   eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12,
   depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
   cleanedge: 14, hq3x: 15, hq4x: 16,
-  superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20,             // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20, scalefxhybrid: 21,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  scale3x: 22,                                                    // in the module and as a shader
 };
-const C_SCALER_MAX = 16;                                          // the scalers up to this number exist in the module (the 2D canvas); the others only as shaders
-const C_FACTOR = { hq3x: 3, hq4x: 4 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
+const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
+const C_FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
 // What a new browser gets: ScaleFX at 3x with fake scanlines (every other row black, 100%).  A browser whose renderer cannot run ScaleFX (the 2D
 // canvas, or a card without float render targets) gets the plain pixels it had before instead (see applyRenderer); the choices are only kept once made.
 const DEFAULT_SCALING = 'scalefx', DEFAULT_SCALE = 3, DEFAULT_SCAN = 'fake100';
@@ -277,7 +278,10 @@ function scalesFor(name) {
     return WORKER_SCALERS.has(name) ? WORKER_SCALES : CPU_SCALES;
   }
   if (rend) return isShaderScaler(name) && rend.supports(name) ? scalesOf(name) : [];
-  return id <= C_SCALER_MAX ? [C_FACTOR[name] || 2] : [];
+  if (!inModule(id)) return [];
+  // the 2D canvas: what the module makes (2x, 3x for hq3x and Scale3x, 4x for hq4x), and for those of 3x or more twice that too: the result is the same pixels,
+  // each drawn twice as large (the canvas of the sharp step is then a multiple of 6 or 8 times the picture, see updateScaling), as the GPU renderers do with `double2`
+  return SCALER_OUT[name] >= 3 ? scalesOf(name) : [C_FACTOR[name] || 2];
 }
 function effScale() {
   const have = scalesFor(scaling);
@@ -418,6 +422,17 @@ async function boot(files, which = 'registered') {
       try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
     },
     reload: () => location.reload(),
+    saveNames: () => M.FS.readdir('/game').filter((n) => /^CHAR\d{4}\.FIL$/.test(n)).sort(),
+    saveBytes: (name) => M.FS.readFile(`/game/${name}`),
+    soundfont: () => soundfontBytes,
+    // an import (bar.js, Saved Data): kept in the browser's storage under the names the edition uses, which the game reads from when it starts again
+    importFiles: async ({ ini, saves = [], soundfont }) => {
+      try {
+        if (ini) await store.put(saveKey('SETUP.INI'), ini);
+        for (const { name, bytes } of saves) await store.put(saveKey(name), bytes);
+        if (soundfont) await store.put(SOUNDFONT_KEY, soundfont);
+      } catch (e) { storageProblem(e); throw e; }
+    },
   });
 
   fbPtr = M._wasm_get_fb();
@@ -1151,12 +1166,18 @@ function applyAspect() {
   el.frame.classList.remove('square', 'fill');
   if (a.cls) el.frame.classList.add(a.cls);
   setLabel(el.aspect, a.label);
+  el.shape.value = a.id;                                      // the dropdown of the settings says the same as the button of the bar
   prefs.set('aspect', a.id);
   if (typeof updateScanMask === 'function') updateScanMask();   // (called once before the mask code has run)
 }
 applyAspect();
 el.aspect.addEventListener('click', () => {
   aspectIndex = (aspectIndex + 1) % ASPECTS.length;
+  applyAspect();
+  el.canvas.focus();
+});
+el.shape.addEventListener('change', () => {
+  aspectIndex = Math.max(0, ASPECTS.findIndex((a) => a.id === el.shape.value));
   applyAspect();
   el.canvas.focus();
 });
