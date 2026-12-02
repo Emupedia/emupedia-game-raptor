@@ -297,6 +297,31 @@ EMSCRIPTEN_KEEPALIVE void wasm_set_option(int id, int value)
         wasm_quick_fades = value != 0;
 }
 
+/* God mode (the Cheats section of the page): what the game does in it is in SOURCE/ (godmode in RAP.C, INPUT.C, OBJECTS.C, WINDOWS.C).  The page
+ * sets it before the game starts (main reads wasm_godmode_start, see patches.mjs) and may change it at any time while the game runs. */
+extern int wasm_godmode_start;
+extern int godmode;
+EMSCRIPTEN_KEEPALIVE void wasm_set_godmode(int on)
+{
+    wasm_godmode_start = on != 0;
+    godmode = on != 0;
+}
+
+/* The Easter eggs (the Easter eggs section of the page; the game's side is in platform.c and patches.mjs).  which: 0 the developer's birthday (-1 by the
+ * date, -2 none, 0 to 5 a developer), 1 the secret enemies of the ship computer, 2 the Taiwan edition (read as the game starts), 3 the Backspace cheat.  All
+ * but the Taiwan edition work at once, in a mission too. */
+extern int wasm_egg_bday, wasm_egg_secret, wasm_egg_taiwan, wasm_egg_backspace;
+extern void wasm_egg_birthday_apply(void);
+EMSCRIPTEN_KEEPALIVE void wasm_set_egg(int which, int value)
+{
+    switch (which) {
+    case 0: wasm_egg_bday = value; wasm_egg_birthday_apply(); break;
+    case 1: wasm_egg_secret = value != 0; break;
+    case 2: wasm_egg_taiwan = value != 0; break;
+    case 3: wasm_egg_backspace = value != 0; break;
+    }
+}
+
 /* 0 pumps, 1 presents, 2 game clock ms, 3 FRAME_COUNT, 4 yields,
  * 5 mouse events delivered, 6 mouse handler installed, 7 driver position (y<<16|x),
  * 8 palette loads (a fade step is one) */

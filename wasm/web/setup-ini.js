@@ -69,6 +69,34 @@ export async function write(entries) {
 /** Restarts the game (it reads SETUP.INI again). */
 export function restart() { if (io) io.reload(); }
 
+/** Delta Sector, the fourth campaign made from the game files when the game starts (delta.js): { state: 'on' | 'off' | 'unavailable', reason, wanted } where
+ * `state` is what this run of the game has, `reason` says why it cannot, and `wanted` is the choice of the settings (used from the next start); or null. */
+export const delta = () => (io && io.delta ? io.delta() : null);
+/** Turns Delta Sector on or off for the next start of the game. */
+export function setDelta(on) { if (io && io.setDelta) io.setDelta(on); }
+
+/** God mode of the game (the Cheats section): is it on? It is kept in this browser and used as the game starts. */
+export const god = () => !!(io && io.god && io.god());
+/** Turns God mode on or off; the game changes at once (it is the game's own flag, which the page sets). */
+export function setGod(on) { if (io && io.setGod) io.setGod(on); }
+
+/** The game version that runs: { version: '1.0' | '1.1' | '1.2', versions: [...all], data: 'full' | 'older' | 'unknown', forced }, where `data` says whether the game files are those of
+ * 1.2 or older ones (glb.js, adaptLayout) and `forced` that the page address chose the version (?version=); or null before the game has started. */
+export const version = () => (io && io.version ? io.version() : null);
+/** Chooses the version for the next start of the game: kept in this browser, and the page reloads at once (every version is a module of its own). */
+export function setVersion(v) { if (io && io.setVersion) io.setVersion(v); }
+
+/** The Easter eggs of the game (the Easter eggs section) as chosen: { bday, secret, taiwan, taiwanRunning, taiwanWhy }.  bday is -1 for the birthday of the date (the
+ * game's own), -2 for none, 0 to 5 for a developer; taiwanRunning is what this run of the game started with (the Taiwan edition is read as the game starts); taiwanWhy is
+ * empty, or says why this game cannot have the Taiwan edition; or null. */
+export const eggs = () => (io && io.eggs ? io.eggs() : null);
+/** Changes one of them ('bday', 'secret' or 'taiwan'): kept in this browser, and given to the game at once (the Taiwan edition when it starts). */
+export function setEgg(key, value) { if (io && io.setEgg) io.setEgg(key, value); }
+/** The Death Ray cheat of the Backspace key (the Cheats section): is it on?  The registered game has it, and it is on until turned off here. */
+export const deathRay = () => !(io && io.deathRay) || io.deathRay();
+/** Turns it on or off; the game changes at once. */
+export function setDeathRay(on) { if (io && io.setDeathRay) io.setDeathRay(on); }
+
 /** The names of the saved pilots the game has (CHAR0000.FIL to CHAR0009.FIL), in order; none before the game has started. */
 export const saveNames = () => (io ? io.saveNames() : []);
 /** The bytes of one of them. */

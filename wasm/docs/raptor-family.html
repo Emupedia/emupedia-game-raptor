@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Raptor repositories and our fork</title>
-<meta name="description" content="How seven Raptor: Call of the Shadows repositories are related, what each one added or fixed, and what this WebAssembly fork added.">
+<meta name="description" content="How nine Raptor: Call of the Shadows repositories are related, what each one added or fixed, what changed between the DOS versions 1.0, 1.1 and 1.2, the game's Easter eggs, the other editions (Mountain King's Windows version, the DotEmu 2010 Edition, Mac, iPhone), the two Steam editions, and what this WebAssembly fork added, lacks and could take from the others.">
 <style>
   :root {
     color-scheme: light dark;
@@ -32,17 +32,19 @@
   .palette-purple { --f: #EEEDFE; --s: #534AB7; --t: #3C3489; --ts: #534AB7; }
   .palette-teal   { --f: #E1F5EE; --s: #0F6E56; --t: #085041; --ts: #0F6E56; }
   .palette-amber  { --f: #FAEEDA; --s: #854F0B; --t: #633806; --ts: #854F0B; }
+  .palette-coral  { --f: #FAECE7; --s: #993C1D; --t: #712B13; --ts: #993C1D; }
   @media (prefers-color-scheme: dark) {
     .palette-gray   { --f: #444441; --s: #B4B2A9; --t: #D3D1C7; --ts: #B4B2A9; }
     .palette-purple { --f: #3C3489; --s: #AFA9EC; --t: #CECBF6; --ts: #AFA9EC; }
     .palette-teal   { --f: #085041; --s: #5DCAA5; --t: #9FE1CB; --ts: #5DCAA5; }
     .palette-amber  { --f: #633806; --s: #EF9F27; --t: #FAC775; --ts: #EF9F27; }
+    .palette-coral  { --f: #712B13; --s: #F0997B; --t: #F5C4B3; --ts: #F0997B; }
   }
 
   figure { margin: 18px 0 0; }
   svg { display: block; width: 100%; height: auto; }
   .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .scroll > svg { min-width: 780px; }
+  .scroll > svg { min-width: 900px; }
   .scroll > table { min-width: 760px; }
   .only-small { display: none; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   @media (max-width: 800px) { .only-small { display: block; } }
@@ -86,19 +88,21 @@
 <main>
 
 <h1>The Raptor repositories, and where our fork fits</h1>
-<p class="lead">Seven repositories of <i>Raptor: Call of the Shadows</i> (Cygnus Studios, Apogee, 1994): how they descend from each other, what each added or fixed, and what the WebAssembly fork in this repository added. Read from the local clones on 2 December 2026.</p>
+<p class="lead">Nine repositories of <i>Raptor: Call of the Shadows</i> (Cygnus Studios, Apogee, 1994): how they descend from each other, what each added or fixed, and what the WebAssembly fork in this repository added. Read from the local clones on 2 December 2026.</p>
+
+<p class="small">On this page: <a href="#versions">what changed between the DOS versions 1.0, 1.1 and 1.2</a> &middot; <a href="#easter-eggs">the Easter eggs</a> &middot; <a href="#editions">the other editions (Windows, DotEmu 2010, Mac, iPhone)</a> &middot; <a href="#steam">the two Steam editions</a> &middot; <a href="#missing-fixes">bug fixes of the other repositories that we do not have</a> &middot; <a href="#missing-features">features of the other repositories that we do not have</a>.</p>
 
 <div class="ai"><b>Slopcoded with AI.</b> This page, like the whole <code>wasm/</code> port it describes, was written by an AI (Claude, through Claude Code) from a reading of the repositories' READMEs, histories and commit hashes, with a human giving the directions. Check anything that matters against the repositories themselves.</div>
 
 <h2>The lineage</h2>
-<p>There are two families, and they share no commit at all: they were started from different places, two years apart. The <b>SDL2 port family</b> starts from nukeykt's reverse-engineered code (2021). The <b>DOS source family</b> starts from Scott Host's official source release (2023). Our fork sits in the second one, and borrowed ideas from the first (the dashed lines). Click a box for its card.</p>
+<p>There are two families of source code, and they share no commit at all: they were started from different places, two years apart. The <b>SDL2 port family</b> starts from nukeykt's reverse-engineered code (2021). The <b>DOS source family</b> starts from Scott Host's official source release (2023). Our fork sits in the second one, and borrowed ideas from the first (the dashed lines). A third line, in coral, is the game's own <b>commercial releases</b>: it starts at the 1994 Classic Edition on Steam (the DOS game in DOSBox) and runs on to the Windows version of Mountain King Studios, which became the DotEmu 2010 Edition (GOG and others) and then the Steam 2015 Edition. They share no code with the other two, and the Classic Edition is where this port's game data comes from. Click a box for its card.</p>
 
 <figure>
 <p class="only-small">The chart is wider than the screen: scroll it sideways.</p>
 <div class="scroll">
-<svg viewBox="0 0 920 650" role="img" aria-labelledby="chart-title chart-desc">
-<title id="chart-title">Lineage of seven Raptor repositories, with our fork</title>
-<desc id="chart-desc">Raptor, 1994, leads to two independent families. The SDL2 port family: nukeykt's reverse engineering, skynettx-raptor, and its forks raptor-reclawed and raptor-web. The DOS source family: the official source release, skynettx-dosraptor, and its forks vaxRaptor and gamesrc-ver-recreation-raptor, from which our wasm-port fork descends. Dashed lines show ideas that our fork borrowed from skynettx-raptor and raptor-web.</desc>
+<svg viewBox="0 0 1260 672" role="img" aria-labelledby="chart-title chart-desc">
+<title id="chart-title">Lineage of nine Raptor repositories and the commercial editions, with our fork</title>
+<desc id="chart-desc">Raptor, 1994, leads to two independent families. The SDL2 port family: nukeykt's reverse engineering, skynettx-raptor, and its forks raptor-reclawed, raptor-enhanced, raptor-web and Raptor-Vita-Port. The DOS source family: the official source release, skynettx-dosraptor, and its forks vaxRaptor and gamesrc-ver-recreation-raptor, from which our wasm-port fork descends. A third line, the commercial releases: the 1994 Classic Edition on Steam, which is the DOS game in DOSBox, leads to Mountain King's Windows version, which led to the DotEmu 2010 Edition on GOG and then the Steam 2015 Edition. Dashed lines show what our fork borrowed from skynettx-raptor, raptor-web and raptor-reclawed.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
 
 <g class="node palette-gray"><rect x="360" y="20" width="200" height="56" rx="8"/><text class="t" x="460" y="40" text-anchor="middle" dominant-baseline="central">Raptor, 1994</text><text class="ts" x="460" y="58" text-anchor="middle" dominant-baseline="central">Scott Host's DOS game</text></g>
@@ -113,15 +117,21 @@
 <a class="node palette-purple" href="#card-skynettx-raptor"><rect x="30" y="214" width="360" height="56" rx="8"/><text class="t" x="210" y="234" text-anchor="middle" dominant-baseline="central">skynettx-raptor</text><text class="ts" x="210" y="252" text-anchor="middle" dominant-baseline="central">SDL2 port, 2021 to 2026</text></a>
 <a class="node palette-teal" href="#card-skynettx-dosraptor"><rect x="530" y="214" width="360" height="56" rx="8"/><text class="t" x="710" y="234" text-anchor="middle" dominant-baseline="central">skynettx-dosraptor</text><text class="ts" x="710" y="252" text-anchor="middle" dominant-baseline="central">DOS v1.2 source, 12 commits</text></a>
 
-<path class="edge" d="M42 270V416"/>
+<path class="edge" d="M42 270V568"/>
 <path class="edge" d="M42 340H62" marker-end="url(#arrow)"/>
 <path class="edge" d="M42 416H62" marker-end="url(#arrow)"/>
+<path class="edge" d="M42 492H62" marker-end="url(#arrow)"/>
+<path class="edge" d="M42 568H62" marker-end="url(#arrow)"/>
 <path class="edge" d="M542 270V416"/>
 <path class="edge" d="M542 340H562" marker-end="url(#arrow)"/>
 <path class="edge" d="M542 416H562" marker-end="url(#arrow)"/>
 
 <a class="node palette-purple" href="#card-raptor-reclawed"><rect x="66" y="312" width="324" height="56" rx="8"/><text class="t" x="228" y="332" text-anchor="middle" dominant-baseline="central">raptor-reclawed</text><text class="ts" x="228" y="350" text-anchor="middle" dominant-baseline="central">mods, Delta Sector, consoles</text></a>
-<a class="node palette-purple" href="#card-raptor-web"><rect x="66" y="388" width="324" height="56" rx="8"/><text class="t" x="228" y="408" text-anchor="middle" dominant-baseline="central">raptor-web</text><text class="ts" x="228" y="426" text-anchor="middle" dominant-baseline="central">WebAssembly build, pseudo-3D</text></a>
+<path class="edge" d="M228 368V388"/>
+<g class="legend"><text x="238" y="380" dominant-baseline="central">same code and history to 18 Aug 2026</text></g>
+<a class="node palette-purple" href="#card-raptor-enhanced"><rect x="66" y="388" width="324" height="56" rx="8"/><text class="t" x="228" y="408" text-anchor="middle" dominant-baseline="central">raptor-enhanced</text><text class="ts" x="228" y="426" text-anchor="middle" dominant-baseline="central">console ports (3DS, Switch, Xbox, PSP)</text></a>
+<a class="node palette-purple" href="#card-raptor-web"><rect x="66" y="464" width="324" height="56" rx="8"/><text class="t" x="228" y="484" text-anchor="middle" dominant-baseline="central">raptor-web</text><text class="ts" x="228" y="502" text-anchor="middle" dominant-baseline="central">WebAssembly build, pseudo-3D</text></a>
+<a class="node palette-purple" href="#card-raptor-vita"><rect x="66" y="540" width="324" height="56" rx="8"/><text class="t" x="228" y="560" text-anchor="middle" dominant-baseline="central">Raptor-Vita-Port</text><text class="ts" x="228" y="578" text-anchor="middle" dominant-baseline="central">PlayStation Vita port, 2026</text></a>
 <a class="node palette-teal" href="#card-vaxraptor"><rect x="566" y="312" width="324" height="56" rx="8"/><text class="t" x="728" y="332" text-anchor="middle" dominant-baseline="central">vaxRaptor</text><text class="ts" x="728" y="350" text-anchor="middle" dominant-baseline="central">Modernised DOS code, 2025</text></a>
 <a class="node palette-teal" href="#card-gamesrc"><rect x="566" y="388" width="324" height="56" rx="8"/><text class="t" x="728" y="408" text-anchor="middle" dominant-baseline="central">gamesrc-ver-recreation-raptor</text><text class="ts" x="728" y="426" text-anchor="middle" dominant-baseline="central">Reconstructed v1.0 to v1.2, 2024</text></a>
 
@@ -129,16 +139,29 @@
 <a class="node you palette-amber" href="#card-ours"><rect x="566" y="500" width="324" height="84" rx="8"/><text class="t" x="728" y="522" text-anchor="middle" dominant-baseline="central">our fork: the wasm-port branch</text><text class="ts" x="728" y="542" text-anchor="middle" dominant-baseline="central">Raptor in the browser, December 2026</text><text class="ts" x="728" y="562" text-anchor="middle" dominant-baseline="central">this repository, 13 commits</text></a>
 
 <path class="borrow" d="M390 242H480V528H562" marker-end="url(#arrow)"/>
-<path class="borrow" d="M390 416H440V560H562" marker-end="url(#arrow)"/>
+<path class="borrow" d="M390 492H440V560H562" marker-end="url(#arrow)"/>
+<path class="borrow" d="M390 340H460V544H562" marker-end="url(#arrow)"/>
 <g class="badge"><circle cx="480" cy="480" r="10"/><text x="480" y="480" text-anchor="middle" dominant-baseline="central">1</text></g>
-<g class="badge"><circle cx="440" cy="500" r="10"/><text x="440" y="500" text-anchor="middle" dominant-baseline="central">2</text></g>
+<g class="badge"><circle cx="440" cy="525" r="10"/><text x="440" y="525" text-anchor="middle" dominant-baseline="central">2</text></g>
+<g class="badge"><circle cx="460" cy="390" r="10"/><text x="460" y="390" text-anchor="middle" dominant-baseline="central">3</text></g>
+
+<path class="edge" d="M890 48H1080V118" marker-end="url(#arrow)"/>
+<path class="edge" d="M560 48H606" marker-end="url(#arrow)"/>
+<a class="node palette-coral" href="#card-steam-classic"><rect x="610" y="20" width="280" height="56" rx="8"/><text class="t" x="750" y="40" text-anchor="middle" dominant-baseline="central">1994 Classic Edition</text><text class="ts" x="750" y="58" text-anchor="middle" dominant-baseline="central">Steam: DOS v1.2 in DOSBox</text></a>
+<a class="node palette-coral" href="#editions"><rect x="930" y="120" width="300" height="56" rx="8"/><text class="t" x="1080" y="140" text-anchor="middle" dominant-baseline="central">Windows version</text><text class="ts" x="1080" y="158" text-anchor="middle" dominant-baseline="central">Mountain King, 1997 or 1999</text></a>
+<path class="edge" d="M1080 176V212" marker-end="url(#arrow)"/>
+<a class="node palette-coral" href="#editions"><rect x="930" y="214" width="300" height="56" rx="8"/><text class="t" x="1080" y="234" text-anchor="middle" dominant-baseline="central">2010 Edition</text><text class="ts" x="1080" y="252" text-anchor="middle" dominant-baseline="central">DotEmu: GOG, Humble, Mac</text></a>
+<path class="edge" d="M1080 270V306" marker-end="url(#arrow)"/>
+<a class="node palette-coral" href="#card-steam-2015"><rect x="930" y="308" width="300" height="56" rx="8"/><text class="t" x="1080" y="328" text-anchor="middle" dominant-baseline="central">2015 Edition</text><text class="ts" x="1080" y="346" text-anchor="middle" dominant-baseline="central">Steam, rebuilt 2026 (v1.3.11)</text></a>
+<g class="legend"><text x="942" y="390" dominant-baseline="central">the engine is replaced in 2026</text></g>
 
 <g class="legend">
-  <g class="palette-gray"><rect x="30" y="612" width="14" height="14" rx="3"/></g><text x="52" y="620" dominant-baseline="central">Origin</text>
-  <g class="palette-purple"><rect x="130" y="612" width="14" height="14" rx="3"/></g><text x="152" y="620" dominant-baseline="central">SDL2 port family</text>
-  <g class="palette-teal"><rect x="290" y="612" width="14" height="14" rx="3"/></g><text x="312" y="620" dominant-baseline="central">DOS source family</text>
-  <g class="palette-amber"><rect x="460" y="612" width="14" height="14" rx="3"/></g><text x="482" y="620" dominant-baseline="central">Our fork</text>
-  <path class="borrow" d="M570 619H610"/><text x="620" y="620" dominant-baseline="central">Ideas borrowed, no shared commits</text>
+  <g class="palette-gray"><rect x="30" y="634" width="14" height="14" rx="3"/></g><text x="52" y="642" dominant-baseline="central">Origin</text>
+  <g class="palette-purple"><rect x="130" y="634" width="14" height="14" rx="3"/></g><text x="152" y="642" dominant-baseline="central">SDL2 port family</text>
+  <g class="palette-teal"><rect x="290" y="634" width="14" height="14" rx="3"/></g><text x="312" y="642" dominant-baseline="central">DOS source family</text>
+  <g class="palette-amber"><rect x="460" y="634" width="14" height="14" rx="3"/></g><text x="482" y="642" dominant-baseline="central">Our fork</text>
+  <path class="borrow" d="M570 641H610"/><text x="620" y="642" dominant-baseline="central">Ideas borrowed, no shared commits</text>
+  <g class="palette-coral"><rect x="900" y="634" width="14" height="14" rx="3"/></g><text x="922" y="642" dominant-baseline="central">Commercial releases</text>
 </g>
 </svg>
 </div>
@@ -146,6 +169,7 @@
 <ol class="notes">
   <li><b>1</b><span><code>skynettx-raptor</code> to our fork: how the DMX sound driver behaves (checked against its player, and against Chocolate Doom), its older copy of the Nuked OPL3 chip emulator (included as one of the five music choices) and its Sharp scaling method.</span></li>
   <li><b>2</b><span><code>raptor-web</code> to our fork: the bundled shareware package (the files were copied from its <code>web/shareware/</code> folder), the blurred-sides widescreen presentation, and the frame interpolation with sub-pixel scroll (re-written in C against the DOS drawing calls, not copied).</span></li>
+  <li><b>3</b><span><code>raptor-reclawed</code> to our fork: <b>Delta Sector</b>, its community fourth campaign: the recipe of its nine waves, its ending text and its table of music. The splice that cuts the waves from the player's own game files and the places in the game that choose and end the campaign are written again here, against its Python installer and its C++ as the reference (the maps come out byte for byte the same).</span></li>
 </ol>
 
 <h2>At a glance</h2>
@@ -155,11 +179,17 @@
   <tbody>
     <tr><td><a href="#card-skynettx-raptor">skynettx-raptor</a><br><span class="small">github.com/skynettx/raptor</span></td><td><span class="swatch palette-purple"></span>SDL2 port</td><td>nukeykt's reverse-engineered code</td><td>The cross-platform source port: Windows, macOS, Linux, Android</td><td>418 commits, Aug 2021 to Sep 2026</td></tr>
     <tr><td><a href="#card-raptor-reclawed">raptor-reclawed</a><br><span class="small">github.com/Alexbeav/raptor-reclawed</span></td><td><span class="swatch palette-purple"></span>SDL2 port</td><td>skynettx-raptor v0.8.1</td><td>A fork with Delta Sector, mods, smooth motion and console ports</td><td>40 own commits on master, Jul to Oct 2026</td></tr>
+    <tr><td><a href="#card-raptor-enhanced">raptor-enhanced</a><br><span class="small">github.com/RetroGamer02/raptor-enhanced</span></td><td><span class="swatch palette-purple"></span>SDL2 port</td><td>skynettx-raptor (the same code and history as raptor-reclawed up to 18 Aug 2026)</td><td>That engine (Delta Sector, mods, smooth motion) with console ports on branches: 3DS, Switch, Xbox, PSP, SDL 1.2</td><td>648 commits in all branches, 644 of them also in raptor-reclawed; 25 by "Devin" (the console ports), July to August 2026</td></tr>
     <tr><td><a href="#card-raptor-web">raptor-web</a><br><span class="small">github.com/arielkuzminski/raptor-web</span></td><td><span class="swatch palette-purple"></span>SDL2 port</td><td>skynettx-raptor v0.8.2</td><td>A fork that runs in the browser (Emscripten), with pseudo-3D</td><td>41 own commits, 13 to 19 Oct 2026</td></tr>
+    <tr><td><a href="#card-raptor-vita">Raptor-Vita-Port</a><br><span class="small">github.com/Paxrisen/Raptor-Vita-Port</span></td><td><span class="swatch palette-purple"></span>SDL2 port</td><td>skynettx-raptor v0.8.2</td><td>A native PlayStation Vita port: menus, gamepad, touch, portrait mode</td><td>30 own commits, 12 to 28 Nov 2026</td></tr>
     <tr><td><a href="#card-skynettx-dosraptor">skynettx-dosraptor</a><br><span class="small">github.com/skynettx/dosraptor</span></td><td><span class="swatch palette-teal"></span>DOS source</td><td>Scott Host's source release</td><td>The official DOS v1.2 source, with the Apogee Sound System</td><td>12 commits, Oct 2023 to Mar 2024</td></tr>
-    <tr><td><a href="#card-vaxraptor">vaxRaptor</a><br><span class="small">github.com/FyiurAmron/vaxRaptor</span></td><td><span class="swatch palette-teal"></span>DOS source</td><td>skynettx-dosraptor</td><td>A modernised, cleaned-up DOS code base with new features</td><td>168 own commits, Jan 2025</td></tr>
+    <tr><td><a href="#card-vaxraptor">vaxRaptor</a><br><span class="small">github.com/FyiurAmron/vaxRaptor</span></td><td><span class="swatch palette-teal"></span>DOS source</td><td>skynettx-dosraptor</td><td>A modernised, cleaned-up DOS code base with new features</td><td>98 own commits, Jan 2025</td></tr>
     <tr><td><a href="#card-gamesrc">gamesrc-ver-recreation-raptor</a><br><span class="small">github.com/gamesrc-ver-recreation/raptor</span></td><td><span class="swatch palette-teal"></span>DOS source</td><td>skynettx-dosraptor</td><td>Reconstructed sources that rebuild all six DOS versions</td><td>11 own commits on master, Mar 2024</td></tr>
     <tr><td><a href="#card-ours">our fork (<code>wasm-port</code>)</a><br><span class="small">this repository</span></td><td><span class="swatch palette-amber"></span>DOS source</td><td>gamesrc-ver-recreation-raptor</td><td>The game compiled to WebAssembly, unmodified, in the browser</td><td>13 commits, 1 to 2 Dec 2026; about 30,000 lines</td></tr>
+    <tr><td><a href="#card-steam-classic">1994 Classic Edition</a><br><span class="small">Steam, app 358360</span></td><td><span class="swatch palette-coral"></span>Commercial</td><td>the DOS game, v1.2 registered</td><td>The unchanged DOS program and data, run by a bundled DOSBox; no Steam features</td><td>build of April 2015, not changed since</td></tr>
+    <tr><td><a href="#editions">Windows version</a><br><span class="small">Mountain King Studios</span></td><td><span class="swatch palette-coral"></span>Commercial</td><td>the DOS game's code and data</td><td>A native Windows program on DirectX 5 (Win9x), later the engine of the DotEmu edition</td><td>1997 or 1999; builds up to 2004</td></tr>
+    <tr><td><a href="#editions">2010 Edition</a><br><span class="small">DotEmu, GOG, Humble Store</span></td><td><span class="swatch palette-coral"></span>Commercial</td><td>the Windows version</td><td>An SDL 1.2 engine with hqx scaling and a launcher, over the DOS v1.2 archives; Mac and iPhone versions followed</td><td>2010; Mac January 2011</td></tr>
+    <tr><td><a href="#card-steam-2015">2015 Edition</a><br><span class="small">Steam, app 336060</span></td><td><span class="swatch palette-coral"></span>Commercial</td><td>the 2010 Edition</td><td>First the 2010 game with achievements and Cloud, then a new SDL3 program with new data (v1.3.11)</td><td>2015; rebuilt November 2026</td></tr>
   </tbody>
 </table>
 </div>
@@ -203,7 +233,7 @@
 
 <section class="card palette-purple" id="card-raptor-reclawed">
   <h3>raptor-reclawed</h3>
-  <p class="meta">github.com/Alexbeav/raptor-reclawed · a fork of skynettx-raptor at v0.8.1 (2025-10-05) · 40 own commits on <code>master</code>, 2026-07-18 to 2026-10-04, by Alexandros Mandravillis · 9 tags of its own (v1.0 to v1.6) · does not have the 127 commits skynettx-raptor made from 2026-06-30 on (v0.8.2). Renamed to Raptor Reclawed on 2026-08-17.</p>
+  <p class="meta">github.com/Alexbeav/raptor-reclawed · a fork of skynettx-raptor at v0.8.1 (2025-10-05) · 40 own commits on <code>master</code>, 2026-07-18 to 2026-10-04, by Alexandros Mandravillis · 9 tags of its own (v1.0 to v1.6) · does not have the 127 commits skynettx-raptor made from 2026-06-30 on (v0.8.2). Renamed to Raptor Reclawed on 2026-08-17. Its history up to 2026-08-18 is the same as that of <a href="#card-raptor-enhanced">raptor-enhanced</a>, which has the console ports on branches.</p>
   <h4>Added</h4>
   <ul>
     <li><b>Delta Sector</b>: engine support for an optional community-made fourth campaign of nine waves, installed into the player's own game files by a separate installer (Python, Windows and Linux).</li>
@@ -217,6 +247,24 @@
   <ul>
     <li>A <code>psp</code> branch with unfinished console ports (3DS, Nintendo Switch, Xbox, PSP) by Alexandros and a contributor named Devin (21 commits).</li>
     <li>A companion project, the Raptor Map Editor, edits levels, enemies, art and music.</li>
+  </ul>
+</section>
+
+<section class="card palette-purple" id="card-raptor-enhanced">
+  <h3>raptor-enhanced</h3>
+  <p class="meta">github.com/RetroGamer02/raptor-enhanced · SDL2 source port with console ports · 648 commits in its five branches (<code>master</code>, <code>multi-system</code>, <code>psp</code>, <code>psp-test</code>, <code>SDL1.2</code>), 644 of them also in <a href="#card-raptor-reclawed">raptor-reclawed</a> · authors: skynettx (536, many of them twice: the history holds two copies of his work), Alexandros Mandravillis (58), "Winston Lowe" (26, commits of August 2022 that are also in skynettx-raptor), "Devin" (25, the console ports), Mathias Parnaudeau (2, the big-endian sound fix of April 2025) · tags v1.0 to v1.1.3 (all 2026-07-18, the first Delta Sector releases) and <code>3ds-v1.0.0</code> (2026-07-27).</p>
+  <p class="small">Its main branch is the engine of raptor-reclawed as of 2026-08-18, source file for source file (Delta Sector, mods, smooth motion, the bezel, the choice of OPL core; its README is the raptor-reclawed one). What it has of its own is on the other branches, and the code of the console ports is nearly all platform work: of the 25 commits of "Devin" and the four PSP commits of Alexandros, one change in the game's own code is a defect fix (the pointer in the settings window, see the list of fixes below). The history says nothing about which of the two repositories was copied from the other.</p>
+  <h4>Added, on the branches</h4>
+  <ul>
+    <li><b><code>multi-system</code></b> (Devin, 2026-07-27 to 07-30): <b>Nintendo 3DS</b> (devkitARM, a bundled SDL2 for the 3DS, shareware data in a romfs, your files in <code>sdmc:/3ds/Raptor/</code>), <b>Nintendo Switch</b>, <b>Xbox</b> (nxdk) and <b>PSP</b>. Each console has its presets in the code (control by gamepad, window size, effects at 22050 Hz, a Sound Blaster forced), a 60 frames a second switch in the INI, and for the 3DS the OPL2 and DOSBox dbopl music cores only. The build workflow covers Windows, Linux, 3DS and Switch, not Xbox or PSP. Xbox is unfinished by its own comments (the music state is stubbed, one window close is skipped as "broken on real hardware"); the Switch console output is commented out as "broken?".</li>
+    <li><b><code>psp</code></b> (Alexandros, 2026-07-30): the PSP port, with a hybrid pointer (the nub moves the cursor, Cross clicks, the D-pad moves between fields, letters can be stepped through in the name field), prebuilt EBOOTs with and without smooth motion, and notes saying it was tried on a real PSP (<code>docs/PSP-PORT-NOTES.md</code>). TinySoundFont music is untried on the PSP and smooth motion is limited to two sub-frames.</li>
+    <li><b><code>psp-test</code></b> (Devin, 2026-07-30): an experiment that makes the same input a separate control mode; marked "check me" in places, nothing verified.</li>
+    <li><b><code>SDL1.2</code></b> (Devin, 2026-08-22): an SDL 1.2 backend for older systems (an <code>SDL_SetVideoMode</code> window and <code>SDL_Flip</code>), unfinished: no mouse, no scaling, no fullscreen, no bezel, no rumble, and the controller set-up is marked "broken for some reason".</li>
+    <li>A GLB tool that lists and decrypts the archives and writes pictures as PNG (<code>tools/glb_extract.py</code>), and a copy of DOSBox's dbopl music core with chip fixes (the noise counter mask, the OPL3 waveform-select mask, initialised operators) that the core vendored on the main branch lacks.</li>
+  </ul>
+  <h4>Not to copy</h4>
+  <ul>
+    <li>The branches changed the pilot-file name pattern to a backslash form for every build, including desktop, and removed the fall-back to the program's folder when the game files are looked for. Both are regressions of the desktop builds.</li>
   </ul>
 </section>
 
@@ -237,9 +285,28 @@
   </ul>
 </section>
 
+<section class="card palette-purple" id="card-raptor-vita">
+  <h3>Raptor-Vita-Port</h3>
+  <p class="meta">github.com/Paxrisen/Raptor-Vita-Port · a native PlayStation Vita port, a fork of skynettx-raptor v0.8.2 · 30 own commits by Paxrisen, 2026-11-12 to 2026-11-28: the first 18, all on 12 November, are uploads of files (one deletes a test folder), the others edit the README. Its README says the port was written with Claude Code, and tested on a real Vita by its owner.</p>
+  <p class="small">Its history shares no commit with any other repository (it was uploaded afresh), so its base was found from the files: 92 of the 104 source files of skynettx-raptor v0.8.2 are byte for byte in it (62 of v0.8.1, 21 of v0.8.0). The other 12 carry the Vita edits, and three files are new.</p>
+  <h4>Added (found in the repository's code)</h4>
+  <ul>
+    <li>The Vita layer: a menu opened with SELECT (<code>vita_menu.cpp</code>, 439 lines) with settings (language, pointer speed, the right stick as a pointer, front touch, touch steering in missions, D-pad speed, screen format 4:3, wide or fullscreen, landscape or either portrait orientation) and button mapping for each orientation, in English and German, kept in <code>SETUP.INI</code>; screenshots; an optional debug log with a heartbeat and a trace of function calls (<code>vita_debug.cpp</code>).</li>
+    <li>Input: both sticks and the front touch screen as the menu pointer; in a mission, a finger that the ship flies towards (and, as a choice, fires for); an on-screen keyboard for the pilot's name and callsign, which feeds the game's keyboard one key a frame; five levels of D-pad speed.</li>
+    <li>Display and build: rotation to portrait, a 192 MB heap, a CMake target and a script for the VitaSDK, the LiveArea art.</li>
+    <li>The game code is changed only in small hunks marked <code>__vita__</code> (in seven files) and trace calls: no bug fix is among them (compared with the v0.8.2 files).</li>
+  </ul>
+  <h4>Described in its README and changelog (v1.1 to v1.4), but not in the repository's code</h4>
+  <ul>
+    <li>Two players on one Vita (Twin Mode, and split-screen co-op in portrait), co-op on two Vitas by ad-hoc or Wi-Fi, online co-op over the internet with a code, a highscore race and a "KO hunt" for 2 to 4 Vitas, text and voice chat, four co-op difficulties.</li>
+    <li>28 medals, nine modifiers, a daily challenge with sector ranks, ship paints and weapon colours, six screen filters, a jukebox, statistics, an encyclopedia, music replaced from WAV files, and a fall-back to AdLib music when the SoundFont is missing.</li>
+    <li>I searched the code for them (twin, co-op, medals, multiplayer, daily, jukebox, modifiers) and found nothing; its CMake file says 1.1 and the notes of that release point to a separate source zip. So these are the author's statements, which the repository does not let one check.</li>
+  </ul>
+</section>
+
 <section class="card palette-teal" id="card-vaxraptor">
   <h3>vaxRaptor</h3>
-  <p class="meta">github.com/FyiurAmron/vaxRaptor · a fork of skynettx-dosraptor (all 12 commits) · 168 own commits by FyiurAmron, January 2025 · branches <code>main</code> and <code>dev</code>.</p>
+  <p class="meta">github.com/FyiurAmron/vaxRaptor · a fork of skynettx-dosraptor (all 12 commits) · 98 own commits by FyiurAmron on <code>main</code>, January 2025 (the branch <code>dev</code> is the same; a tag, <code>watcom-c-10-compatible</code>, holds 70 more, an earlier copy of the same series) · 110 commits in all, 12 of them upstream.</p>
   <h4>Aims (from its README)</h4>
   <ul><li>Portable, up-to-date code; run v1.2 GLB files on current platforms without Steam or Windows release tricks; fix minor bugs; add long-needed features; drop obsolete things; modding; expose fun things (Taiwan mode); a clean history for cherry-picking.</li></ul>
   <h4>Added or changed</h4>
@@ -272,7 +339,7 @@
   <h3>Our fork: the <code>wasm-port</code> branch</h3>
   <p class="meta">This repository (gamesrc-ver-recreation-raptor, branch <code>wasm-port</code>) · 13 commits, 2026-12-01 to 2026-12-02, by DeKaDeNcE-Bot, written with AI · 200 files, about 40,000 lines added: about 30,000 of C and JavaScript (21,000 in <code>wasm/platform</code>, which includes third-party sound chips and generated tables; 7,200 in the page; 2,100 in tools), and the rest the 98 key drawings, tables and the README. Based on gamesrc-ver-recreation-raptor, so on the reconstructed sources: it builds the registered and the shareware v1.2 (<code>RAP12R</code>, <code>RAP12S</code>).</p>
 
-  <p><b>The idea:</b> keep the game as it is and run it in a browser. The game's C code is compiled unmodified with clang (through Emscripten) to WebAssembly, and the DOS hardware under it is emulated at port level. Only seven small guarded edits (<code>#ifdef RAPTOR_WASM</code>, no effect on DOS builds) touch the game sources. This is the difference from <code>raptor-web</code>, which compiles the SDL2 port.</p>
+  <p><b>The idea:</b> keep the game as it is and run it in a browser. The game's C code is compiled with clang (through Emscripten) to WebAssembly, and the DOS hardware under it is emulated at port level. No file of the game's sources is changed: the build copies them and applies a list of patches to the copy, each with its reason (hooks, bug fixes that DOS tolerated, and the places that Delta Sector needs). This is the difference from <code>raptor-web</code>, which compiles the SDL2 port.</p>
 
   <div class="two">
   <div>
@@ -288,6 +355,16 @@
       <li>An audio engine in C: a MUS sequencer, a GENMIDI voice driver and an eight-channel sample mixer, played through an AudioWorklet.</li>
       <li>Five music synthesisers to compare by ear: Nuked OPL2 Lite (the default), Nuked OPL3, skynettx-raptor's older Nuked OPL3 copy, an own floating-point OPL2 model, and TinySoundFont with your own SoundFont.</li>
       <li>Fixed along the way: the music tempo (it first ran at twice the speed), pitch, volumes, pan, sounding-note events and latency.</li>
+    </ul>
+    <h4>Delta Sector</h4>
+    <ul>
+      <li>raptor-reclawed's fourth campaign, in the registered game: its nine waves are cut from the player's own game files (a port of the add-on's installer, compared with it byte for byte), once, and kept as an archive in the browser's storage that the game finds by itself and that is made again only when it is missing or the game files are others; nothing is downloaded and no file is changed. A switch in the Game section turns it off.</li>
+      <li>A DELTA SECTOR row in the ship computer (and the D key), its music, its ending and the way on after Outer Regions are patched into the build; a pilot's progress in it is kept after the pilot's data, so the file still loads in the original game.</li>
+      <li>Found on the way: loading a pilot with no special weapon trapped in the browser (DOS read before an array); fixed.</li>
+    </ul>
+    <h4>Cheats</h4>
+    <ul>
+      <li>God mode, the game's own (the DOS program turns it on from an environment variable; here a switch does, at once, also in the middle of a mission): no damage, the ship computer's sector and wave keys, Esc to end a wave, and the rest of what the original does in it.</li>
     </ul>
     <h4>Controls</h4>
     <ul>
@@ -305,7 +382,7 @@
     </ul>
     <h4>The game bar and the menus</h4>
     <ul>
-      <li>One thin bar over the picture and a settings panel: Video, Sound, Controls, User Interface, Saved Data, About, with a tooltip on every row and choice.</li>
+      <li>One thin bar over the picture and a settings panel: Video, Sound, Controls, Game, Cheats, User Interface, Saved Data, About, with a tooltip on every row and choice.</li>
       <li>A UI Scale slider (75% to 400%) that always keeps the bar inside the window.</li>
       <li>Saved Data: the list of saved pilots (read out of the game's encrypted save files), and Export and Import of a ZIP with the saves, <code>SETUP.INI</code>, every setting of the page and the SoundFont.</li>
       <li>About (the game and Emupedia) and How to play, drawn from the keys the game has now, on the keyboard drawings of ssf2hd.</li>
@@ -321,6 +398,7 @@
   <h4>Borrowed from the other repositories</h4>
   <ul>
     <li>From <b>skynettx-raptor</b>: the older Nuked OPL3 copy, the Sharp scaling method, and a reference to check the DMX driver's behaviour against (one deliberate difference is listed in the README).</li>
+    <li>From <b>raptor-reclawed</b>: Delta Sector: the recipe of its nine waves, its ending text and its music table (GPL-2.0; credited in the page's Game section). The splice and the engine hooks are written again here.</li>
     <li>From <b>raptor-web</b>: the shareware package files, and the models for the widescreen filler and the frame interpolation, which are written again here for the DOS drawing calls.</li>
     <li>From <b>gamesrc-ver-recreation-raptor</b> (master): the sources themselves, and the build names for the versions.</li>
   </ul>
@@ -335,11 +413,374 @@
 
 </div>
 
+<h2 id="versions">The DOS versions 1.0, 1.1 and 1.2: what changed</h2>
+<p>The official source release and the reconstruction in this repository (<code>SOURCE/</code>, <code>GFX/</code>) cover three versions of the DOS game, each as a shareware and a registered executable: six programs, rebuilt from the same files by switching <code>APPVER_RAPREV</code> and <code>LIBVER_GFXREV</code> (<code>SOURCE/GAMEVER.H</code>, <code>GFX/LIBVER.H</code>). This section says what differs between them. Two kinds of evidence are used and kept apart: the game's own release notes (found on the web, second-hand), and the source code itself (every version-dependent block was read; the lines are given). The level data, the pictures, the DMX sound library and the setup program are not in the repository, so a change that lives only there cannot be confirmed here.</p>
+
+<div class="scroll">
+<table>
+  <tr><th>Version</th><th>Executable (shareware / registered), bytes</th><th>Built with</th><th>Sound library, GFX library</th><th>Released</th></tr>
+  <tr><td><b>1.0</b></td><td>411,441 / 411,445</td><td>Watcom 9.5b, optimised</td><td><code>dmxrap10</code> (the old DMX interface), <code>gfxrap10</code></td><td>April 1994 (v1.0 shareware listed 1994-04-01)</td></tr>
+  <tr><td><b>1.1</b></td><td>437,053 / 437,057</td><td>Watcom 9.5b, optimised</td><td><code>dmxrap11</code> (the new interface), <code>gfxrap11</code></td><td>June 1994 (patch listed 1994-06-01)</td></tr>
+  <tr><td><b>1.2</b></td><td>474,343 / 474,359</td><td>Watcom 10.0, <i>not</i> optimised, case-exact linking</td><td><code>dmx34af3</code>, <code>gfxrap12</code></td><td>autumn 1994 (listed 1994-09-26 and 1994-10-01)</td></tr>
+</table>
+</div>
+<p class="small">Sizes: the README of the reconstruction. Build: <code>SOURCE/MAKEFILE</code> lines 44 to 58 and 91 to 95. Dates: as listed by MobyGames and Apogee's download page, which I only saw through a web-search summary (the MobyGames pages answered HTTP 403 when I tried to open them), so treat them as second-hand. The source has three constants that look like dates (<code>199404010</code>, <code>199406010</code>, <code>199410010</code>), but it only uses them to order the versions, and says nothing about dates. Version 1.1 uses the same graphics-item tables as 1.0 (<code>SOURCE/DEFRAP10</code>); 1.2 has its own.</p>
+
+<h3>What the game's own release notes say</h3>
+<p>The registered game's help program (<code>RAPHELP.EXE</code>; <code>RAP-HELP.EXE</code> in 1.0) carries "What's new" notes for 1.1 and 1.2, quoted in a <a href="https://www.dosgameclub.com/forums/topic/patch-differences/">DOS Game Club forum thread</a> (<a href="https://www.dosgameclub.com/forums/reply/5536/">the post</a>). In short: <b>1.1</b> has one new feature, direct support for the Creative Sound Blaster AWE32 card, and fixes joystick calibration (1.0 calibrated badly: from 1.1 the game asks you to calibrate), Pro Audio Spectrum 16 sound effects (1.0 needed Sound Blaster emulation) and a palette change by the 1.0 setup program that left text dark after leaving the game. <b>1.2</b> is called a maintenance release that is not needed if your earlier version already worked; its one fix is a lock-up with 8-bit Sound Blasters. (The notes contain a typo, "Raptor v1.1 has no new features that were not in v1.1", in the 1.2 part.) A forum user in the same thread says there is no other changelog and that the sound engine changed from 1.0 to 1.1. No other changelog was found.</p>
+
+<h3>Checked against the source</h3>
+<div class="scroll">
+<table>
+  <tr><th>Claim</th><th>The source says</th></tr>
+  <tr><td>1.1 fixed joystick calibration</td><td><b>Confirmed.</b> 1.0 reads the centre twice and uses a fixed dead zone of ±25 (±26 for the menu cursor). 1.1 asks for three button presses (centre, upper left, lower right) and sets the dead zone to a third of the measured travel (<code>SOURCE/INPUT.C</code> 639 to 712, <code>GFX/PTRAPI.C</code> 88 to 92, 206 and 237).</td></tr>
+  <tr><td>1.1 fixed Pro Audio Spectrum 16 effects</td><td><b>Confirmed.</b> In 1.0 the PAS card never sets <code>snd_type</code>, so <code>SND_Setup</code> returns before it fills the effect table (<code>SOURCE/FX.C</code> 100 to 104 and 1080 to 1082). The exact 1.0 symptom is inferred from that.</td></tr>
+  <tr><td>1.1 added AWE32</td><td><b>Not in the game code of 1.1.</b> The AWE32 music-card choice (<code>M_AWE</code>, the name "Sound Blaster AWE 32", <code>AHW_AWE32</code>) exists only when building 1.2 (<code>SOURCE/FX.C</code> 50 to 92 and 969 to 972). The AWE32 support of the 1.1 notes can only be in the setup program or in the sound library, neither of which is in the repository.</td></tr>
+  <tr><td>1.1 fixed the setup program's palette change</td><td><b>Not visible.</b> The setup program is not in the tree, and the game's own screen setup is the same in every version.</td></tr>
+  <tr><td>1.2 fixed an 8-bit Sound Blaster lock-up</td><td><b>Not visible in the game code.</b> The Sound Blaster code is the same in all versions (<code>SOURCE/FX.C</code> 1089 to 1097); the fix is probably in the new sound library, <code>dmx34af3</code>. 1.2 does change the start-up order, adds diagnostic messages and is built without optimisation, which fits a hunt for a hang (a guess).</td></tr>
+  <tr><td>The sound engine changed between 1.0 and 1.1</td><td><b>Confirmed.</b> A different DMX library, a different call signature, a flipped priority scale and more (below). 1.2 uses a third library.</td></tr>
+  <tr><td>Clearing Training resets money and weapons only in 1.2 (a fan wiki)</td><td><b>Right behaviour, wrong version.</b> The change is in 1.1 and is the same in 1.2 (<code>SOURCE/WINDOWS.C</code> 1766 to 1790): 1.0 only sets the money to 0; from 1.1 the pilot's equipment is cleared and replaced by what a new pilot gets (forward guns, three shields, $10,000).</td></tr>
+</table>
+</div>
+
+<div class="cards">
+<section class="card palette-gray">
+  <h3>From 1.0 to 1.1</h3>
+  <p class="meta">Everything below is the same in 1.2 unless said otherwise. Line numbers are in <code>SOURCE/</code> and <code>GFX/</code>.</p>
+  <h4>Sound</h4>
+  <ul>
+    <li>A new DMX library with a new call, <code>SFX_PlayPatch ( patch, pitch, sep, vol, 0, pri )</code> instead of <code>( patch, sep, pitch, vol, pri )</code> (<code>FX.C</code> 723 to 727, 818 to 822).</li>
+    <li>All 34 effect priorities are renumbered on the opposite scale (a small number is now the important one; <code>FX.C</code> 111 to 485), which changes which sound is cut when the channels are busy.</li>
+    <li>Stereo position of effects is three times as wide: <code>127 + dx / 3</code> becomes <code>127 + dx</code> (<code>FX.C</code> 781 to 785).</li>
+    <li>A finished effect is released with <code>SND_StopPatch</code>, which also unlocks its sample; 1.0 only stops the patch and seems to leave the sample locked (<code>FX.C</code> 694 to 698, 766 to 770; inferred).</li>
+    <li>Pro Audio Spectrum: see above. The gun sound of the Gravis Ultrasound is dropped when fewer than 4 channels are free in 1.0 and fewer than 2 in 1.1 (<code>FX.C</code> 1148 to 1152). A new <code>SND_IsSongPlaying</code> (used by the credits). The shutdown order of the timer and DMX is swapped (<code>RAP.C</code> 308 to 315).</li>
+  </ul>
+  <h4>Joystick</h4>
+  <ul>
+    <li>The calibration described above; a new command line <code>RAP joycal</code> shows live values (<code>RAP.C</code> 1428 to 1459, 1491 to 1494); the port is polled up to 0x3FF times instead of 0x1FF (<code>PTRAPI_A.ASM</code> 61 to 65).</li>
+  </ul>
+  <h4>Gameplay and screens</h4>
+  <ul>
+    <li>Finishing Training resets the pilot as above, and choosing Training says "TRAIN MODE plays 4 of 9 levels!" (<code>WINDOWS.C</code> 699 to 703).</li>
+    <li>The super shield: in 1.0 an owner of five no longer sees it in the shop; from 1.1 it stays listed and buying a sixth gives the "ship full" warning (<code>OBJECTS.C</code> 914 to 923 and 1070 to 1076, <code>STORE.C</code> 571).</li>
+    <li>The hidden hangar code needs the three lights ON, OFF, ON in 1.0 and ON, ON, ON from 1.1 (<code>WINDOWS.C</code> 1406 to 1411 and 1613 to 1620).</li>
+    <li>The developers' birthday messages: "Scott H." becomes "Scott Host", four of them start a year later, and one entry is replaced (<code>RAP.C</code> 1585 to 1637).</li>
+    <li>The title bar says V1.0, V1.1 or V1.2 (<code>RAP.C</code> 247 to 253). Flame shades are range-checked and stop with an error message when out of range (<code>FLAME.C</code> 68 to 84). The Apogee screen at the start lasts 62 x 4 ticks in 1.0, and in 1.1 30 x 4 ticks and then until the Apogee jingle has ended (a key skips either; <code>INTRO.C</code> 790 to 818). Menu fade steps and the order in which the menu caches its data change (<code>WINDOWS.C</code> 1974 to 2068).</li>
+  </ul>
+  <h4>Graphics library (1.1 differs from both of its neighbours)</h4>
+  <ul>
+    <li>In 1.1 only: palette fades use static buffers, the step count is clamped, <code>GFX_FadeIn</code> returns early when the palette is already the same, palette reads run with interrupts off, the keyboard handler chains to the BIOS handler and the cursor task has priority 255 instead of 254 (<code>GFXAPI.C</code> 74 to 77, 337 to 343, 361 to 550; <code>KBDAPI.C</code> 113 to 117; <code>PTRAPI.C</code> 746). In 1.0 and 1.2 the DAC index is set before the retrace wait; 1.1 sets it after (<code>GFXAPI.C</code> 201 to 253). The visible effect of these is not clear from the code; they look like stability work.</li>
+  </ul>
+</section>
+
+<section class="card palette-gray">
+  <h3>From 1.1 to 1.2</h3>
+  <p class="meta">A smaller change in the game, with a new sound library and a different build.</p>
+  <h4>Features and behaviour</h4>
+  <ul>
+    <li>The AWE32 music-card choice in the game (the card list grows from 9 to 10 entries; <code>FX.C</code> 50 to 92, 969 to 972). It is for music only: the sound-effects switch has no AWE32 case.</li>
+    <li><code>SETUP.INI</code> is read from the folder named by the <code>APOGEECD</code> environment variable when that folder exists, otherwise from the current folder (<code>RAP_SetupFilename</code>, <code>LOADSAVE.C</code> 639 to 675).</li>
+    <li>Start-up: the timer and the keyboard are installed in the opposite order, <code>fflush</code> calls and "PTR_Init()-Auto / Joystick / Mouse" messages are added, and the "Shareware EXE!" line is gone (<code>RAP.C</code> 1658 to 1733). They look like diagnostics for a hang (a guess).</li>
+    <li>Taiwan: a warning screen (<code>INTRO_Taiwan</code>), a Taiwan menu logo and a flag, all compiled in but off: the macro that turns them on, <code>TAIWAN_VERSION</code>, is defined nowhere in the source (<code>RAP.C</code> 116 and 1847 to 1850, <code>INTRO.C</code> 717 to 756, <code>WINDOWS.C</code> 1966 to 1968 and 2005 to 2008). Four items exist only in the 1.2 data: <code>TAIWARN_PIC</code>, <code>TAIPAL_DAT</code>, <code>RAPLOG2_PIC</code> and <code>LASTSCR3_TXT</code> (the last one is used only under <code>LCR_VERSION</code>, also defined nowhere). They shift the item numbers that follow, so the 1.2 data files do not work with a 1.0 or 1.1 program, nor the other way round. (The WebAssembly fork works round it: it builds every version with the item numbers of 1.2 and puts the four items, empty, into older archives, so that 1.0, 1.1 and 1.2 all run on the files of either.)</li>
+  </ul>
+  <h4>Build, with no visible change in play</h4>
+  <ul>
+    <li>Built with Watcom 10.0 without optimisation, local variables of <code>main</code> and loops of the graphics library made <code>volatile</code>, case-exact linking and a newer stub. The graphics library goes back to the 1.0 way for the palette, the keyboard handler and the cursor, and keeps the 1.1 joystick code. This hints at an optimiser problem (a guess).</li>
+  </ul>
+</section>
+</div>
+
+<h3>Shareware and registered</h3>
+<p>One compile-time difference separates them, in every version: the registered program opens six data archives (<code>GLB_InitSystem ( argv[0], 6, ... )</code>), the shareware program two, ignores <code>FILE0002.GLB</code> to <code>FILE0004.GLB</code> and turns the other sectors off (<code>RAP.C</code> 1720 to 1736; 1.0 and 1.1 print "Shareware EXE!"). The rest is decided at run time by <code>reg_flag</code>: the shop sells only what the first sector has (<code>OBJECTS.C</code> 716 and 1085), the screen shown on exit differs (<code>RAP.C</code> 326 to 332), the registered program refuses to start without a matching <code>FILE_ID.DIZ</code> (<code>RAP.C</code> 1411 to 1425 and 1761 to 1771) and a backspace cheat is for registered only (<code>RAP.C</code> 1220). Our page runs all three versions of both, 1.2 until you choose another: <b>Settings &rarr; Game &rarr; Version</b>.</p>
+
+<h2 id="easter-eggs">Easter eggs and hidden things</h2>
+<p>The game has a handful of things its developers left in for themselves: a birthday for each of six people, a pack of joke enemies behind a light code, a cheat on one key, a god mode behind an environment variable, a warning screen for Taiwan. Each was read in the source (the lines are given, in <code>SOURCE/</code>), and what the levels contain was counted in the registered v1.2 data files. The web adds little: the cheat list of <a href="https://www.cyberly.org/game-cheats/pc/raptor-call-of-the-shadows.html">Cyberly</a> agrees with the source on every point but one (below), and the Cutting Room Floor's page could not be used (what came back was not the article). Since 2 December 2026 this port can switch most of them on and off: <b>Settings &rarr; Game &rarr; Easter eggs</b> (the birthdays, the secret enemies, the Taiwan edition) and <b>Cheats</b> (God mode, and <b>Death Ray</b> for the Backspace cheat), described at the end of this section.</p>
+
+<div class="scroll">
+<table>
+  <tr><th>Egg</th><th>How the DOS game turns it on</th><th>What happens</th><th>Versions</th><th>In this port</th></tr>
+  <tr><td><b>Developers' birthdays</b></td><td>The date of the computer is one of six birthdays (from a first year on)</td><td>A theme sample at the Apogee screen, a scream (or a sound of the person's own) when you leave the game, and with Scott Host's, the secret enemies</td><td>All; the list of people changes in 1.1 and the first years in 1.1 and 1.2</td><td>Easter eggs &rarr; Developer birthday: by the calendar (as the game does), never, or any of the six</td></tr>
+  <tr><td><b>Secret enemies</b></td><td>Click the small switch at the bottom of the ship computer, then the three buttons under the lights until all three are lit (1.0: lights 1 and 3 only); or Scott Host's birthday</td><td>110 joke enemies appear in 20 of the 27 waves: apes that throw coconuts, dinosaurs, cows, people, platoons, eagles, two ships</td><td>All (the code differs in 1.0)</td><td>Easter eggs &rarr; Secret enemies</td></tr>
+  <tr><td><b>Backspace cheat</b></td><td>Hold Backspace in a mission</td><td>A Death Ray and three shield energies at every frame, and the money back to zero</td><td>Registered game only, all versions</td><td>Cheats &rarr; Death Ray (on, as in the original)</td></tr>
+  <tr><td><b>God mode</b></td><td>The environment variable <code>S_HOST=CASTLE</code></td><td>No damage, a way to choose sector and wave in the ship computer, Esc wins a wave, F8 debug display, a rich new pilot, no credits screens</td><td>All</td><td>Cheats &rarr; God mode</td></tr>
+  <tr><td><b>Taiwan edition</b></td><td>Nothing: the macro that turns it on is never defined</td><td>A legal notice in Chinese before the credits and another title logo on the main menu</td><td>1.2 only</td><td>Easter eggs &rarr; Taiwan edition (read when the game starts)</td></tr>
+</table>
+</div>
+
+<h3>The developers' birthdays</h3>
+<p><code>main</code> fills a table of six birthdays and calls <code>RAP_Bday</code>, which compares the month and day with the date of the computer and the year with a first year (<code>date.year &gt;= year</code>); the first match sets <code>bday_num</code> and, for slot 0 only, <code>bday_flag</code> (<code>RAP.C</code> 156 to 185 and 1580 to 1644). The game then prints <code>Birthday() = &lt;name&gt;</code> at start-up, which is the only use of the name. The table, with the full names the web gives for four of them (Cyberly; the month and day agree with the source):</p>
+<div class="scroll">
+<table>
+  <tr><th>Slot</th><th>Version 1.0</th><th>Versions 1.1 and 1.2</th><th>Sound when leaving the game (sample, size, plays)</th></tr>
+  <tr><td>0</td><td>Scott H., 16 May, from 1994</td><td>Scott Host, 16 May, from 1994</td><td><code>MON3_FX</code>, 3,946 bytes, once</td></tr>
+  <tr><td>1</td><td>Dave T., 27 February, from 1995</td><td>Dave T., 27 February, from 1996</td><td><code>DAVE_FX</code>, 12,483 bytes, once: not one of the monkey samples</td></tr>
+  <tr><td>2</td><td>Jim M., 2 October, from 1994</td><td>Jim M. (Molinets), 2 October, from 1995</td><td><code>MON4_FX</code>, 2,693 bytes, twice</td></tr>
+  <tr><td>3</td><td>Tim N., 30 October, from 1994</td><td>Bobby P. (Prince), 12 March, from 1995</td><td><code>MON1_FX</code>, 29,645 bytes, once</td></tr>
+  <tr><td>4</td><td>Rich F., 28 August, from 1994</td><td>Rich F. (Fleider), 28 August, from 1995</td><td><code>MON2_FX</code>, 8,220 bytes, twice</td></tr>
+  <tr><td>5</td><td>Paul R., 24 April, from 1995</td><td>Paul R., 24 April, from 1996</td><td><code>MON6_FX</code>, 11,916 bytes, once</td></tr>
+</table>
+</div>
+<p class="small">Dave T., Paul R. and Tim N. are given by their initials in the code and were not identified. The change from 1.0 to 1.1 replaces Tim N. by Bobby P., moves four of the first years one year later and writes Scott's name in full (<code>RAP.C</code> 1585 to 1637). Sizes: <code>FILE0000.GLB</code>, which the shareware game has too, so the birthdays work in both.</p>
+<ul>
+  <li><b>The Apogee screen at the start</b> (<code>INTRO.C</code> 785 to 788 and 806 to 807): when a birthday is on and the sound card plays digital sound, <code>FX_THEME</code> (<code>THEME_FX</code>, a sample of 90,562 bytes, filed as "theme song" in <code>FX.C</code> 185) plays in place of the Apogee jingle (<code>APOGEE_MUS</code>, 1,267 bytes), and the screen waits until it has ended. A key press does not skip it.</li>
+  <li><b>Leaving the game</b> (<code>WIN_AskExit</code>, <code>WINDOWS.C</code> 598 to 652, also reached by Alt+X in a mission, <code>RAP.C</code> 1235): after the answer Yes to "EXIT TO DOS", the sample of that slot plays and the game waits for it to end before the red fade. Slot 0 plays <code>FX_MON3</code> but waits for <code>FX_MON2</code> (lines 613 to 614, the one the vaxRaptor repository fixed); as <code>MON2_FX</code> is not playing the wait ends at once, and the short scream carries on under the fade.</li>
+  <li><b>Scott Host's day</b> also sets <code>bday_flag</code>, which opens the secret enemies (next part).</li>
+  <li><code>FX_MON5</code> (<code>MON5_FX</code>, 6,227 bytes) is never played on leaving: its only use is the coconut-throwing apes of the missions, which pick one of the six at random (<code>ESHOT.C</code> 69 and 406). vaxRaptor's "seventh sound" is this one.</li>
+</ul>
+
+<h3>The secret enemies and the three lights</h3>
+<p>Every wave of the game has enemies marked for three secret sets (<code>E_SECRET_1</code> to <code>E_SECRET_3</code>, in the level data, next to the Easy, Medium and Hard marks). <code>ENEMY_LoadSprites</code> keeps an enemy only when its mark is in <code>cur_diff</code> (<code>ENEMY.C</code> 165 to 212); the secret bits are cleared every time the ship computer opens (<code>WINDOWS.C</code> 1387) and set again when it closes if the code was entered (<code>WINDOWS.C</code> 1611 to 1632), with the sound <code>EGRAB_FX</code> as the confirmation. The code (<code>WIN_ShipComp</code>, <code>WINDOWS.C</code> 1356 to 1639):</p>
+<ul>
+  <li>The ship computer window has twelve fields. The small switch at the bottom of the screen (<code>COMP_SECRET</code>, 8 by 16 pixels at (149, 170) in the 320 by 200 picture) wakes the three buttons beneath the lights (<code>COMP_B1</code> to <code>COMP_B3</code>, 16 by 16 at x = 179, 197 and 215, y = 171); a click on a button flips its light (the icons at x = 183, 201 and 219, y = 160). Without the switch the buttons do nothing.</li>
+  <li>The combination that counts: <b>1.0, lights 1 and 3 on and 2 off; 1.1 and 1.2, all three on</b> (<code>WINDOWS.C</code> 1613 to 1620). Whichever it is, all three secret sets open together, so in the shipped game the three are never separate.</li>
+  <li><b>Scott Host's birthday</b> (<code>bday_flag</code>) skips all that: the lights start as 1 on, 2 off, 3 on (in 1.1 and later the second light shows off although its flag is set: a small slip of the original) and the sets open when the window closes, whatever the lights say (<code>WINDOWS.C</code> 1402 to 1416 and 1626 to 1632).</li>
+  <li>The Cyberly page describes the same ("turn on all the switches at the bottom of the episode selection screen", and for 1.0 buttons 1 and 3) and calls the result laser-cows and coconut-throwing gorillas. It also lists the key combination G, X, M, P for god mode; the source has no such combination, so it is not confirmed.</li>
+</ul>
+<p>What the sets hold, counted in the registered v1.2 data (<code>MAPnGm_MAP</code> in <code>FILE0001.GLB</code> to <code>FILE0004.GLB</code>; each enemy is the name of its picture; the shareware game has the same Bravo Sector waves, byte for byte, so it has these too). 110 placements in 20 of the 27 waves, 35 of them apes:</p>
+<div class="scroll">
+<table>
+  <tr><th>Sector</th><th>Wave: secret enemies</th><th>Waves with none</th><th>Total</th></tr>
+  <tr><td>Bravo</td><td>1: <code>APE_PIC</code> &times;4 &middot; 2: <code>APE_PIC</code> &times;9 &middot; 3: <code>DINO_PIC</code> &times;5 &middot; 4: <code>DINO_PIC</code> &times;4 &middot; 6: <code>DINO_PIC</code> &times;3 &middot; 7: <code>APE_PIC</code> &times;3 &middot; 8: <code>COW_PIC</code> &times;3</td><td>5, 9</td><td>31</td></tr>
+  <tr><td>Tango</td><td>1: <code>PERSON01_PIC</code> &times;3, <code>PERSON02_PIC</code> &times;2, <code>PLATOON1_PIC</code> &times;1, <code>PLATOON2_PIC</code> &times;2 &middot; 2: <code>COW_PIC</code> &times;6 &middot; 3: <code>APE_PIC</code> &times;5 &middot; 4: <code>PERSON01_PIC</code> &times;2, <code>PERSON02_PIC</code> &times;2, <code>PLATOON1_PIC</code> &times;1, <code>PLATOON2_PIC</code> &times;1 &middot; 5: <code>COW_PIC</code> &times;5 &middot; 6: <code>PERSON01_PIC</code>, <code>PLATOON1_PIC</code>, <code>PLATOON2_PIC</code> &times;1 each &middot; 7: <code>PERSON01_PIC</code> &times;2, <code>PLATOON2_PIC</code> &times;1 &middot; 9: <code>APE_PIC</code> &times;14</td><td>8</td><td>50</td></tr>
+  <tr><td>Outer Regions</td><td>1: <code>EAGLE1G3_PIC</code> &times;5 &middot; 2: <code>SHIP39G3_PIC</code> &times;9 &middot; 4: <code>SHIP40G3_PIC</code> &times;1 &middot; 5: <code>EAGLE1G3_PIC</code> &times;5 &middot; 7: <code>SHIP39G3_PIC</code> &times;9</td><td>3, 6, 8, 9</td><td>29</td></tr>
+</table>
+</div>
+<p class="small">The two kinds of ape are different enemies. Bravo's (70 hits, $5,000, one gun of shot type 8, <code>ES_COCONUTS</code>: the coconut, thrown at the pilot with a random monkey sample, <code>ESHOT.C</code> 405 to 413) is the coconut thrower; Tango's (100 hits, $300, shot type 4, a missile) is another sprite of the same picture name. Counts are of placements in the maps, which is what the game loads; the picture names say what they look like (the platoons explode as "one little person blowing up", explosion type 9 of <code>MAP.H</code> 91; the people explode as type 7). Delta Sector, the fourth campaign, has its own enemy marks and was not counted.</p>
+
+<h3>The Backspace cheat and God mode</h3>
+<ul>
+  <li><b>Backspace</b> (<code>RAP.C</code> 1220 to 1227): while the key is held in a mission, <code>OBJS_Add</code> puts a Death Ray (<code>S_DEATH_RAY</code>, the weapon of the 0 key) and three normal shield energies (<code>S_ENERGY</code>) in the ship at every frame, and <code>plr.score</code>, which is the pilot's money, is set to zero. It needs <code>reg_flag</code>, so the shareware game does not have it. Cyberly puts it as "full life and killing beam", and says that used at zero shield it clears the level and leaves no money, which fits.</li>
+  <li><b>God mode</b> (<code>godmode</code>, set in <code>RAP.C</code> 1516 to 1521 when <code>S_HOST</code> equals <code>CASTLE</code>, and printed as "GOD mode enabled", line 1540): no damage and no low shield warning; in the ship computer the keys Z, X and C choose the sector and Q, W, E, R, T, Y, U, I and O the wave (Cyberly gives Y where the source reads C for the third sector, probably a slip); Esc during "Abort Mission ?" answered No wins the wave; F8 shows a small debug display; a new pilot gets extra credits, every weapon and the mega bombs; the credits screens are skipped. A browser has no environment variable, so the page sets it (Cheats &rarr; God mode, which also works in the middle of a mission); raptor-web removed it from its release builds.</li>
+</ul>
+
+<h3>The Taiwan edition</h3>
+<p>Version 1.2 carries what a Taiwanese release would need, switched off: <code>INTRO_Taiwan</code> shows <code>TAIWARN_PIC</code> with its own palette <code>TAIPAL_DAT</code> for 45 &times; 4 ticks (or until a key) before the credits, and the main menu puts <code>RAPLOG2_PIC</code> in the place of the title logo when <code>tai_flag</code> is set. Both are in the registered and the shareware data. The screen is a legal notice in Traditional Chinese: copying, changing or showing the game software, in whole or in part, is forbidden, and anyone who does it or helps another to is liable under civil and criminal law; it is signed by a company named 艾生資訊股份有限公司. The only thing that sets the flag is <code>#ifdef TAIWAN_VERSION</code> (<code>RAP.C</code> 1847 to 1850), which no makefile defines, so no program in the repository shows it. (<code>LASTSCR3_TXT</code> and <code>LCR_VERSION</code>, a second unused edition marker, are in the same state.)</p>
+
+<h3>Hidden command lines, and leftovers</h3>
+<ul>
+  <li><code>RAP REC &lt;file&gt;</code> records an attract-mode demo and <code>RAP PLAY &lt;file&gt;</code> plays one (<code>RAP.C</code> 1523 to 1537); from 1.1, <code>RAP joycal</code> shows live joystick values (<code>RAP.C</code> 1492 to 1495). The page offers neither.</li>
+  <li><code>RAP_IsDate</code> (<code>RAP.C</code> 188 to 215) tests whether the date is within 12 days of 20 February 1994: a date window that expired a build, left in and never called. <code>testflag</code> is declared (<code>PUBLIC.H</code> 149) and used nowhere.</li>
+  <li>The text printed at start-up (<code>main() = &hellip;</code>, <code>Init -</code>, <code>Birthday() = &hellip;</code>) goes to the browser's console in this port, with the rest of the game's output.</li>
+</ul>
+
+<h3>How this port offers them</h3>
+<p>Five small patches in <code>wasm/patches.mjs</code> (the "Easter eggs" group) and a few lines in <code>platform.c</code> and <code>web_host.c</code>: the birthday the page chose replaces what <code>RAP_Bday</code> found (so the exit sample, the Apogee screen and Scott Host's secret enemies all follow it, and the console line shows it); the two <code>if ( bday_flag )</code> tests in the ship computer also accept the page's "Secret enemies" switch; the Backspace test also reads the page's "Death Ray" switch (in Cheats); and the Taiwan block runs when the page asked for it. With nothing chosen every one does what it did, and the choices are kept in this browser and in Export data. All work at once except the Taiwan edition, which is read as the game starts (the page offers to restart). The headless build reads the same choices from <code>RAPTOR_BDAY</code>, <code>RAPTOR_EGG_SECRET</code>, <code>RAPTOR_TAIWAN</code> and <code>RAPTOR_NO_BACKSPACE</code>. Checked in the page: the birthday (the console line names the chosen developer), the Taiwan screen (the Chinese notice shows before the credits) and the secret enemies (the ship computer opens with lights 1 and 3 lit). Not checked: the exit scream by ear, the apes themselves in a mission, and the Death Ray in a mission.</p>
+
+
+<h2 id="editions">The other editions: Windows, Mac, iPhone, and what is planned</h2>
+<p>Between the DOS game and the two Steam editions there are more releases, most of them by Mountain King Studios, the company Scott Host founded after leaving Apogee, and by DotEmu, which made the 2010 Edition. The table lists every one found, with how sure each fact is. Three kinds of evidence are used, and the page says which: <b>seen</b> (in the 2010 Edition's install on this machine, a GOG copy, opened read-only: files, sizes, hashes, strings in the programs, pilot files), <b>read</b> (the Humble Store page, which the automatic page reader refused and which was therefore read in the in-app browser with the tracking prompt declined; GOGDB; the Wikipedia pages of the game and of Mountain King Studios; a Steam page; ClassicDOSGames; a GOG forum thread; the Lutris and Duke4 pages) and <b>reported</b> (a search summary or a user's post, which could not be read in full). The old Mountain King pages, the Mac App Store and App Store listings and the Linux offer are gone or could not be opened, so those rows rest on Wikipedia.</p>
+
+<div class="scroll">
+<table>
+  <tr><th>Edition</th><th>When</th><th>Made and sold by</th><th>What it is</th><th>Where it stands</th></tr>
+  <tr><td><b>DOS 1.0, 1.1, 1.2</b></td><td>1994</td><td>Cygnus Studios; Apogee</td><td>The original (see the versions above). Bravo Sector as shareware, the others sold.</td><td>Source released under the GPL in October 2023, the data stays proprietary.</td></tr>
+  <tr><td><b>Windows (Win9x) version</b></td><td>1997 (Wikipedia, Mountain King page) or 1999 (Wikipedia, game page); the oldest build on ClassicDOSGames is dated 23 September 1999</td><td>Mountain King Studios</td><td>A native Windows program on DirectX 5, for Windows 95, 98, ME and XP, or NT 4.0 with SP4. Wikipedia: slightly better graphics and sound, force feedback, minor changes; with the keyboard the ship moves at half speed, and the mouse cannot reach the far right. Shareware (Bravo Sector) builds listed there: v2.1 (1999-09-23), v2.4 (2003-09-15), v2.4a (2003-09-26 and, with another size, 2004-03-15) and v2.4b (2004-09-23). Mountain King's store labels it "Win XP/98 ver".</td><td>Read, second-hand: no copy here. ClassicDOSGames says Mountain King sold the full game by download ($14.95 there). Whether the 2010 Edition's engine is a development of this one is plausible from the files (below) but not stated anywhere.</td></tr>
+  <tr><td><b>2010 Edition</b> (the "DotEmu version for Windows XP, Vista and 7")</td><td>2010 (GOG: 10 August 2010)</td><td>Mountain King Studios, DotEmu</td><td>The Windows engine with a DotEmu launcher, scaled 2&times;, 3&times; and 4&times; by the hqx filters to 640&times;400, 960&times;600 and 1280&times;800, the original graphics still selectable, keyboard, mouse or gamepad. Details below.</td><td><b>Seen</b> (the GOG install). Humble Store: sold today for &euro;4.99 including tax, DRM-free download, Windows. GOGDB: not in the GOG store now; its installer (45.1 MB) was removed in June 2026; included in a GOG bundle.</td></tr>
+  <tr><td><b>Mac OS</b></td><td>January 2011 (a GOG forum thread of 19 January 2011; Wikipedia gives 29 January)</td><td>DotEmu, on the Mac App Store</td><td>Called "the same as the 2010 edition" by a user; macOS 10.6 or later (a search summary of the listing); $2.99 in the US by one user's word, $4.99 by a review's.</td><td>Read, second-hand. Wikipedia: no longer available.</td></tr>
+  <tr><td><b>iPhone</b></td><td>December 2010</td><td>BlitWise Productions (Michael P. Welch), with Mountain King</td><td>A port begun in 2008 and finished after about a year and a half, made by Ben Moreno from the original source code (Wikipedia, Mountain King page); a free "Raptor Lite" was planned with it (a forum preview of 17 December 2010 says the app was approved for the week of 20 December).</td><td>Reported. Whether it is still sold, its version and its price were not found (TouchArcade and the forum refused or no longer exist).</td></tr>
+  <tr><td><b>Linux</b></td><td>"at one point" (an archived page of 2012)</td><td>Mountain King (as Wikipedia has it)</td><td>"A Linux version offered for sale", and nothing else: no date, no price, no file.</td><td>Reported once (Wikipedia), found nowhere else. Treat it as unconfirmed.</td></tr>
+  <tr><td><b>1994 Classic Edition</b> (Steam)</td><td>build of April 2015</td><td>Steam; "Scott Host"</td><td>The DOS v1.2 game in DOSBox (see the Steam section).</td><td>Seen.</td></tr>
+  <tr><td><b>2015 Edition</b> (Steam)</td><td>2015; rebuilt November 2026</td><td>Steam; "Scott Host"</td><td>The 2010 Edition on Steam, then a new SDL3 program (see the Steam section).</td><td>Seen.</td></tr>
+  <tr><td><b>Collections</b></td><td>2000 and later</td><td>various</td><td>"The Space Arcade Collection" (2000, Wikipedia); the GOG bundle "Ultra Pack Deluxe Turbo HD Remix vol.2" holds the 2010 Edition (GOGDB); on Steam the 2015 Edition is in the "Pilot's Bundle" (with its soundtrack) and, with the Classic Edition and DemonStar, in the "Scott Host Space Shooter" bundle.</td><td>Read.</td></tr>
+  <tr><td><b>"Raptor Remixed" / an enhanced version</b></td><td>announced December 2020; not released in the last source (December 2023)</td><td>Scott Host, funded through Patreon, with a crowd-funding page named "raptor-remixed"</td><td>A classic mode and a "remixed" one: new music and sound effects, 60 frames a second with interpolated movement, fixes, better effects, enhanced cut-scenes; for consoles and mobile. A forum poster in October 2023 called it effectively a new game that was waiting on his health and on funds from a DemonStar port.</td><td>Read; the status is unknown. Some of what was announced (60 fps, new soundtracks, fixes, remapping) is in the November 2026 updates of the 2015 Edition; whether that is the same project is not stated.</td></tr>
+</table>
+</div>
+
+<h3>The 2010 Edition, looked at in a GOG install</h3>
+<p>The folder is the GOG installer's (Inno Setup uninstaller, GOG's licence, the Galaxy library <code>goggame.dll</code>); the engine, the launcher and the data come from the game's makers. What it holds:</p>
+<div class="scroll">
+<table>
+  <tr><th>File</th><th>Size, date</th><th>What it is (seen)</th></tr>
+  <tr><td><code>Raptor.exe</code></td><td>200,192 bytes; compiled 13 July 2010</td><td>A .NET 2.0 program, the <b>launcher</b>: its project is <code>RaptorLauncher</code>, built in Visual Studio 2008 (its debug path, <code>C:\Documents and Settings\DotEmu\Mes documents\&hellip;</code>, points to a French Windows XP machine). A window with a Fullscreen box, a list of resolutions (1280&times;800 among them) and the choice of keyboard, mouse or joystick; it starts the game with <code>-keyboard</code>, <code>-mouse</code> or <code>-joystick</code>, <code>-fullscreen</code> and the size. Its choices are in <code>data/raptorLauncher.conf</code>.</td></tr>
+  <tr><td><code>rapwin.exe</code></td><td>125,952 bytes; compiled 2 December 2011</td><td>The <b>game</b>: a 32-bit Windows program that needs Windows 2000 or later (its header says 5.0) and the Visual C++ 2008 runtime. It carries the line "Copyright 2000 Mountain King Studios Inc." and the text <code>version = 3.0</code>; its options are <code>-window</code>, <code>-fullscreen</code>, <code>-640x400</code>, <code>-640x480</code>, <code>-keyboard</code>, <code>-joystick</code> and <code>-soundfix</code>; it draws and plays through SDL 1.2 calls and scales with <code>hq2x</code>, <code>hq3x</code> and <code>hq4x</code> from <code>hqx.dll</code> (which is why the sizes are 2, 3 and 4 times 320&times;200). It was compiled 17 months after the launcher, so the engine was rebuilt after the first release (GOGDB lists one GOG Galaxy build, of 2 January 2015).</td></tr>
+  <tr><td><code>SDL.dll</code>, <code>hqx.dll</code>, <code>hqx-1.0.zip</code>, <code>COPYING</code></td><td>324,096 (17 Oct 2009), 106,496 (30 Apr 2010), 318,146, 26,530 bytes</td><td>SDL 1.2 and the hqx pixel-art filter, with the source of hqx 1.0 (ChangeLog of 31 March 2010) and the GNU LGPL 2.1 text that goes with them.</td></tr>
+  <tr><td><code>data/file0000.glb</code> to <code>file0004.glb</code></td><td>the sizes of the DOS files; dated 3 July 2000</td><td><b>Byte for byte the registered DOS v1.2 archives</b> (same MD5 as <code>wasm/gamedata</code>). The levels, the enemies, the music in the game's own format and the texts are the DOS game's.</td></tr>
+  <tr><td><code>data/file0005.glb</code></td><td>1,786,746 bytes; 3 July 2000</td><td>What the Windows version added, in the same archive format: six full-screen pictures (a Mountain King logo, new credits, new main menu and order screens), side textures, <b>15 Windows MIDI streams</b> (<code>RAP1_MDS</code> to <code>RAP8_MDS</code>, <code>BOSS1_MDS</code> to <code>BOSS4_MDS</code>, <code>RINTRO</code>, <code>MAINMENU</code>, <code>HANGAR</code>), two new windows (<code>NMAIN_SWD</code>, <code>NOPTS_SWD</code>), a 1 MB colour table (<code>TRANSTAB</code>) and a set of new texts (help, hints, story, order). The 2015 Edition's <code>file0005</code> is a newer version of it.</td></tr>
+  <tr><td><code>data/file0006.glb</code></td><td>64,076 bytes</td><td>One picture, <code>SDL_PIC</code> (the SDL splash). Byte for byte the same in the 2015 Edition.</td></tr>
+  <tr><td><code>data/*.wav</code></td><td>11 files, 4.6 MB; March 2000</td><td>Music as audio files: <code>raptor1</code> to <code>raptor7</code>, <code>mainmenu</code>, <code>hanger</code>, <code>intro</code>, <code>death</code>. (Which of these and the MIDI streams plays where was not tested.)</td></tr>
+  <tr><td><code>data/mks_registered.dat</code>, <code>mks_shareware.dat</code>, <code>raptor.dat</code></td><td>14, 13 and 14 bytes</td><td>Markers that the engine tests (the names are strings in <code>rapwin.exe</code>): <code>raptor.dat</code> is a copy of <code>mks_registered.dat</code>. The 2015 Edition's <code>raptor.dat</code> is a copy of the <b>shareware</b> marker, which settles what that file is; what that edition does with it is not known.</td></tr>
+  <tr><td><code>Manual.pdf</code>, <code>data/HelpPad.txt</code>, <code>data/DotEmu8.bmp</code>, <code>Credits.bmp</code></td><td>5.6 MB</td><td>A manual, a help page for the gamepad (movement; button one fires the guns and the special weapon, button two cycles the special weapons, button three drops a mega bomb), a DotEmu splash and a credits picture.</td></tr>
+</table>
+</div>
+<ul>
+  <li><b>What the Humble Store says</b> (read on 2 December 2026): "Raptor: Call of the Shadows &ndash; 2010 Edition", &euro;4.99 including tax, a DRM-free download for Windows; a description of the game with its three worlds and 27 levels, the supply room, saving between levels and the "enhanced graphics" of this edition; minimum requirements "Windows 95, 98, ME, NT, 2000, XP, Vista, Windows 7" and DirectX 5. The list of systems looks inherited from the older Windows version: the 2010 game's own header asks for Windows 2000, and its launcher needs .NET 2.0. Nothing on the page names DotEmu, Mountain King or a version number.</li>
+  <li><b>What was changed from DOS:</b> the screen sizes (hqx), a launcher with fullscreen and input choices, gamepad support, a menu and help system in new windows and texts, MIDI and audio-file music, a manual, and the engine itself (a Windows program, not the DOS code). The game's data, levels and balance are the DOS v1.2 files.</li>
+  <li><b>Pilot files:</b> the 2010 Edition's <code>CHAR0000.FIL</code> (160 bytes) is in the <b>DOS layout</b>: it decrypts with the DOS key (<code>CASTLE</code>, seed 25), its header fields are in range, and it is the 88 bytes of a pilot plus three 24-byte records of valid object types. The 2015 Edition's (136 bytes, two records) is the same. <b>Both load in this port</b>: Saved Data &rarr; Import accepted them, the 2010 pilot is in the Load window with its credits, and the 2015 pilot, loaded, reaches the hangar. Both have no special weapon selected (the header says -1), which is the case that <code>OBJS_IsEquip</code> in this port is patched for. (The raptor-reclawed commit that spoke of a hang may have met another file.)</li>
+  <li><b>Its scaler, compared with ours:</b> <code>hqx.dll</code> is the C library hqx 1.0 (Maxim Stepin's filter with the 24 bit colour of Cameron Zemek, LGPL 2.1 or later; the zip beside it is its source). Built and run on 51 pictures the game drew next to this port's HQ2x, HQ3x and HQ4x, it showed the same algorithm but not the same pixels: 0.3 to 0.5% of this port's output pixels differed, along warm gradients, because its colour test read the red of a pixel as blue (inherited from the JavaScript it was ported from, and from js-hqx). That was fixed on 2 December 2026, and the two now give the same pixels on all the pictures. The library's own flaws change none of these pictures: pure white is left at 0 in its colour table, u and v are truncated before 128 is added, and it needs a 64 MB table with 300 ms to fill it. <code>wasm/tools/hqx-compare.mjs</code> repeats the comparison; the figures are in <code>wasm/README.md</code>.</li>
+  <li><b>Using its files here:</b> this page can use the GOG copy's five archives (they are the registered v1.2 ones, and the page ignores the case of names) but needs a <code>FILE_ID.DIZ</code>, which the GOG copy does not have (the registered game refuses to start without it; the Steam Classic Edition has it). By its code, a <code>file0005.glb</code> from the GOG folder makes the page report Delta Sector as unavailable; this was not tried.</li>
+</ul>
+
+<h3>What was not found</h3>
+<ul class="small">
+  <li>Release notes, patch notes or a version number for the 2010 Edition (GOGDB: "none"; the engine's own string says 3.0). No developer page of Mountain King or DotEmu describing the edition survives in what could be read (the old 3D Realms and Mountain King pages no longer resolve, DotEmu's site has no Raptor page).</li>
+  <li>The exact dates of the Mountain King Windows version (1997 against 1999) and of the Mac and iPhone releases beyond what is given above; what the Mac version is built from; whether the iPhone game is still on sale; the Linux version.</li>
+  <li>The status of "Raptor Remixed" after 2023.</li>
+</ul>
+
+
+<h2 id="steam">The two Steam editions</h2>
+<p>Two Raptor products are sold on Steam, and they are very different. The <b>1994 Classic Edition</b> (app 358360) is the DOS game, unchanged, started by a bundled DOSBox. The <b>2015 Edition</b> (app 336060) is a native Windows program with new data files, which its author rebuilt in November 2026. Both were looked at in the local installs (nothing in them was changed or run) and on the web (the store pages and APIs, Steam's news feed and forum threads, Wikipedia, GOG's database); the two are kept apart below as <i>seen in the install</i> and <i>said on the web</i>. SteamDB, PCGamingWiki, MobyGames and the Cutting Room Floor could not be used (they refused automated readers or returned something that was not their page), so build and depot histories come from the local Steam files only. Neither edition has a published changelog of its own.</p>
+
+<div class="cards">
+<section class="card palette-teal" id="card-steam-classic">
+  <h3>1994 Classic Edition</h3>
+  <p class="meta">Steam app 358360 &middot; developer Cygnus Studios, publisher Scott Host (as the store shows it) &middot; &euro;3.15 (API $2.99), English only, sold alone or in the "Scott Host Space Shooter" bundle &middot; listed as released 1 April 1994 (the store API says 5 May 2014, which looks like a wrong year: the app number and the build date both say 2015) &middot; the depots are Windows, macOS and Linux, and the store lists Linux as unsupported.</p>
+  <h4>What it is (seen in the install)</h4>
+  <ul>
+    <li><b>The registered DOS v1.2 game, byte for byte.</b> <code>RAP.EXE</code> is 474,359 bytes, MD5 <code>0ade982eacb28ea4ea80c355b95dbbc5</code>: the "Registered 1.2" of the table above. Its strings read "RAPTOR: Call Of The Shadows V1.2 (c)1994 Cygnus Studios" and "Registered EXE!". <code>FILE0000.GLB</code> to <code>FILE0004.GLB</code> are the registered set; <code>FILE0000.GLB</code> and <code>FILE0001.GLB</code> are byte-identical to the v1.2 shareware package this page bundles, and <code>SETUP.EXE</code> to the shareware one. <b>It is the data this port runs on</b> (<code>wasm/gamedata</code> was copied from it; that makes the comparison with it circular, which is why the shareware package is the independent reference). No evidence of any change to the game code or data; <code>FILE0002</code> to <code>FILE0004</code> and <code>RAPHELP.EXE</code> have no independent reference to compare with.</li>
+    <li><b>DOSBox, "SVN-Daum"</b>: ykhwong's Direct3D and Glide fork, not vanilla and not Staging (the binaries are dated 25 January 2015, the file version says 0.74, the bundled change log stops at r3876 of 12 December 2014). Steam does not run <code>Raptor.bat</code>; its launch entry is <code>dosbox.exe -conf "..\RAPTOR.conf" -noconsole -c</code> from the <code>dosbox</code> folder.</li>
+    <li><b>The configuration</b> (<code>RAPTOR.CONF</code>, a trimmed 0.74-style file; this copy has a recent modification date, so some values may be the player's): fullscreen, <code>output=direct3d</code>, 1280&times;960 window, aspect kept, <code>machine=svga_s3</code>, 16 MB, <code>cycles=max</code>, 22,050 Hz mixer, an intelligent MPU-401 on the default MIDI device, a Sound Blaster 16 at 220/7/1/5, a joystick of type FCS; the autoexec mounts the folder above as C:, runs <code>RAP.exe</code> and exits. The Daum defaults it replaces are <code>cycles=auto</code> and <code>scaler=hardware2x</code>.</li>
+    <li><b>Gamepad</b>: <code>mapper-0.74.map</code> is DOSBox's default key map plus bindings that send a stick and the hat to the arrow keys and buttons 0, 1 and 3 to Ctrl, Space and Alt (fire, change weapon, special weapon), 6 and 7 to Esc and Enter. That is what "partial controller support" on the store page means.</li>
+    <li><b>Extras</b>: <code>manual.pdf</code> (a 13-page image-only scan, made in 2009, with a March 2009 note from Apogee Software and 3D Realms Tech Support), <code>license.doc</code> (Cygnus Studios, exclusive distribution to Apogee, stamp [V.07.15.94]), the registered <code>FILE_ID.DIZ</code>, and <code>RAPHELP.EXE</code> (25,039 bytes: not the shareware <code>RAP-HELP.EXE</code>; an LZEXE-packed "Simply Docs" viewer "modified for use by Apogee Software", whose "What's new" text could not be read out). <code>SETUP.INI</code> is in the player's state here (Music card type 8 on port 330, Sound Blaster effects, mouse steering).</li>
+    <li><b>No Steam features</b>: no Steam Cloud, achievements, trading cards, launcher or <code>steam_api</code> library; there are macOS and Linux depots too. The Windows depot is 41.5 MB and fills the whole install.</li>
+  </ul>
+  <h4>Changelog (said on the web and found in the Steam files)</h4>
+  <div class="scroll">
+  <table>
+    <tr><th>Date</th><th>What</th><th>Source</th></tr>
+    <tr><td>1994-04-01</td><td>Release date the store shows for the game.</td><td>Store page</td></tr>
+    <tr><td>2015-04-29</td><td>Build 606145 set live: the only branch and build recorded, and the one installed.</td><td>Local Steam app info</td></tr>
+    <tr><td>2015-05-06</td><td>The app's news feed carries one item, "3D Realms Anthology &ndash; Steam Edition. Now Available!" (four copies of it).</td><td>Steam news API</td></tr>
+    <tr><td>2022-10-13</td><td>Store art updated.</td><td>Local Steam app info</td></tr>
+    <tr><td>since</td><td>No patch note, no developer post. The Steam package has been unchanged since the 2015 build (the cache was refreshed on 1 October 2026, still the same build).</td><td>Local Steam app info</td></tr>
+  </table>
+  </div>
+  <p class="small">Who published it first is not clear: a depot is shared with another 3D Realms package, and a search summary says the 2015 Edition once showed Apogee Entertainment as publisher; both are inference.</p>
+  <h4>Bug fixes and features</h4>
+  <ul>
+    <li><b>None of its own.</b> What it has is what the DOS patches brought (see the versions above): 1.1's joystick calibration, Pro Audio Spectrum 16 effects and setup palette fix, 1.2's fix for 8-bit Sound Blaster lock-ups, as the game's own "What's new" notes put it second-hand. The Steam additions are the DOSBox folder and its configuration, the gamepad map, the manual scan and a preset <code>SETUP.INI</code>.</li>
+  </ul>
+  <h4>Known issues (Steam community threads: user reports, not confirmed)</h4>
+  <ul>
+    <li><b>No music</b>, reported from January 2023: the preset <code>SETUP.INI</code> asks for music card type 8 on MIDI port 330; the fix people confirm (2023 to 2025, on Linux and the Steam Deck too) is a <code>[Music]</code> section of <code>CardType=5</code>, <code>BasePort=220</code>, <code>Irq=7</code>, <code>Dma=1</code>. One poster then lost sound effects.</li>
+    <li><b>The mouse is off by default</b>: <code>Control</code> in <code>SETUP.INI</code> is 0 keyboard, 1 mouse, 2 joystick (Verify Files undoes the edit; joystick mode drifted the pointer to a corner in 2015).</li>
+    <li><b>Steam Deck</b> (November 2024): runs, but no music and noticeable input lag. <b>Saves</b> are not in Steam Cloud, so players back them up themselves. The bundled DOSBox is called old, with poor default settings.</li>
+  </ul>
+  <p class="small">Not the same as GOG's "Raptor: Call of the Shadows" of 10 August 2010, a native DotEmu/Mountain King Windows build that does not use DOSBox (GOGDB), which is the ancestor of the 2015 Edition, not of this one.</p>
+</section>
+
+<section class="card palette-amber" id="card-steam-2015">
+  <h3>2015 Edition</h3>
+  <p class="meta">Steam app 336060 &middot; developer and publisher Scott Host (as the store shows it; a search summary says it once showed Apogee Entertainment) &middot; Steam release 13 February 2015 (the store page also shows 1 April 1994) &middot; 27 missions, English only, 11 achievements, Steam Cloud, partial controller support, Windows 10 and 11 only &middot; the same app, rebuilt in November 2026.</p>
+  <h4>What it is (seen in the install, and said by its author)</h4>
+  <ul>
+    <li><b>A new 64-bit Windows program</b>, not the DOS code: <code>raptor.exe</code>, 1,070,592 bytes, compiled on 29 November 2026, with the version <b>v1.3.11</b> on its main menu; built with LLVM 22.1.8 (libc++); it links <code>SDL3.dll</code> (3.4.20) and <code>steam_api64.dll</code>. It draws with SDL_GPU on Direct3D 12, with an SDL renderer as the fall-back. Music: the game's own MUS tracks through an OPL3 emulator (ymfm, with LittleMUS), Windows MIDI (libremidi) and OGG Vorbis (stb_vorbis); no FluidSynth (a <code>-wavetable</code> option falls back to OPL3). Command-line options include <code>-datapath</code>, <code>-savepath</code>, <code>-window</code>, <code>-soundtrack classic|pfeffermouse|echologin|sc55</code>, <code>-rendersoftware</code> and <code>-rendergpu</code>.</li>
+    <li><b>History</b> (web): Mountain King Studios' Windows port of 2010 (GOG, DotEmu), put on Steam in 2015 with achievements and Cloud. In November 2026 Scott Host, the original author, rebuilt it; he says in a pinned thread that he got the rights back and did not have the 2015 source (the post shows 26 May with no year, so 2026 is an inference). The data files in this install were fetched on 30 November 2026, and the program updated itself the same evening (Steam's log: build 26690741, then 27018458).</li>
+    <li><b>Saves</b> go to <code>%APPDATA%\Raptor2015</code>: <code>CHAR0000.FIL</code>, a new <code>CHAR0000.ACH</code> for the achievements, <code>options.dat</code>, a migration marker and a Cloud folder; the pilot limit is 32 and the program has "Steam recovery" code that imports old Cloud saves. (Only the names and sizes of the files were looked at.)</li>
+  </ul>
+  <h4>The data files (seen in the install)</h4>
+  <div class="scroll">
+  <table>
+    <tr><th>File</th><th>Items</th><th>Compared with DOS v1.2</th></tr>
+    <tr><td><code>file0000</code>, <code>file0002</code>, <code>file0003</code>, <code>file0004</code></td><td>230, 1708, 1321, 1559</td><td><b>Identical</b>: music and texts, and the level, sprite and map data of the three sectors.</td></tr>
+    <tr><td><code>FILE0001</code></td><td>1,542 (DOS: 1,538)</td><td>Repacked in a new unencrypted container ("GLB2.0": a 16-byte tag, a count, 28-byte records). Four items are new (<code>CRAPTOR_PIC</code>, <code>CS188_PIC</code>, <code>SCREDITS_TXT</code>, <code>CREDLOCK_PIC</code>), 921 are identical and 617 sprite pictures have the same size and other bytes (the row offsets of a picture went from a 320-pixel stride to the picture's own width, by one picture looked at: an inference). <b>The DOS engine cannot read it, and neither can this port's <code>glb.mjs</code>.</b> Continuation items have no names.</td></tr>
+    <tr><td><code>file0005</code></td><td>92</td><td>New: five full-screen pictures, 15 Windows MIDI streams, 63 new help and story texts, two windows, <code>TRANSTAB</code> (a colour table of 1 MB).</td></tr>
+    <tr><td><code>FILE0006</code>, <code>FILE0007</code></td><td>1, 63</td><td>A picture in the old encrypted format; 20 pilot avatars.</td></tr>
+    <tr><td><code>FILE0008</code></td><td>37</td><td>Three more soundtracks (11 MIDI, 11 OGG at 44.1 kHz, 11 OGG at 96 kHz: the names suggest Pfeffermouse, echoLogin and a Roland SC-55 version) and Halloween art and sound.</td></tr>
+    <tr><td><code>raptor.dat</code></td><td>(13 bytes)</td><td>Decrypts, with the archive cipher and the key stored in the program, to the text <code>mks_shareware</code>; it is byte for byte the 2010 Edition's <code>mks_shareware.dat</code>, a registration marker (see the 2010 Edition above). What this edition does with it is not known.</td></tr>
+  </table>
+  </div>
+  <h4>Changelog (Steam's news feed and the developer's forum posts; they are the developer's words)</h4>
+  <div class="scroll">
+  <table>
+    <tr><th>Date</th><th>What</th></tr>
+    <tr><td>2015-02-13</td><td>Steam release. Over the GOG 2010 version, forum users say, it adds only achievements and Cloud.</td></tr>
+    <tr><td>2026-11-03</td><td><b>"Major Update", 43 items</b>: 24 and 60 frame-a-second modes with DOS timing (an option called DOS ORIGINAL), palette and flicker fixes, fixes to the timing of enemies, weapons and damage, full controller and keyboard remapping with hot-plugging, four soundtracks, a choice of MIDI device, 32 pilot slots, safer saves, reworked achievements, a workaround for Intel UHD 620 under Wine and Proton, a fix for starting on Windows 7, and a regression run of all 27 missions at both frame rates.</td></tr>
+    <tr><td>2026-11-15 to 16</td><td>Two audio bugs and a rare flicker fixed; in the high frame-rate mode, the difficulty icon on the pilot load window, the next level of each sector on the launch computer and the autopilot destination are shown.</td></tr>
+    <tr><td>2026-11-20</td><td>The soundtrack "echoLogin" released as a separate Steam item (app 5590520, 11 tracks) and as a choice in the game. A Steam Deck update announced as a beta.</td></tr>
+    <tr><td>2026-11-24</td><td>Developer log: smoother GPU frame pacing, <code>-rundemos</code>, <code>-pacinglog</code>, a Steam Deck menu, the hangar animation, loading skip, air explosions; a pause at 240 Hz "still under investigation".</td></tr>
+    <tr><td>2026-11-26 to 28</td><td>Public beta branches, <code>betatest</code> and then <code>raptorpublicbeta</code>.</td></tr>
+    <tr><td>2026-11-30</td><td><b>1.3.9, 1.3.11</b> (the news post says 1.3.9, the forum thread 1.3.11 after more builds; the install is 1.3.11): fixes for the Supplies shop closing, missed stick taps, the response of the hangar and loading prompts and frame pacing; an on-screen keyboard, separate previous and next weapon keys, controller prompts, a Steam Deck highlight, sound effects 6 dB louder with more headroom, tuned explosions in the HIGH mode and the version on the main menu; new options <code>-steamdeck</code>, <code>-rundemos</code>, <code>-pacinglog</code> and <code>-testlargeairburst</code>. The posts also mention Alt+Enter for fullscreen, a hidden secret pilot, and demo and god-mode runs no longer earning achievements. A "v1.4 beta" on <code>raptorpublicbeta</code> moves the drawing from SDL to BGFX to try to fix Intel graphics (not confirmed as released).</td></tr>
+  </table>
+  </div>
+  <h4>Known issues (forum reports of the developer and of players)</h4>
+  <ul>
+    <li>Before November 2026 (February 2015 thread): scaled to at most 1280&times;800, a weak "HQ" filter, no Windows XP, a new save file each time, no force feedback, cumbersome controller-only menus.</li>
+    <li>November 2026: the control type reverts to the keyboard after leaving Options, and some controller binds fail in gamepad or joystick mode (25 November; "I'll look into those other issues"); gameplay sounds muted from 16 November (a fix in the beta, 29 November); the 240 Hz pause.</li>
+  </ul>
+  <h4>What it means for this port</h4>
+  <ul>
+    <li>The 2015 Edition's data is <b>not usable here</b>: <code>FILE0001</code> is a different container, which neither the DOS engine nor <code>glb.mjs</code> reads. Four of its files are the DOS ones, so the levels are the same.</li>
+    <li><b>Its pilots work here.</b> The commit <code>d8aaf7b</code> of raptor-reclawed says the 2010 and 2015 editions use the same file names with another layout, and that such a file hung its game; the Raptor-Vita-Port README says the 2015 Edition does not work. Read in full, the 2015 Edition's <code>CHAR0000.FIL</code> (136 bytes) is in the DOS layout: it decrypts with the DOS key, its header fields are in range and its two 24-byte records have valid object types; imported into this page it appears in the Load window and, loaded, reaches the hangar (the 2010 Edition's pilot does the same, see above). The file's contents were not kept or shown beyond that.</li>
+  </ul>
+</section>
+</div>
+
+<div class="scroll">
+<table>
+  <tr><th></th><th>DOS v1.2 (registered)</th><th>1994 Classic Edition</th><th>2015 Edition</th></tr>
+  <tr><td><b>Program</b></td><td><code>RAP.EXE</code>, DOS/4G, 474,359 bytes</td><td>The same <code>RAP.EXE</code>, in DOSBox SVN-Daum</td><td>A 64-bit SDL3 program, v1.3.11, rebuilt in November 2026</td></tr>
+  <tr><td><b>Game data</b></td><td>Five encrypted archives</td><td>The same five, byte for byte</td><td><code>FILE0001</code> repacked and four more archives added; the other four identical</td></tr>
+  <tr><td><b>Frame rate, sound</b></td><td>320&times;200 VGA, the sound card of <code>SETUP.INI</code></td><td>Whatever DOSBox gives (<code>cycles=max</code>); a MIDI device or a Sound Blaster 16</td><td>24 or 60 fps, OPL3, MIDI, four soundtracks</td></tr>
+  <tr><td><b>Steam features</b></td><td>&mdash;</td><td>None (a gamepad map for DOSBox)</td><td>11 achievements, Cloud, controllers, remapping, Steam Deck mode</td></tr>
+  <tr><td><b>Updates</b></td><td>1.0, 1.1, 1.2 in 1994</td><td>None since the 2015 build</td><td>Many in November 2026, to 1.3.11</td></tr>
+  <tr><td><b>Runs in this port</b></td><td>Yes</td><td>Yes: it is the source of our data</td><td>No (container and pilot layout)</td></tr>
+</table>
+</div>
+
+
+<h2 id="missing-fixes">Bug fixes of the other repositories that this port does not have</h2>
+<p>Every repository on this page was searched for real defect fixes that apply to our sources, by reading its history read-only and then reading <i>our</i> code at the same place (every row below was checked against our <code>SOURCE/</code> and <code>GFX/</code>; the line numbers are ours). The result is short, and the reason is the lineage: the fixes of the SDL2 family (<code>skynettx-raptor</code>, <code>raptor-reclawed</code>, <code>raptor-web</code>) are mostly corrections of mistakes made while reverse-engineering the game, and our sources are the original code, which never had those mistakes (ground-enemy spawn, training-mode damage, the dumb missile, the store's sell button and similar: all already right in ours). <code>vaxRaptor</code> is about 95% modernisation. <code>skynettx-dosraptor</code> has no code change at all, and its v1.2 code is the same as ours except for our <code>RAPTOR_WASM</code> hooks. What is left are latent defects <i>in the original code</i>, found by one repository or another and present in ours too. None is a known crash in normal play, but the first two can be reached from files the player brings.</p>
+
+<div class="scroll">
+<table>
+  <tr><th>#</th><th>Defect, and where it is in ours</th><th>Found by</th><th>What goes wrong, and how bad</th><th>Changes the original's behaviour?</th><th>Port idea (<code>patches.mjs</code>)</th></tr>
+  <tr><td>1</td><td><b>A foreign or damaged pilot file corrupts memory.</b> <code>OBJS_Load</code> writes <code>p_objs[type]</code> with no range check (<code>OBJECTS.C</code> 667 to 687) and the loader trusts the object count (<code>LOADSAVE.C</code> 263 to 271). Saved Data &rarr; Import only checks that the name decrypts to printable text.</td><td>raptor-reclawed <code>d8aaf7b</code>, <code>4c1bc10</code> (a pilot file of the 2010/2015 editions hung its game)</td><td>An object type of 25 or more writes outside the array: a crash or a hang, reachable by importing a file. <b>The most valuable of the list.</b></td><td>No, for files the game wrote.</td><td>Refuse a type of <code>S_LAST_OBJECT</code> or more in <code>OBJS_Load</code> (as the <code>OBJS_IsEquip</code> patch does), check the size and the ranges in the loader, and make the import check the same.</td></tr>
+  <tr><td>2</td><td><b><code>FILE_ID.DIZ</code> is read into a 768-byte stack buffer with no limit</b> (<code>RAP.C</code> 1400 to 1426; <code>GLB_ReadFile</code> reads the whole file). The registered game also refuses to start when the file is missing or different.</td><td>vaxRaptor <code>fbd561f</code> (which removed the check)</td><td>A <code>FILE_ID.DIZ</code> longer than 768 bytes (another distribution's) overflows the stack; our page copies the player's file into the game's folder. The real file is 447 bytes, so it works by luck. Memory safety, with a file the player supplies.</td><td>No.</td><td>Read at most 768 bytes there. (Making the check optional would also let players without the file start the game, which is a separate decision.)</td></tr>
+  <tr><td>3</td><td><b>The player-shot pool is one entry too long.</b> <code>SHOTS_Clear</code> links <code>shots[0]</code> to <code>shots[69]</code> with <code>loop &lt; MAX_SHOTS*1</code>, so <code>shots[69].next</code> points past the array (<code>SHOTS.C</code> 45, <code>MAX_SHOTS</code> 70). Every other pool uses <code>MAX - 1</code>.</td><td>Marked <code>// FIXME</code> in nukeykt's first commit; still open in skynettx and reclawed (which links it to the list head)</td><td>The 71st player shot alive at once gets the memory after the array and clears it. Rare (it needs 71 shots), but it is memory corruption. On DOS that address happened to be the list head.</td><td>No, until the pool is full: then the shot is dropped.</td><td>Change the loop bound to <code>MAX_SHOTS-1</code>.</td></tr>
+  <tr><td>4</td><td><b>An enemy laser keeps reading its enemy after the enemy is gone.</b> <code>ENEMY_Remove</code> clears the whole slot (<code>ENEMY.C</code> 357), and a laser lives four frames and reads <code>shot->en->lib</code> every one (<code>ESHOT.C</code> 454 to 457).</td><td>skynettx-raptor <code>3682bfe</code> (a crash in Tango Sector wave 7)</td><td>The laser reads a cleared slot (low memory in wasm, the interrupt vectors on DOS), so a stray beam for three or four ticks is to be expected (not seen on screen). No trap in wasm. Cosmetic and rare.</td><td>Only where DOS read garbage.</td><td>End the laser when <code>shot->en->lib</code> is empty.</td></tr>
+  <tr><td>5</td><td><b>The pilot list and the duplicate test.</b> The list copies 66 bytes into 33-byte rows (<code>LOADSAVE.C</code> 430 to 463); <code>RAP_IsSaveFile</code> compares the encrypted file with plain text, so the "Pilot NAME and CALLSIGN Used !" refusal can never happen, and it closes only the last handle it opened (196 to 228); and the registration screen reads the callsign into the name a second time (<code>WINDOWS.C</code> 893 to 895).</td><td>raptor-reclawed <code>4c1bc10</code>; skynettx <code>07617de</code> (its comment says the decrypt is "missing in v1.2": it is an original bug)</td><td>A stack write of up to 33 bytes past the array (when pilot number 9 exists), handles that are not closed, and duplicate pilots that are allowed. Minor.</td><td>Yes, for the duplicate test: duplicates would be refused.</td><td>Make the rows 67 wide, decrypt in <code>RAP_IsSaveFile</code> and close inside the loop, and use the name field.</td></tr>
+  <tr><td>6</td><td><b>The text-window parser trusts its text.</b> <code>strtok</code> may return nothing and <code>strcmp</code> gets it; the line copy into the 81-byte <code>textfill</code> is unbounded; <code>SWD_SetFieldText</code> copies <code>maxchars - 1</code> bytes whatever the length of the string (<code>swdapi.c</code> 112 to 238 and 2493 to 2494).</td><td>raptor-web <code>fbda1bb</code></td><td>Nothing in the game's data triggers it: all 75 text items of the registered game, our shareware package and the Delta Sector ending were checked by a simulation of the parser (the longest line is 71 characters). Hardening only.</td><td>No.</td><td>Guard the NULL, clamp the copy, use <code>strncpy</code>.</td></tr>
+  <tr><td>7</td><td><b>Small undefined behaviour.</b> The demo loader copies the size of the whole table from a smaller item (<code>INPUT.C</code> 190); the palette rotation copies an overlapping range with <code>memcpy</code> (<code>RAP.C</code> 423); <code>GFX_PutTexture</code> changes two variables before setting them (<code>GFXAPI.C</code> 767 to 772); <code>getenv</code> results are used without a NULL test (<code>LOADSAVE.C</code> 645 to 647, <code>RAP.C</code> 1472 to 1521).</td><td>skynettx <code>0f7dd39</code> and <code>6c390ca</code>; vaxRaptor <code>6fa698e</code> and <code>6f4b906</code></td><td>Harmless in wasm today (address 0 is readable, and the copies run forward), but they would trap under a sanitiser.</td><td>No.</td><td>Bound the copy, <code>memmove</code>, drop the dead assignments, test for NULL.</td></tr>
+  <tr><td>8</td><td><b>The pointer is put on a field without the window's own position.</b> <code>SWD_SetWindowPtr</code> and <code>SWD_SetFieldPtr</code> place it at the field's window-relative position (<code>swdapi.c</code> 1667 and 1697), while <code>SWD_GetFieldXYL</code> (2843) and the no-field case next to it add the window's origin.</td><td>raptor-enhanced and raptor-reclawed, branch <code>psp</code> (<code>7b18761</code>, 2026-07-30; found while porting to a PSP)</td><td>Of the windows these calls are used on only the Options window has an origin other than (0, 0) (72, 23): when it opens, the pointer is put at about (98, 74) instead of the middle of its first field, (170, 97), 72 pixels to the left and 23 above. Worked out from the window headers of the retail data (which window each call belongs to is read from the code around it), not seen on screen. Cosmetic: where the pointer first shows.</td><td>Only that.</td><td>Add the window's <code>x</code> and <code>y</code> to the two <code>PTR_SetPos</code> calls that go to a field (an optional patch if the original position is wanted).</td></tr>
+  <tr><td>9</td><td><b>Behaviour changes that are optional.</b> (a) Our <code>rand()</code> is the C library's, the DOS game's is Watcom's: the attract-mode demos replay recorded input and so drift apart from DOS (listed in the README as not done; skynettx's <code>wrand</code> is a different generator, which its author reconstructed from the executable: not compared with <code>RAP.EXE</code> here). (b) A kamikaze that leaves by the top is tested against its width, not its height (<code>ENEMY.C</code> 873; vaxRaptor <code>b9bf13b</code>): 8 of the 24 kamikaze sprites are wider than tall and go up to 24 pixels late, which nobody can see. (c) The exit scream of the 16 May birthday waits on the wrong sound (<code>WINDOWS.C</code> 613 to 614; vaxRaptor <code>b00d73b</code>). (d) After "Abort Mission ?" is answered No, mouse steering sends the ship to where the pointer is (skynettx <code>7c0565b</code>, which only fixed it on Android).</td><td>As given</td><td>Cosmetic, or demos only.</td><td><b>Yes</b>: (a) changes every random number towards DOS; (b), (c) and (d) change small details of the original.</td><td>(a) Put Watcom's <code>rand</code> and <code>srand</code> in <code>watcom_compat.h</code>; (b) and (c) change one word; (d) remember the pointer position over the question.</td></tr>
+  <tr><td>10</td><td><b>Our own gap, found by the same search and fixed in this session:</b> Delta Sector progress was lost when a pilot was saved while Delta Sector was switched off, because the save cut the file and wrote no tail.</td><td>raptor-reclawed (keeps it in a side file)</td><td>A pilot's Delta wave disappears after one save with the switch off.</td><td>No.</td><td>Done: the old tail is read before the file is cut and written back (<code>DELTA_PeekProgress</code> in <code>delta.c</code>). Checked: the file was rewritten, and the tail was the same.</td></tr>
+</table>
+</div>
+
+<h3>Looked at, and not to be ported</h3>
+<ul class="small">
+  <li><b>The "off-screen muzzle" test in <code>ESHOT_Shoot</code></b> (<code>ESHOT.C</code> 299 to 303) is always false, so guns fire from off-screen. skynettx and reclawed wrote an in-bounds test: that is a change of behaviour in their ports, not a fix.</li>
+  <li><b><code>random ( PLAYERWIDTH*2 )</code> expands to <code>(rand() % 32) * 2</code></b> (<code>GFX/APODMX_F/types.h</code> 32; <code>RAP.C</code> 678 to 679), which looks like a missing pair of brackets. skynettx wrote <code>(wrand() % 32) * 2</code> after reading the executable, so the DOS game does exactly this.</li>
+  <li><b>vaxRaptor's unencrypted pilot files, lower-case file names and configurable random seed</b> break compatibility with the DOS saves our Export and Import rely on, or remove the fixed seed per wave (<code>RAP.C</code> 924) that keeps demos in step.</li>
+  <li><b>Already fixed in ours:</b> <code>OBJS_IsEquip ( EMPTY )</code> (by <code>patches.mjs</code>; skynettx and vaxRaptor still have it), <code>SWD_PutField</code>'s pointer test (<code>patches.mjs</code>), the extra byte in <code>SWD_GetLine</code>'s buffer (the original has it). The 64-bit, big-endian, Android and SDL fixes do not apply to a build that has its own platform layer.</li>
+  <li><b>From the console branches of raptor-enhanced:</b> packing the picture structures for alignment is a need of ARM and MIPS (wasm tolerates misaligned loads, and our build already turns the alignment checks off); the pilot-file name pattern in backslash form and the lost fall-back to the program's folder are regressions of its desktop builds; the per-sub-frame statistics bug is of reclawed's redraw scheme, and we record one tick, so we have no such bug; and the dbopl core of its <code>multi-system</code> branch has chip fixes, but we do not use dbopl.</li>
+  <li><b>Not in a fix list but good to know:</b> <code>GFX_OverlayImage</code> tests the column index instead of the pixel (<code>if ( i != 255 )</code>); it has no callers.</li>
+</ul>
+<p class="small"><b>How much was read.</b> <code>vaxRaptor</code>: its <code>main</code> has 110 commits, 12 of them upstream, so 98 are its own (the 168 counted earlier included 70 copies on the tag <code>watcom-c-10-compatible</code>); 83 of the 98 were read in detail, with a token-level comparison that sees through the reformatting. <code>skynettx-raptor</code> (410 commits): by two readers, one for each half; about 60 diffs read in full, and all the game-logic files compared with ours in both directions. <code>raptor-reclawed</code>: 23 of its 40 own commits in detail, the others are packaging, installers and documents; and its map editor's notes. <code>raptor-web</code>: all 41 own commits, and the net change of the game code. <code>skynettx-dosraptor</code>: all 12 commits, and every source file compared with ours. <code>raptor-enhanced</code>: its <code>master</code> is raptor-reclawed's (same source files); its four other branches were compared with it hunk by hunk, and every change outside the vendored libraries of the 25 commits by "Devin" and the four PSP commits was read: platform work, with the one fix of row 8. <code>Raptor-Vita-Port</code>: every source file compared with skynettx-raptor v0.8.2: it differs only by the Vita layer, with no fix of game logic (the fixes in its changelog are in its own additions: a crash on some of its pilot portraits, graphics after closing its menu, and others). A function-by-function comparison of the SDL port with the original was not done, so more defects of this kind may exist. Nothing was run: "reachable" is a reading of the code, except where the row says it was checked.</p>
+
+<h2 id="missing-features">Features of the other repositories that this port does not have</h2>
+<p>In order of how much a player of this web port would notice it. Each is in at least one other repository; the effort is a rough guess for this port, where the game's C code is only patched at build time and most of the work would be in the page.</p>
+<div class="scroll">
+<table>
+  <tr><th>#</th><th>Feature</th><th>Who has it</th><th>What it does</th><th>Effort</th></tr>
+  <tr><td>1</td><td><b>Gamepad</b></td><td>skynettx-raptor (<code>joyapi.cpp</code>, from 2021 on); raptor-reclawed, raptor-web, Raptor-Vita-Port and the console branches of raptor-enhanced inherit it (the Vita port adds five D-pad speed levels, both sticks as a menu pointer and a steering stick per screen orientation; the PSP branch moves the menus with the D-pad and a hybrid pointer)</td><td>Analog stick steering with a dead zone, triggers and shoulders for fire, special weapon, change weapon and mega bomb, the D-pad and the stick in menus (200 ms repeat, B as Esc, Start as pause), button mapping from <code>SETUP.INI</code>, rumble when hit. Ours reports no joystick (<code>Control=2</code> is not offered).</td><td>Small to medium: read the browser's Gamepad API and feed the keys and the mouse the game already has. The faithful way (emulating port 0x201 and the calibration questions) is medium.</td></tr>
+  <tr><td>2</td><td><b>Touch controls</b></td><td>skynettx-raptor (gestures); raptor-web (an on-screen pad); Raptor-Vita-Port (the ship flies towards the finger, and can fire for it)</td><td>skynettx: one finger is the left button, a two-finger tap the right, three fingers the middle, a double tap holds fire, a virtual keyboard for the pilot's name. raptor-web: a virtual stick and buttons for fire, special weapon, mega bomb, change weapon, Esc, P and Enter, landscape lock and fullscreen on start. Ours: one finger moves the pointer and clicks; nothing reaches the special weapon, the bomb, Esc or the pause.</td><td>Small for the gestures or the pad (the page can already send any key).</td></tr>
+  <tr><td>3</td><td><b>Mods</b></td><td>raptor-reclawed (<code>modapi.cpp</code>, <code>MODDING.md</code>)</td><td>Up to eight <code>.GLB</code> files that replace items of the game by name (pictures, sounds, tiles, texts), add new ones, alias one item to another, change the player's gun and the weapons from text files, and switch on and off from a menu. It also makes Delta Sector from a recipe, which is the part we use.</td><td>Medium for replacing items before the game starts (we already read and write GLBs in <code>glb.js</code>); large with the gun and weapon settings, which need C patches.</td></tr>
+  <tr><td>4</td><td><b>Entering a pilot's name without a keyboard</b></td><td>skynettx-raptor (<code>939b5da</code>); Raptor-Vita-Port (a full on-screen keyboard for name and callsign); the PSP branch of raptor-enhanced (letters stepped through with the D-pad)</td><td>Up and down step through the characters, so a gamepad or a touch screen can make a pilot. It is what items 1 and 2 need to be playable from the first screen.</td><td>Small to medium.</td></tr>
+  <tr><td>5</td><td><b>Quick start</b></td><td>vaxRaptor (<code>0ea2a29</code>, <code>d857e4f</code>)</td><td>Skips the credits, the Taiwan screen and the intro film, the "exit to DOS" question and the shopkeeper's greeting. Our God mode already skips the credits; the rest has no switch.</td><td>Small.</td></tr>
+  <tr><td>6</td><td><b>Translation</b></td><td>raptor-web (Polish: <code>lang.cpp</code>, <code>pl.lng</code>)</td><td>Replaces the texts and window labels from a file and writes accented letters from base glyphs plus marks.</td><td>Large: every string the game builds in code needs a hook.</td></tr>
+  <tr><td>7</td><td><b>Widescreen cockpit art</b></td><td>raptor-reclawed (<code>bezel_art.h</code>, off by default)</td><td>Cockpit art drawn in the side bars of a wide window. (We fill them with a blurred copy of the picture.)</td><td>Small, cosmetic.</td></tr>
+  <tr><td>8</td><td><b>Birthday and Taiwan switches</b></td><td>vaxRaptor (<code>BirthdayNum</code>, <code>TaiwanFlag</code>)</td><td>Any developer's birthday on any day, and the Taiwan warning screen with its own logo, which the 1.2 data has and the program never shows. <b>Now in ours</b>, with the secret enemies and the Backspace cheat: Settings &rarr; Game &rarr; Easter eggs (see the section on Easter eggs above).</td><td>Done</td></tr>
+  <tr><td>9</td><td><b>A perspective floor ("pseudo-3D")</b></td><td>raptor-web (alpha)</td><td>Casts the level's tile map as a floor in perspective with fog, ground objects as decals. Its own notes list enemy pop-in and hit boxes that stay 2D.</td><td>Large; a novelty.</td></tr>
+  <tr><td>10</td><td><b>Alt+Enter for fullscreen</b></td><td>raptor-web</td><td>We have the button and F11.</td><td>Trivial.</td></tr>
+  <tr><td>11</td><td><b>GLB pictures as PNG files</b></td><td>raptor-enhanced (<code>tools/glb_extract.py</code>), skynettx-glbtool</td><td>Lists and decrypts the archives and writes the pictures and sprites as PNG (skynettx-glbtool also sounds as WAV and music as MIDI). Ours, <code>glb.mjs</code>, reads and extracts items but does not decode pictures. A tool for developers.</td><td>Small.</td></tr>
+  <tr><td>12</td><td><b>Another OPL music core</b></td><td>raptor-reclawed and raptor-enhanced (DOSBox dbopl, with the chip fixes of the copy on the <code>multi-system</code> branch)</td><td>A cheaper OPL emulator than Nuked, for slow machines. We already have five synthesisers and the default is the light Nuked OPL2.</td><td>Small, and little to gain.</td></tr>
+  <tr><td>13</td><td><b>The Vita port's extras</b></td><td>Raptor-Vita-Port (README only)</td><td>Two players on one screen, co-op on two devices or over the internet, a highscore race, chat, medals, modifiers, a daily challenge, screen filters, ship paints, a jukebox, statistics. The code for them is not in its repository (see its card), so there is nothing to copy and no way to check them.</td><td>Large, and from scratch. Mostly for a handheld.</td></tr>
+</table>
+</div>
+<p class="small"><b>We already have an equivalent (or more):</b> the 60 frames a second switch and the smooth-motion on/off of raptor-reclawed and raptor-enhanced (ours is the frame-rate setting), smooth motion (raptor-web and raptor-reclawed redraw the picture several times per game tick; ours keeps the game logic as it is and adds sub-pixel scrolling and a choice of frame rates), the widescreen filler, Delta Sector, saves that survive in the browser with Export and Import, case-insensitive file names, key remapping with the swap of a key that is already used, the setup program (the Settings panel), the bundled shareware package, a God mode, and the Easter egg switches (birthdays, secret enemies, Taiwan edition, Backspace cheat). <b>Rejected:</b> configurable random seed, unencrypted saves, log files, and the cheat gating of raptor-web (which removes the <code>S_HOST</code> god mode from its release builds).</p>
+
 <h2>How this was worked out</h2>
 <ul>
   <li>Every pair of repositories was compared by the hashes of all their commits. The three DOS repositories share exactly the 12 commits of skynettx-dosraptor, which vaxRaptor and gamesrc-ver-recreation-raptor contain in full; the three SDL2 repositories share 418 (raptor-web, all of skynettx-raptor's) and 283 (raptor-reclawed). No hash is shared between the two families.</li>
+  <li>Raptor-Vita-Port's history is its own: none of its 30 commits is in any other repository (it was uploaded afresh), so its base was found from the files, not the hashes: 92 of the 104 source files of skynettx-raptor v0.8.2 are byte for byte in it (62 of v0.8.1, 21 of v0.8.0).</li>
+  <li>raptor-enhanced and raptor-reclawed hold the same history: 644 of the 648 commits of raptor-enhanced (all its branches) are also in raptor-reclawed, and the source of its <code>master</code> is byte for byte the source of raptor-reclawed's <code>master</code> as of 2026-08-18 (reclawed goes on with five commits, to 2026-10-04: documents, the removal of its CI workflow and a correction of level names; raptor-enhanced has four console commits that raptor-reclawed lacks). The first Delta Sector commit exists in both under two hashes: <code>e5d2c9a</code> on <code>master</code>, whose parent is a rewritten copy of skynettx-raptor's v0.8.1, and <code>9424c4b</code> under the console branches, whose parent is skynettx-raptor's own v0.8.1 (<code>0019c5d</code>), with the same author, time and text. That is the rewrite that gave raptor-reclawed its other hashes (the bullet below). Which of the two was copied from the other is not in the history.</li>
   <li>raptor-reclawed's own history has other hashes for part of skynettx-raptor's work (the same commits, as author, date and message show, so upstream's or the fork's history was rewritten at some point); that is why its fork point was found from author, date and message, not hashes alone: v0.8.1, 2025-10-05.</li>
   <li>What each repository added comes from its README, its changelog files and its commit messages. Dates and counts are those of the local clones on 2 December 2026, which may be behind GitHub.</li>
+  <li>The Easter eggs were read in the source first; the enemies of the secret sets, their numbers per wave and their statistics were decoded from the registered data files (the sprite libraries <code>SPRITE1_ITM</code> to <code>SPRITE4_ITM</code> and the nine maps of each sector, with the layouts of <code>MAP.H</code>), and the birthday, Taiwan and secret-enemy switches were then run in this port's page (a console line, a screenshot of the Chinese notice and one of the ship computer). The web was used to cross-check the list (Cyberly's cheat page; the Cutting Room Floor and 3D Realms' old cheat page could not be read).</li>
+  <li>The other editions come from the 2010 Edition's GOG install (every file listed, hashed or compared with the DOS archives; the two programs' headers, strings and debug paths read; the pilot files decrypted and tried in this port's page), the Humble Store page (read in the in-app browser, because the automatic reader is refused there), GOGDB, Wikipedia, ClassicDOSGames, a GOG forum thread and Lutris. Where only Wikipedia or a search summary says something, the table says so.</li>
+  <li>The two Steam editions were examined in the local installs (file sizes and hashes, program strings, archive contents, Steam's own manifest, app-info and log files, read-only) and on the web (store pages and APIs, news feed, forum threads, Wikipedia, GOGDB) by two readers, one for each edition, whose findings were checked against the files where this could be done (the executable hash against the table of the versions, the version string of the new program). Statements of the developer are given as his; what could not be confirmed is marked.</li>
   <li>The description of our fork follows <code>wasm/README.md</code>, where the details, the measurements and the limits are.</li>
 </ul>
 
