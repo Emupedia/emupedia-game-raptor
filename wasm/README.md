@@ -271,7 +271,9 @@ they took on a VGA card.
   - **ScaleFX** (Sp00kyFox, MIT, 2016; the five passes of libretro's `scalefx` preset): an edge interpolation made for pixel art. It finds the corners
     and the edges of the picture, slopes of up to six pixels included, and fills the 3x3 sub-pixels of every pixel with a copy of the pixel itself or
     of a neighbour (up, down, left or right, one or two pixels away), so the result has only the colours of the picture, as EPX and cleanEdge do, but
-    follows long slopes. It makes **3x** (the Scale dropdown has only 3x for it). Its first two passes draw into float textures (`float: true` in
+    follows long slopes. It makes **3x**, and **6x** by giving every pixel of that result twice the width and height (a sixth pass, nearest: ScaleFX has
+    no finer grid than 3x3 sub-pixels, so 6x is the same picture and the same colours on a texture twice as large; the Scale dropdown has 3x and 6x for it).
+    Its first two passes draw into float textures (`float: true` in
     `web/scaler-passes.js`; the metric must not be quantized), so it needs float render targets: WebGL 2 with `EXT_color_buffer_float`, WebGL with
     `OES_texture_float` and `WEBGL_color_buffer_float`, WebGPU's `rgba32float`; a renderer that lacks them greys it out (all three have them on the
     test machine; the missing-extension path was not run). The passes are ported line by line (default parameters: SFX_CLR 0.50, SFX_SAA 1.00,
@@ -379,6 +381,7 @@ they took on a VGA card.
   - **Depixelizing Pixel Art** makes any of the five with the WebGL, WebGL 2 or WebGPU renderer (the graph comes from the C code, in the worker
     or on the page's thread, and the card draws the picture from it at any size: the work grows with the number of pixels, so it takes
     several times longer at 8x than at 2x). On the 2D canvas the C code makes 2x to 4x in the worker (3x too) and 2x or 4x on the page's thread.
+  - **ScaleFX** makes 3x and 6x (6x is the 3x result with every pixel doubled, as its entry above says): 2x and 4x are replaced by 3x, 8x by 6x.
   - On the 2D canvas the C scalers make 2x (and the depixelizer 2x to 4x as said): the other sizes need a GPU renderer.
   - The browser filters (Pixelated, Smooth, Sharp) have no scale: the dropdown is greyed out.
   - **What the scales cost** (Chrome 158, NVIDIA Quadro K5100M; the saturating loop of the renderer benchmark below: a new picture every frame, forced
@@ -395,7 +398,7 @@ they took on a VGA card.
     | cleanEdge | 4.1 | 10.9 | 40.8 | 6.1 | 68.6 | 6.2 | 68.3 |
     | Super-xBR | 0.8 | 2.1 | 7.8 | 0.7 | 5.0 | 0.6 | 5.0 |
 
-    xBRZ at 3x and 6x takes 2.2 and 6.0 ms in WebGPU; ScaleFX at 3x 0.7 ms in WebGPU, 0.9 in WebGL 2 and 0.8 in WebGL. A scaler run again on its own result
+    xBRZ at 3x and 6x takes 2.2 and 6.0 ms in WebGPU; ScaleFX at 3x 0.7 ms in WebGPU, 0.9 in WebGL 2 and 0.8 in WebGL (6x adds one pass that copies the result twice as large; not measured on its own). A scaler run again on its own result
     costs the work of every level (xBR at 8x is a 2x run on 320x200, one on 640x400 and one on 1280x800), a scaler that is told the factor
     (xBRZ, cleanEdge) one run on the whole size. Depixelizing's card stage (the graph, 19 ms on the CPU, is the same at every scale): 2x 16 to 19 ms,
     3x 33, 4x 55 to 58, 6x 120 to 126, 8x 210 to 222 ms (WebGPU and WebGL 2), so 8x gives about 4 pictures a second at best: fine for a still

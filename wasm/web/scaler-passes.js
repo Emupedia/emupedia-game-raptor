@@ -244,6 +244,7 @@ PASS_SCALERS.superxbr3 = {
 // 3 are 1x of what they read and pass 4 is 3x, as in the preset; passes 0 and 1 draw into RGBA32F textures (`float: true`, the preset's
 // float_framebuffer: the metric must not be quantized), the others into RGBA8.  Where a renderer has no float render targets supports() says so.
 //   scalefx   the preset scalefx.cgp: pass0 (1x, float) + pass1 (1x, float) + pass2 (1x) + pass3 (1x) + pass4 (3x), the result is 3x the picture
+//   scalefx6  the same and a sixth pass that doubles the result (nearest), 6x; it is the `variants` entry of scalefx for a scale of 6, see passNameFor
 // How it works (the four corners of a pixel are x = upper left, y = upper right, z = lower right, w = lower left; A B C / D E F / G H I are the pixel
 // E and its neighbours, and the same letters name the same pixels in every pass):
 //   pass0  reads src: the colour distance (Compuphase's, "redmean") from E to A, B, C and F: x y z w
@@ -581,9 +582,25 @@ PASS_SCALERS.scalefx = {
     { out: 3, inputs: ['p3', 'src'], source: SFX_PASS4 },
   ],
 };
+// 6x: the same five passes and a sixth that gives every pixel of the 3x result twice the width and height (nearest).  ScaleFX has no finer grid than 3x3
+// sub-pixels, so this keeps all of what it found (the same picture, the same colours as at 3x) on a texture twice as large; the Scale dropdown can then
+// hold 6x for it like for the other scalers.  scalefx6 is not a scaler of its own: `variants` below makes the renderers run it for a scale of 6.
+const SFX_DOUBLE = `
+vec4 shade(float ox, float oy) {
+  return T0(idiv(ox, 2.0), idiv(oy, 2.0));
+}`;
+PASS_SCALERS.scalefx6 = {
+  scale: 6,
+  passes: PASS_SCALERS.scalefx.passes.concat([{ out: 6, inputs: ['p4'], source: SFX_DOUBLE }]),
+};
+PASS_SCALERS.scalefx.variants = { 6: 'scalefx6' };
 // ---- end of ScaleFX ------------------------------------------------------------------------------------------------------------------
 
 export const passDefinition = (name) => PASS_SCALERS[name] || null;
+
+/** The name of the definition that makes a result `scale` times as large: that of the scaler itself, or the one its `variants` name for that scale
+ * (ScaleFX at 6x runs its own five passes and a sixth that doubles the result). */
+export const passNameFor = (name, scale) => (PASS_SCALERS[name] && PASS_SCALERS[name].variants && PASS_SCALERS[name].variants[scale]) || name;
 
 /** How many times as large the result of one run of a scaler is: 2 for those of one pass (scaler-shaders.js), what the definition says for the others. */
 export const outScaleOf = (name) => (PASS_SCALERS[name] ? PASS_SCALERS[name].scale : 2);
@@ -595,6 +612,8 @@ export const SCALE_CHOICES = [2, 3, 4, 6, 8];
  * for the others the scale of their own run and its powers (2x: 2, 4, 8), since the scaler is run again on its own result. */
 export function scalesOf(name) {
   if (ANY_SCALE.has(name)) return SCALE_CHOICES.slice();
+  const d = PASS_SCALERS[name];
+  if (d && d.variants) return [d.scale].concat(Object.keys(d.variants).map(Number)).sort((a, b) => a - b);   // its own scale and the ones it has a variant for
   const n = outScaleOf(name), out = [];
   for (let s = n; s <= SCALE_CHOICES[SCALE_CHOICES.length - 1]; s *= n) if (SCALE_CHOICES.includes(s)) out.push(s);
   return out;
@@ -606,7 +625,7 @@ export function levelsFor(name, scale) {
   const have = scalesOf(name);
   let t = have[0];
   for (const s of have) if (Math.abs(s - scale) < Math.abs(t - scale)) t = s;
-  if (ANY_SCALE.has(name)) return [t];
+  if (ANY_SCALE.has(name) || (PASS_SCALERS[name] && PASS_SCALERS[name].variants)) return [t];   // one run (of the variant for t)
   const n = outScaleOf(name), levels = [];
   for (let s = 1; s < t; s *= n) levels.push(n);
   return levels;
