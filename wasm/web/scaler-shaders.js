@@ -12,18 +12,26 @@
 //   bilinear          scalepix implementations (c) 2020 Morgan McGuire, MIT
 //   xBR 2x            Hyllian; JavaScript implementation xBRjs (c) 2020 Josep del Rio, MIT
 //   hq2x              Maxim Stepin; the cases come from hq2x-table.js (javascript-hqx, LGPL 3 or later)
+//   hq3x, hq4x        Maxim Stepin; the cases come from hqx-table.js (js-hqx, a port of hqx's C code, LGPL 2.1 or later), for 3x and 4x
 //   Eagle             Dirk Stevens
 //   2xSaI family      Derek Liauw Kie Fa ("Kreed"), in the form of DOSBox's render_templates_sai.h (GPL 2 or later)
 //   xBRZ              Zenju; the "xbrz-freescale" shader of libretro's common-shaders (DeSmuME team, GPL 2 or later; Hyllian, MIT), for 2x
 //   cleanEdge         torcado, the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
 // See wasm/platform/scalers/NOTICE.md for the authors and licences.
 
-export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, xbrz: 17 };
+export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19 };
 export const HQ2X = 5;
+/** The hq family: how many times as large the result of one run is.  hq2x makes 2x only; hq3x makes 3x, and 6x by doubling every pixel of its result
+ * (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
+export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4 };
+/** The scalers that read the table of their cases from a texture (uHq), and how many rows it has: 256 columns, one case each. */
+export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
  * run again on their own result for 4x and 8x (scaler-passes.js: scalesOf, levelsFor). */
 export const ANY_SCALE = new Set(['cleanedge', 'xbrz']);
 export const PICTURE_W = 320, PICTURE_H = 200;
+
+import { HQX_TESTS } from './hqx-table.js';
 
 // ---- the scalers in the dialect ------------------------------------------------------------------------------------------------
 
@@ -56,6 +64,13 @@ vec4 mix4(vec4 a, vec4 b, vec4 c, vec4 d) { return mixw(a, b, c, d, 1.0, 1.0, 1.
 `;
 
 const SCALERS = {};
+
+// every pixel twice as wide and high, nothing else: what follows a run of hq3x or hq4x for a scale of 6x or 8x (not a choice of the dropdown)
+SCALERS.double2 = `
+vec4 scale(float sx, float sy) {
+  return P(0.0, 0.0);
+}
+`;
 
 SCALERS.epx = `
 vec4 scale(float sx, float sy) {
@@ -611,7 +626,7 @@ vec4 scale(float sx, float sy) {${SAI_NEIGHBOURS}
   l00 = C4;${SAI_SELECT}`;
 
 // hq2x: the 8 neighbours that differ from the centre make the case (0..255), the table says what each of the four pixels is made of
-SCALERS.hq2x = `
+const HQ_COMMON = `
 vec3 hqyuv(vec4 c) {
   float hr = c.b;
   float hg = c.g;
@@ -650,7 +665,9 @@ vec4 hqmix(vec4 c1, vec4 c2, vec4 c3, float w1, float w2, float w3, float div) {
   float am = sa - 256.0 * floor(sa / 256.0);
   return vec4(floor((s + 0.5) / div), floor(am));
 }
-vec4 hqexpr(float b0, float b1, vec4 w0, vec4 w1, vec4 w2, vec4 w3, vec4 w4, vec4 w5, vec4 w6, vec4 w7, vec4 w8) {
+`;
+
+SCALERS.hq2x = `${HQ_COMMON}vec4 hqexpr(float b0, float b1, vec4 w0, vec4 w1, vec4 w2, vec4 w3, vec4 w4, vec4 w5, vec4 w6, vec4 w7, vec4 w8) {
   float kind = b0 - 16.0 * floor(b0 / 16.0);
   float ia = floor(b0 / 16.0);
   float ib = b1 - 16.0 * floor(b1 / 16.0);
@@ -697,6 +714,66 @@ vec4 scale(float sx, float sy) {
   return hqexpr(t.z, t.w, w0, w1, w2, w3, w4, w5, w6, w7, w8);
 }
 `;
+
+// hq3x and hq4x: the same as hq2x for the n x n pixels of a source pixel (n = 3, 4).  The table (hqx-table.js) has 2 n^2 rows: the expression of each
+// pixel (A0 A1 B0 B1: the one for a true test and the one for a false one), then the test of each (one of the pairs of HQX_TESTS).  There are eleven
+// kinds of expression: the pixel as it is, and the ten mixes of hqx (Interp1 .. Interp10).
+function hqx(n) {
+  const w = (i) => `w${i}`;
+  const tests = HQX_TESTS[n].map(([a, b], i, all) => (i === all.length - 1
+    ? `{ d = hqdiff(${w(a)}, ${w(b)}); }`
+    : `if (test < ${i}.5) { d = hqdiff(${w(a)}, ${w(b)}); } else `)).join('');
+  return `${HQ_COMMON}vec4 hqexpr(float b0, float b1, vec4 w0, vec4 w1, vec4 w2, vec4 w3, vec4 w4, vec4 w5, vec4 w6, vec4 w7, vec4 w8) {
+  float kind = b0 - 16.0 * floor(b0 / 16.0);
+  float ia = floor(b0 / 16.0);
+  float ib = b1 - 16.0 * floor(b1 / 16.0);
+  float ic = floor(b1 / 16.0);
+  vec4 ca = hqpick(ia, w0, w1, w2, w3, w4, w5, w6, w7, w8);
+  if (kind < 0.5) { return ca; }
+  vec4 cb = hqpick(ib, w0, w1, w2, w3, w4, w5, w6, w7, w8);
+  vec4 cc = hqpick(ic, w0, w1, w2, w3, w4, w5, w6, w7, w8);
+  if (kind < 1.5) { return hqmix(ca, cb, cb, 3.0, 1.0, 0.0, 4.0); }
+  if (kind < 2.5) { return hqmix(ca, cb, cc, 2.0, 1.0, 1.0, 4.0); }
+  if (kind < 3.5) { return hqmix(ca, cb, cb, 7.0, 1.0, 0.0, 8.0); }
+  if (kind < 4.5) { return hqmix(ca, cb, cc, 2.0, 7.0, 7.0, 16.0); }
+  if (kind < 5.5) { return hqmix(ca, cb, cb, 1.0, 1.0, 0.0, 2.0); }
+  if (kind < 6.5) { return hqmix(ca, cb, cc, 5.0, 2.0, 1.0, 8.0); }
+  if (kind < 7.5) { return hqmix(ca, cb, cc, 6.0, 1.0, 1.0, 8.0); }
+  if (kind < 8.5) { return hqmix(ca, cb, cb, 5.0, 3.0, 0.0, 8.0); }
+  if (kind < 9.5) { return hqmix(ca, cb, cc, 2.0, 3.0, 3.0, 8.0); }
+  return hqmix(ca, cb, cc, 14.0, 1.0, 1.0, 16.0);
+}
+vec4 scale(float sx, float sy) {
+  vec4 w0 = P(-1.0, -1.0);
+  vec4 w1 = P(0.0, -1.0);
+  vec4 w2 = P(1.0, -1.0);
+  vec4 w3 = P(-1.0, 0.0);
+  vec4 w4 = P(0.0, 0.0);
+  vec4 w5 = P(1.0, 0.0);
+  vec4 w6 = P(-1.0, 1.0);
+  vec4 w7 = P(0.0, 1.0);
+  vec4 w8 = P(1.0, 1.0);
+  float pattern = 0.0;
+  if (ne(w0, w4) && hqdiff(w4, w0)) { pattern += 1.0; }
+  if (ne(w1, w4) && hqdiff(w4, w1)) { pattern += 2.0; }
+  if (ne(w2, w4) && hqdiff(w4, w2)) { pattern += 4.0; }
+  if (ne(w3, w4) && hqdiff(w4, w3)) { pattern += 8.0; }
+  if (ne(w5, w4) && hqdiff(w4, w5)) { pattern += 16.0; }
+  if (ne(w6, w4) && hqdiff(w4, w6)) { pattern += 32.0; }
+  if (ne(w7, w4) && hqdiff(w4, w7)) { pattern += 64.0; }
+  if (ne(w8, w4) && hqdiff(w4, w8)) { pattern += 128.0; }
+  float o = sx + ${n}.0 * sy;
+  vec4 t = HQ(pattern, o);
+  float test = HQ(pattern, ${n * n}.0 + o).x;
+  bool d = false;
+  ${tests}
+  if (d) { return hqexpr(t.x, t.y, w0, w1, w2, w3, w4, w5, w6, w7, w8); }
+  return hqexpr(t.z, t.w, w0, w1, w2, w3, w4, w5, w6, w7, w8);
+}
+`;
+}
+SCALERS.hq3x = hqx(3);
+SCALERS.hq4x = hqx(4);
 
 
 // cleanEdge by torcado (https://torcado.com/cleanEdge/, MIT, Copyright (c) 2022 torcado), the gist's shader for a result of K times the picture (the
@@ -1056,7 +1133,7 @@ uniform vec2 uSize;
 const float K = ${K.toFixed(1)};
 vec2 ip;
 vec4 P(float dx, float dy) { return floor(texture2D(uTex, (ip + vec2(dx, dy) + 0.5) / uSize) * 255.0 + 0.5); }
-vec4 HQ(float pattern, float row) { return floor(texture2D(uHq, vec2((pattern + 0.5) / 256.0, (row + 0.5) / 8.0)) * 255.0 + 0.5); }
+vec4 HQ(float pattern, float row) { return floor(texture2D(uHq, vec2((pattern + 0.5) / 256.0, (row + 0.5) / ${(HQ_ROWS[name] || 8).toFixed(1)})) * 255.0 + 0.5); }
 bool eq(vec4 a, vec4 b) { return all(equal(a, b)); }
 ${dialectSource(name)}
 void main() {
@@ -1090,9 +1167,9 @@ export function toWGSL(src) {
 }
 
 /** A complete WGSL module (vertex and fragment entry points) for a scaler that makes a result K times as large as its picture (see glslFragment).
- * Bindings: 0 the picture (rgba8unorm, textureLoad; its size is that of the texture), 1 the hq2x table. */
+ * Bindings: 0 the picture (rgba8unorm, textureLoad; its size is that of the texture), 1 the table of the cases of hq2x, hq3x or hq4x. */
 export function wgslModule(name, K = 2) {
-  const usesHq = name === 'hq2x';
+  const usesHq = name in HQ_ROWS;
   return `@group(0) @binding(0) var tex: texture_2d<f32>;
 ${usesHq ? '@group(0) @binding(1) var hqtab: texture_2d<f32>;' : ''}
 const K: f32 = ${K.toFixed(1)};

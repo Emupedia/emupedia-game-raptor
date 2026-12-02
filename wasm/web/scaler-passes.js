@@ -17,7 +17,7 @@
 //           when the card has float render targets (its supports(name) says so).
 // The last pass's result is what the renderer shows.  The renderers run the passes in a row for the picture and again for the information bar.
 
-import { toWGSL, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
+import { toWGSL, ANY_SCALE, SCALER_OUT, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
 
 export const PASS_SCALERS = {};
 
@@ -602,8 +602,8 @@ export const passDefinition = (name) => PASS_SCALERS[name] || null;
  * (ScaleFX at 6x runs its own five passes and a sixth that doubles the result). */
 export const passNameFor = (name, scale) => (PASS_SCALERS[name] && PASS_SCALERS[name].variants && PASS_SCALERS[name].variants[scale]) || name;
 
-/** How many times as large the result of one run of a scaler is: 2 for those of one pass (scaler-shaders.js), what the definition says for the others. */
-export const outScaleOf = (name) => (PASS_SCALERS[name] ? PASS_SCALERS[name].scale : 2);
+/** How many times as large the result of one run of a scaler is: 2 for those of one pass (scaler-shaders.js; hq3x makes 3 and hq4x 4), what the definition says for the others. */
+export const outScaleOf = (name) => (PASS_SCALERS[name] ? PASS_SCALERS[name].scale : SCALER_OUT[name] || 2);
 
 /** The choices of the Scale dropdown. */
 export const SCALE_CHOICES = [2, 3, 4, 6, 8];
@@ -612,6 +612,10 @@ export const SCALE_CHOICES = [2, 3, 4, 6, 8];
  * for the others the scale of their own run and its powers (2x: 2, 4, 8), since the scaler is run again on its own result. */
 export function scalesOf(name) {
   if (ANY_SCALE.has(name)) return SCALE_CHOICES.slice();
+  if (name in SCALER_OUT) {                              // the hq family: hq2x 2x; hq3x 3x and 6x, hq4x 4x and 8x (a run and every pixel of its result doubled)
+    const n = SCALER_OUT[name];
+    return n >= 3 && SCALE_CHOICES.includes(2 * n) ? [n, 2 * n] : [n];
+  }
   const d = PASS_SCALERS[name];
   if (d && d.variants) return [d.scale].concat(Object.keys(d.variants).map(Number)).sort((a, b) => a - b);   // its own scale and the ones it has a variant for
   const n = outScaleOf(name), out = [];
@@ -626,10 +630,14 @@ export function levelsFor(name, scale) {
   let t = have[0];
   for (const s of have) if (Math.abs(s - scale) < Math.abs(t - scale)) t = s;
   if (ANY_SCALE.has(name) || (PASS_SCALERS[name] && PASS_SCALERS[name].variants)) return [t];   // one run (of the variant for t)
+  if (name in SCALER_OUT) return t === SCALER_OUT[name] ? [t] : [SCALER_OUT[name], 2];          // the run, then the doubling (levelName)
   const n = outScaleOf(name), levels = [];
   for (let s = 1; s < t; s *= n) levels.push(n);
   return levels;
 }
+
+/** The scaler that makes level `level` of the runs for a scale: the scaler itself, but after the first run of the hq family the doubling of every pixel. */
+export const levelName = (name, level) => (level > 0 && name in SCALER_OUT ? 'double2' : name);
 
 function inputSize(name, ref, baseW, baseH) {
   if (ref === 'src') return [baseW, baseH];

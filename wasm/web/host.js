@@ -8,6 +8,7 @@
 // Asyncify/JSPI inside the module, which is what lets this page keep running.
 
 import { SCANCODES, browserKeepsKey, browserOnlyKey } from './keymap.js';
+import * as setupIni from './setup-ini.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
 import { createGLRenderer } from './gl-renderer.js';
@@ -90,8 +91,8 @@ const el = {
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
   full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
-  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), storageNote: $('#storage-note'), soundHint: $('#sound-hint'),
-  renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), log: $('#log'), logbox: $('#logbox'),
+  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'),
+  renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
 
 // ---- preferences (per browser; the page works without them) ---------------------
@@ -101,23 +102,9 @@ const prefs = {
 };
 
 // ---- log ---------------------------------------------------------------------
-const logLines = [];
-let logDirty = false;
+// Everything the page and the game say (the game's own output too) goes to the browser's console, with [raptor] in front.
 function log(text, isErr = false) {
-  logLines.push({ text, isErr });
-  if (logLines.length > 400) logLines.shift();
-  if (!logDirty) { logDirty = true; requestAnimationFrame(flushLog); }
   (isErr ? console.warn : console.log)('[raptor]', text);
-}
-function flushLog() {
-  logDirty = false;
-  el.log.replaceChildren(...logLines.map((l) => {
-    const d = document.createElement('div');
-    d.textContent = l.text;
-    if (l.isErr) d.className = 'err';
-    return d;
-  }));
-  el.log.scrollTop = el.log.scrollHeight;
 }
 function setStatus(text, isError = false) {
   el.status.textContent = text;
@@ -227,22 +214,27 @@ const SCALERS = {
   epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7,
   eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12,
   depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
-  cleanedge: 14,
-  superxbr: 15, superxbr3: 16, xbrz: 17, scalefx: 18,             // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  cleanedge: 14, hq3x: 15, hq4x: 16,
+  superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20,             // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
 };
-const C_SCALER_MAX = 14;                                          // the scalers up to this number exist in the module (the 2D canvas); the others only as shaders
-let scaling = prefs.get('scaling', 'pixel');
+const C_SCALER_MAX = 16;                                          // the scalers up to this number exist in the module (the 2D canvas); the others only as shaders
+const C_FACTOR = { hq3x: 3, hq4x: 4 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
+// What a new browser gets: ScaleFX at 3x with fake scanlines (every other row black, 100%).  A browser whose renderer cannot run ScaleFX (the 2D
+// canvas, or a card without float render targets) gets the plain pixels it had before instead (see applyRenderer); the choices are only kept once made.
+const DEFAULT_SCALING = 'scalefx', DEFAULT_SCALE = 3, DEFAULT_SCAN = 'fake100';
+let defaultScaling = prefs.get('scaling', '') === '';
+let scaling = prefs.get('scaling', DEFAULT_SCALING);
 // the Scale dropdown: how many times as large as the picture the scaler makes its result (2x, 3x, 4x, 6x, 8x).  What the choice before it called
 // 'Depixelizing Pixel Art, 4x' is now that scaler with a Scale of 4x.
-let scalePick = Number(prefs.get('scale', '2'));
-if (!SCALE_CHOICES.includes(scalePick)) scalePick = 2;
+let scalePick = Number(prefs.get('scale', String(DEFAULT_SCALE)));
+if (!SCALE_CHOICES.includes(scalePick)) scalePick = DEFAULT_SCALE;
 if (scaling === 'depixel4' || scaling === 'depixel4main') {
   scalePick = 4;
   scaling = scaling === 'depixel4' ? 'depixel' : 'depixelmain';
   prefs.set('scaling', scaling);
   prefs.set('scale', String(scalePick));
 }
-if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = 'pixel';
+if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = DEFAULT_SCALING;
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
@@ -285,7 +277,7 @@ function scalesFor(name) {
     return WORKER_SCALERS.has(name) ? WORKER_SCALES : CPU_SCALES;
   }
   if (rend) return isShaderScaler(name) && rend.supports(name) ? scalesOf(name) : [];
-  return id <= C_SCALER_MAX ? [2] : [];
+  return id <= C_SCALER_MAX ? [C_FACTOR[name] || 2] : [];
 }
 function effScale() {
   const have = scalesFor(scaling);
@@ -311,18 +303,21 @@ let lastGpuFrame = null;                                // what paintGpu drew la
 // black at NN % as a mask over whatever is shown, and 'grilleNN': the same with the red, green and blue stripes of an aperture
 // grille as well; both are an overlay at the resolution of the screen (updateScanMask), nothing is drawn into the picture.
 const SCAN_MODES = ['off', 'crt', 'fake50', 'fake75', 'fake100', 'grille50', 'grille75', 'grille100'];
-let scanMode = prefs.get('scanlines', 'off');
+let scanMode = prefs.get('scanlines', DEFAULT_SCAN);
 if (scanMode === '1') scanMode = 'crt';                  // the old on/off button
-if (!SCAN_MODES.includes(scanMode)) scanMode = 'off';
+if (!SCAN_MODES.includes(scanMode)) scanMode = DEFAULT_SCAN;
 const scanPatterns = new Map();                         // rows of canvas per row of the picture -> a pattern for fillStyle
 const maskPatterns = new Map();                         // 'fake50', ... -> the repeating tile of the screen-resolution overlay
 let maskDrawn = '';                                     // which mode and size the overlay shows (it is only drawn when that changes)
 
 // Frame rate: 0 draws what the game presents (23.3 fps in a mission); otherwise the pictures in between are drawn too, with
 // every object at a place between its old and its new position (wasm/platform/interp.c), at most this many a second.
+// The FPS counter over the picture: 'off' or the corner (tl, tr, bl, br); the top right until the player chooses.
+let fpsCorner = prefs.get('fpscorner', 'tr');
+if (!['off', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'tr';
 let smoothFps = Number(prefs.get('smooth', '1000'));
 if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
-let lastSmooth = 0, drawn = 0;             // drawn: interpolated pictures since the last statistics update
+let nextDraw = 0, drawn = 0;               // nextDraw: when the next smooth picture is due (frameLoop); drawn: pictures drawn since the last statistics update (the depixelizer worker's, for the frame rate readout)
 // Sub-pixel scroll: the ground moves a whole game pixel per step, so the playfield is also moved by the fraction in between, which
 // needs a canvas finer than 320x200 (a whole multiple of it); the information bar is a layer of its own that stays where it is.
 let subpixel = prefs.get('subpixel', '1') === '1';
@@ -414,6 +409,16 @@ async function boot(files, which = 'registered') {
 
   makeCaseInsensitive(FS, FS.lookupPath('/game').node);
   updateControlUi();
+  // the menus of the bar change the keys and the mouse buttons in SETUP.INI (setup-ini.js); the game reads them when it starts
+  setupIni.attach({
+    text: setupText,
+    write: async (text) => {
+      const bytes = new TextEncoder().encode(text);
+      M.FS.writeFile('/game/SETUP.INI', bytes);
+      try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
+    },
+    reload: () => location.reload(),
+  });
 
   fbPtr = M._wasm_get_fb();
   M._wasm_interp_enable(smoothFps ? 1 : 0);
@@ -875,18 +880,51 @@ function updateScaling(force = false) {
   }
 }
 
-let statT = 0, statPresents = 0;
+let statT = 0, frames = 0;                                 // the start of the second being counted, and the frames of the page in it
+// The rate of the screen, from the gaps between the timestamps of the animation frames (the 10th percentile of the last 120, the best of the last
+// eight readings: a page that is busy for a while only makes frames late), said in the name of the display-rate choice of the Frame rate
+// dropdown, as the other choices say theirs.  Below 25 a second it is not believed.
+const refreshGaps = [], hzSeen = [];
+let lastRafT = 0, gapCount = 0, shownHz = 0;
+// the timestamps wobble a little (147 for a 144 Hz screen): a reading within 3% of a rate that screens have is that rate
+const COMMON_HZ = [24, 25, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240, 360];
+const snapHz = (hz) => {
+  const c = COMMON_HZ.reduce((best, r) => (Math.abs(r - hz) < Math.abs(best - hz) ? r : best));
+  return Math.abs(c - hz) / c <= 0.03 ? c : hz;
+};
+function noteRefresh(t) {
+  const gap = t - lastRafT;
+  lastRafT = t;
+  if (!(gap > 0 && gap < 100)) return;
+  refreshGaps.push(gap);
+  if (refreshGaps.length > 120) refreshGaps.shift();
+  if (++gapCount % 60 || refreshGaps.length < 60) return;
+  const sorted = [...refreshGaps].sort((a, b) => a - b);
+  hzSeen.push(Math.round(1000 / sorted[sorted.length / 10 | 0]));       // the 10th percentile: a frame can come late, never before the screen's own beat
+  if (hzSeen.length > 8) hzSeen.shift();
+  const hz = snapHz(Math.max(...hzSeen));                               // and the best of the last few readings: a busy page only reads low
+  if (hz < 25 || hz === shownHz) return;
+  shownHz = hz;
+  const opt = [...el.smooth.options].find((o) => o.value === '1000');
+  if (opt) opt.textContent = `Smooth (display rate, ${hz} fps)`;
+}
 let paintMs = 0;                                          // how long a smooth picture takes to make and show (smoothed)
 let interpFailed = 0;                                      // redraws that trapped (see frameLoop)
 function frameLoop(t) {
   if (!M) return;
   const t0 = performance.now();
   if (running) requestAnimationFrame(frameLoop);
+  noteRefresh(t);
   if (smoothFps && !viaWorker()) {
-    // in a mission: a picture between the last two steps of the game, at most smoothFps a second; elsewhere the screen as it is
-    // (and not so often that making the pictures takes more than two thirds of the page's time: the game runs on it as well, so a
-    // slow pixel-art scaler gives fewer pictures a second instead of a slower game)
-    if (t - lastSmooth < Math.max(1000 / smoothFps - 3, paintMs * 1.5)) return;
+    // in a mission: a picture between the last two steps of the game, at most smoothFps a second; elsewhere the screen as it is.
+    // The limit is kept as an average: every frame that goes on uses up one interval (1000 / smoothFps ms) of a budget, nextDraw, and a frame
+    // that comes before it is due is skipped.  On a 144 Hz screen 60 a second is therefore frames of two and of three refreshes in turn
+    // (60 on average, never more); a single "wait this long since the last one" gave 72, every second refresh.  One millisecond of slack,
+    // because the timestamps of the animation frames wobble by about that.  And not so often that making the pictures takes more than
+    // two thirds of the page's time (the game runs on it as well): a slow pixel-art scaler gives fewer pictures a second instead of a slower
+    // game; that is the second line below.
+    if (t < nextDraw - 1) return;
+    nextDraw = Math.max(nextDraw + 1000 / smoothFps, t);       // (never behind by more than the frame itself: after a stall there is no burst to catch up)
     let p = 0;
     const sp = M.stackSave ? M.stackSave() : 0;
     try {
@@ -895,7 +933,8 @@ function frameLoop(t) {
         const hud = M._wasm_interp_hud();                   // set when the picture is in layers (sub-pixel scroll)
         paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), phase: M._wasm_interp_phase(), tick: M._wasm_interp_tick() } : null);
         paintMs += (performance.now() - t0 - paintMs) * 0.2;
-        lastHash = -1; lastSmooth = t; drawn++;
+        lastHash = -1; drawn++;
+        nextDraw = Math.max(nextDraw, t + paintMs * 1.5);
       }
     } catch (e) {
       // A trap in the redraw must not leave the game drawing into the redraw's buffers (it would stay black): give them back
@@ -909,22 +948,28 @@ function frameLoop(t) {
   } else {
     drawFrame();
   }
+  frames++;
   if (t - statT >= 1000) {
-    const presents = M._wasm_stat(1);
     const dt = (t - statT) / 1000;
-    if (statT) {
-      const fps = Math.round((presents - statPresents) / dt);
-      el.stats.textContent = fps > 0 ? `${fps} fps${smoothFps && drawn ? ` (${Math.round(drawn / dt)} drawn)` : ''}` : 'static screen';
-    }
+    // The true frame rate: the frames this page produced in the last second, not the game's own steps (23.3 a second in a mission).  Every animation
+    // frame that was not skipped above counts, a still menu too (the screen is shown again each time), so it is the display's rate when the page keeps
+    // up, the limit of the Frame rate dropdown when that is lower, and less when the scaler or the renderer takes too long.  The depixelizer's worker
+    // makes the pictures itself, a few a second whatever the page's frames are: there it is the pictures that came back.
+    if (statT) el.stats.textContent = el.fps.textContent = `${Math.round((viaWorker() ? drawn : frames) / dt)} fps`;
+    frames = 0;
     drawn = 0;
-    statT = t; statPresents = presents;
+    statT = t;
   }
 }
 
-// The browser would not keep something (private window, no quota): say so where the player can see it.
+// The browser would not keep something (private window, no quota): say so where the player can see it, in a toast, and in the settings panel
+// (web/bar.js shows the text of #help-storage there while body.dataset.storage is 'problem').
 function storageProblem(e) {
   log(`could not keep data in this browser: ${(e && e.message) || e}`, true);
-  el.storageNote.hidden = false;
+  if (document.body.dataset.storage !== 'problem') {
+    document.body.dataset.storage = 'problem';
+    showToast(document.getElementById('help-storage').textContent, 8000);
+  }
 }
 
 // ---- saves: SETUP.INI and CHARxxxx.FIL are copied to IndexedDB when they change ------------------
@@ -972,7 +1017,9 @@ function attachInput() {
   addEventListener('keydown', () => sound && sound.unlock(), true);
   addEventListener('pointerdown', () => sound && sound.unlock(), true);
 
-  const gameHasKeyboard = (e) => running && el.overlay.hidden && !(e.target instanceof HTMLInputElement);
+  // the bar and its panel have the keyboard for themselves (Enter, Space and the arrows work them; they must not reach the game)
+  const inBar = (e) => e.target instanceof Element && !!e.target.closest('#bar');
+  const gameHasKeyboard = (e) => running && el.overlay.hidden && !(e.target instanceof HTMLInputElement) && !inBar(e);
 
   addEventListener('keydown', (e) => {
     if (!gameHasKeyboard(e) || browserOnlyKey(e)) return;
@@ -985,7 +1032,7 @@ function attachInput() {
 
   addEventListener('keyup', (e) => {
     const sc = SCANCODES[e.code];
-    if (!sc || !running || browserOnlyKey(e)) return;
+    if (!sc || !running || browserOnlyKey(e) || inBar(e)) return;
     if (!browserKeepsKey(e)) e.preventDefault();
     keysDown.delete(e.code);
     M._wasm_key_event(sc, 0);
@@ -1070,6 +1117,12 @@ function releaseAll() {
 // ---- toolbar ---------------------------------------------------------------------------------------
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); });
 function toggle(btn, on) { btn.setAttribute('aria-pressed', String(on)); return on; }
+// The name of a button of the bar (index.html): what its bubble says and what a screen reader reads.
+function setLabel(btn, text) {
+  btn.setAttribute('aria-label', text);
+  const dyn = btn.querySelector('.tip-dyn');
+  if (dyn) dyn.textContent = text;
+}
 
 el.full.addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -1097,7 +1150,7 @@ function applyAspect() {
   const a = ASPECTS[aspectIndex];
   el.frame.classList.remove('square', 'fill');
   if (a.cls) el.frame.classList.add(a.cls);
-  el.aspect.textContent = a.label;
+  setLabel(el.aspect, a.label);
   prefs.set('aspect', a.id);
   if (typeof updateScanMask === 'function') updateScanMask();   // (called once before the mask code has run)
 }
@@ -1112,11 +1165,15 @@ el.aspect.addEventListener('click', () => {
 let volume = Math.min(1, Math.max(0, Number(prefs.get('volume', '80')) / 100));
 let muted = prefs.get('muted', '0') === '1';
 el.volume.value = String(Math.round(volume * 100));
+let soundHinted = false;
 function updateSoundUi() {
   el.sound.setAttribute('aria-pressed', String(!muted));
-  el.sound.textContent = muted ? 'Sound: off' : 'Sound: on';
-  // Browsers only start audio after a click or key press: say so instead of leaving silence unexplained.
-  el.soundHint.hidden = muted || !sound || !sound.ctx || sound.ctx.state === 'running';
+  setLabel(el.sound, muted ? 'Sound: off' : 'Sound: on');
+  // Browsers only start audio after a click or key press: say so (once, in a toast) instead of leaving silence unexplained.
+  if (!soundHinted && running && !muted && sound && sound.ctx && sound.ctx.state !== 'running') {
+    soundHinted = true;
+    showToast(document.getElementById('help-sound').textContent, 4000);
+  }
 }
 el.sound.addEventListener('click', () => {
   muted = !muted;
@@ -1383,6 +1440,19 @@ el.scale.addEventListener('change', () => {
   el.canvas.focus();
 });
 
+// The FPS counter over the picture: the corner (or off) is data-fps of the frame, which the stylesheet turns into the place of the counter.
+function applyFpsCorner() {
+  el.frame.dataset.fps = fpsCorner;
+  el.fpsShow.value = fpsCorner;
+}
+applyFpsCorner();
+el.fpsShow.addEventListener('change', () => {
+  fpsCorner = el.fpsShow.value;
+  prefs.set('fpscorner', fpsCorner);
+  applyFpsCorner();
+  el.canvas.focus();
+});
+
 // ---- the renderer dropdown ---------------------------------------------------------------------------------------------------
 // A canvas can have only one kind of context, so each GPU renderer has a canvas of its own, put over the game's 2D canvas (which stays
 // where the mouse, the keyboard focus and the pointer lock are, drawn with nothing and made invisible while a GPU renderer is on).
@@ -1451,6 +1521,10 @@ async function applyRenderer(explicit = false) {
   rend = next;
   el.renderer.value = rendName;
   syncGpuOnly();
+  if (defaultScaling) {                                               // nothing chosen yet: the default, unless this renderer cannot do it
+    defaultScaling = false;
+    if (scaling === DEFAULT_SCALING && !scalesFor(scaling).length) { scaling = 'pixel'; applyScaling(); }
+  }
   syncScaleOptions();
   el.canvas.classList.toggle('gpu', !!rend);
   for (const c of el.frame.querySelectorAll('canvas.gl-screen')) c.style.display = rend && c === rend.canvas ? 'block' : 'none';
@@ -1489,11 +1563,11 @@ applyRenderer();
 
 // A line over the picture for a moment (what the shortcut keys just did)
 let toastTimer = 0;
-function showToast(text) {
+function showToast(text, ms = 1600) {
   el.toast.textContent = text;
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
 }
 // Shortcut keys of the page, taken before the game sees them (the game has these numpad keys too): numpad + and - go to the next and the previous choice
 // of the Scaler dropdown (the ones greyed out are skipped), numpad 0 1 2 3 choose the renderer: Canvas 2D, WebGL, WebGL 2, WebGPU.

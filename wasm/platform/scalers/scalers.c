@@ -747,6 +747,41 @@ static uint32_t Mix14To1To1(uint32_t c1, uint32_t c2, uint32_t c3)
          | ALPHA_OUT(14 * ALPHA(c1, 4) + ALPHA(c2, 4) + ALPHA(c3, 4));
 }
 
+/* The mixes that only hq3x and hq4x use (the Interp3, Interp4, Interp5 and Interp8 of hqx), made like the ones above. */
+static uint32_t Mix7To1(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return ((7 * (c1 & 0xff00) + (c2 & 0xff00)) >> 3 & 0xff00)
+         | ((7 * (c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 3 & 0xff00ff)
+         | ALPHA_OUT(7 * ALPHA(c1, 3) + ALPHA(c2, 3));
+}
+
+static uint32_t Mix2To7To7(uint32_t c1, uint32_t c2, uint32_t c3)
+{
+    return ((2 * (c1 & 0xff00) + 7 * (c2 & 0xff00) + 7 * (c3 & 0xff00)) >> 4 & 0xff00)
+         | ((2 * (c1 & 0xff00ff) + 7 * (c2 & 0xff00ff) + 7 * (c3 & 0xff00ff)) >> 4 & 0xff00ff)
+         | ALPHA_OUT(2 * ALPHA(c1, 4) + 7 * ALPHA(c2, 4) + 7 * ALPHA(c3, 4));
+}
+
+static uint32_t Mix1To1(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return (((c1 & 0xff00) + (c2 & 0xff00)) >> 1 & 0xff00)
+         | (((c1 & 0xff00ff) + (c2 & 0xff00ff)) >> 1 & 0xff00ff)
+         | ALPHA_OUT(ALPHA(c1, 1) + ALPHA(c2, 1));
+}
+
+static uint32_t Mix5To3(uint32_t c1, uint32_t c2)
+{
+    if (c1 == c2)
+        return c1;
+    return ((5 * (c1 & 0xff00) + 3 * (c2 & 0xff00)) >> 3 & 0xff00)
+         | ((5 * (c1 & 0xff00ff) + 3 * (c2 & 0xff00ff)) >> 3 & 0xff00ff)
+         | ALPHA_OUT(5 * ALPHA(c1, 3) + 3 * ALPHA(c2, 3));
+}
+
 static int diff(uint32_t c1, uint32_t c2, int trY, int trU, int trV, int trA)
 {
     int yuv1 = ycolor(c1)->hq, yuv2 = ycolor(c2)->hq;
@@ -780,6 +815,59 @@ static void run_hq2x(int width, int height, uint32_t *dp)
                 }
             switch (pattern) {
 #include "hq2x_cases.inc"
+            }
+        }
+    }
+}
+
+/* ---- hq3x and hq4x -------------------------------------------------------------------------------------- */
+
+/* The same as hq2x for a result of 3x3 or 4x4 pixels for each pixel: the 8 neighbours that differ from the centre make the case (the same
+ * test, the same bits), and the cases (hq3x_cases.inc, hq4x_cases.inc, made by wasm/tools/gen-hqx.mjs from js-hqx, which is hqx's own
+ * tables) say how each pixel of the result is mixed from the nine.  The mixes and the colour test are the ones of hq2x above. */
+#define HQX_PATTERN(n)                                                                          \
+    int pattern = 0, flag = 1;                                                                  \
+                                                                                                \
+    dpIdx = j * (n) * dpL + i * (n);                                                            \
+    w[0] = P(i - 1, j - 1); w[1] = P(i, j - 1); w[2] = P(i + 1, j - 1);                         \
+    w[3] = P(i - 1, j);     w[4] = P(i, j);     w[5] = P(i + 1, j);                             \
+    w[6] = P(i - 1, j + 1); w[7] = P(i, j + 1); w[8] = P(i + 1, j + 1);                         \
+    for (k = 0; k < 9; k++)                                                                     \
+        if (k != 4) {                                                                           \
+            if (w[k] != w[4] && diff(w[4], w[k], trY, trU, trV, trA))                           \
+                pattern |= flag;                                                                \
+            flag <<= 1;                                                                         \
+        }
+
+static void run_hq3x(int width, int height, uint32_t *dp)
+{
+    const int trY = 48 << 16, trU = 7 << 8, trV = 6, trA = 0;
+    const int dpL = 3 * width;
+    int i, j, k, dpIdx;
+    uint32_t w[9];
+
+    for (j = 0; j < height; j++) {
+        for (i = next_x(j, 0, width); i < width; i = next_x(j, i + 1, width)) {
+            HQX_PATTERN(3)
+            switch (pattern) {
+#include "hq3x_cases.inc"
+            }
+        }
+    }
+}
+
+static void run_hq4x(int width, int height, uint32_t *dp)
+{
+    const int trY = 48 << 16, trU = 7 << 8, trV = 6, trA = 0;
+    const int dpL = 4 * width;
+    int i, j, k, dpIdx;
+    uint32_t w[9];
+
+    for (j = 0; j < height; j++) {
+        for (i = next_x(j, 0, width); i < width; i = next_x(j, i + 1, width)) {
+            HQX_PATTERN(4)
+            switch (pattern) {
+#include "hq4x_cases.inc"
             }
         }
     }
@@ -1054,6 +1142,8 @@ static int run_algo(int algo, int w, int h, uint32_t *dst)
     case SC_SUPER2XSAI: run_sai(w, h, dst, SC_SUPER2XSAI); break;
     case SC_SUPEREAGLE: run_sai(w, h, dst, SC_SUPEREAGLE); break;
     case SC_CLEANEDGE:  run_cleanedge(w, h, dst); break;
+    case SC_HQ3X:       run_hq3x(w, h, dst); break;
+    case SC_HQ4X:       run_hq4x(w, h, dst); break;
     default:            return 0;
     }
     return 1;
@@ -1082,7 +1172,7 @@ static uint32_t out_buf[2][16 * SC_MAXW * SC_MAXH];     /* room for the 4x of SC
 /* How many times as large (in each direction) the result of `algo` is. */
 EMSCRIPTEN_KEEPALIVE int wasm_scale_factor(int algo)
 {
-    return algo == SC_DEPIXEL4 ? 4 : 2;
+    return algo == SC_DEPIXEL4 || algo == SC_HQ4X ? 4 : algo == SC_HQ3X ? 3 : 2;
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t *wasm_scale_input(int slot)

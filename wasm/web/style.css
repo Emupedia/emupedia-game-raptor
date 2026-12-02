@@ -20,22 +20,15 @@ body {
   min-height: 100dvh;
 }
 
-/* The text panels stay a comfortable column; the game stage may use the whole
- * window (an ultrawide monitor can show a much larger picture). */
+/* The game stage is the whole window, with nothing around it (an ultrawide monitor can show a much larger picture); the loader, which
+ * is only there until a game has been picked, is a comfortable column with a margin of its own. */
 main {
   width: 100%;
   margin: 0 auto;
-  padding: var(--gutter);
-  padding-left: max(var(--gutter), env(safe-area-inset-left));
-  padding-right: max(var(--gutter), env(safe-area-inset-right));
   display: grid;
-  gap: var(--gutter);
 }
 
-.top, #loader, #logbox { width: min(100%, 980px); justify-self: center; }
-
-.top h1 { margin: 0; font-size: clamp(1.25rem, 3vw, 1.75rem); letter-spacing: .01em; }
-.sub { margin: 4px 0 0; color: var(--muted); }
+#loader { width: min(calc(100% - 2 * var(--gutter)), 980px); margin: var(--gutter) auto; justify-self: center; }
 
 .panel {
   background: var(--panel);
@@ -83,19 +76,17 @@ code, kbd {
 .frame {
   --aspect: 4 / 3;
   position: relative;
-  width: min(100%, calc((100dvh - 215px) * 4 / 3));
+  width: min(100%, calc(100dvh * 4 / 3));
   min-width: min(100%, 320px);
   margin: 0 auto;
   aspect-ratio: var(--aspect);
   background: #000;
-  border: 1px solid var(--line);
-  border-radius: 6px;
   overflow: hidden;
 }
-.frame.square { --aspect: 16 / 10; width: min(100%, calc((100dvh - 215px) * 1.6)); }
+.frame.square { --aspect: 16 / 10; width: min(100%, calc(100dvh * 1.6)); }
 
 /* "Stretch to fill": the picture takes the whole frame area whatever its shape. */
-.frame.fill { width: 100%; height: calc(100dvh - 215px); min-height: 240px; aspect-ratio: auto; }
+.frame.fill { width: 100%; height: 100dvh; min-height: 240px; aspect-ratio: auto; }
 
 #screen {
   display: block; width: 100%; height: 100%;
@@ -117,7 +108,7 @@ code, kbd {
 
 /* what a shortcut key just did, for a moment over the picture */
 .toast {
-  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 25;
   padding: 6px 12px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #fff;
   font: 600 14px/1.2 system-ui, sans-serif; pointer-events: none; white-space: nowrap;
   opacity: 0; transition: opacity .15s;
@@ -141,7 +132,7 @@ code, kbd {
 }
 .frame.wide:not(:fullscreen) {
   --picture: 4 / 3;
-  width: min(100%, calc((100dvh - 215px) * 16 / 9));
+  width: min(100%, calc(100dvh * 16 / 9));
   aspect-ratio: 16 / 9;
 }
 .frame.wide.square:not(:fullscreen) { --picture: 16 / 10; }
@@ -149,10 +140,10 @@ code, kbd {
   position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
   height: 100%; width: auto; aspect-ratio: var(--picture);
 }
-.frame.wide.fill:not(:fullscreen) { width: 100%; height: calc(100dvh - 215px); aspect-ratio: auto; }
+.frame.wide.fill:not(:fullscreen) { width: 100%; height: 100dvh; aspect-ratio: auto; }
 .frame.wide.fill:not(:fullscreen) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
 
-.frame:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; aspect-ratio: auto; display: grid; place-items: center; }
+.frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; display: grid; place-items: center; }
 /* The backdrop is positioned, and a positioned element paints over one that is not, whatever their order: out of fullscreen the
  * picture is absolutely placed (above), in fullscreen it sits in the grid and the backdrop would blur all of it. */
 .frame.wide:fullscreen #screen { position: relative; }
@@ -176,25 +167,8 @@ code, kbd {
   font: 12px/1.5 ui-monospace, Consolas, monospace; color: #c8d0da; text-align: left;
 }
 
-.bar, .keys { width: min(100%, 980px); margin-inline: auto; }
-.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; justify-content: center; }
-.stats { margin-left: auto; color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
-.vol { width: 96px; accent-color: var(--accent); }
-.hint-sound { color: var(--accent); }
-.keys { margin: 10px auto 0; text-align: center; color: var(--muted); font-size: .9rem; }
-
-details > summary { cursor: pointer; color: var(--muted); }
-#log {
-  margin: 10px 0 0; max-height: 240px; overflow: auto;
-  font: 12px/1.35 ui-monospace, Consolas, monospace; color: #b5bfcc; white-space: pre-wrap;
-}
-#log .err { color: #f0a5a2; }
-
 [hidden] { display: none !important; }
 
-@media (max-width: 520px) {
-  .stats { margin-left: 0; width: 100%; text-align: center; }
-}
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
@@ -214,3 +188,133 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 }
 .pick select:hover { border-color: #3a4452; }
 .pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- The bar over the bottom of the picture (web/bar.js) -------------------------------------------------------------------------
+ * One row of icon buttons on a gradient, as in EmulatorJS: it shows when the pointer is near the bottom edge and hides a few seconds
+ * later.  A button's explanation is a bubble above it; the settings (the dropdowns of the page) are a panel that opens above the bar. */
+.bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; align-items: center; gap: 2px;
+  padding: 8px 8px 3px;                       /* thin: the game has buttons at the bottom of its screen (F1 help) */
+  background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .74));
+  color: #fff;
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: opacity .35s ease, transform .35s ease;
+  pointer-events: none;                       /* the empty parts of the bar are not there for the mouse: a click goes to the game under them */
+}
+.bar > * { pointer-events: auto; }
+.bar-hidden { opacity: 0; transform: translateY(100%); }
+.bar-hidden > * { pointer-events: none; }
+.bar > .bar-spacer, .bar > .stats { pointer-events: none; }
+.bar-spacer { flex: 1; }
+.stats { margin: 0 8px; color: rgba(255, 255, 255, .78); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }   /* the bar's own font */
+
+.bb {
+  appearance: none; position: relative; flex: none;
+  display: inline-grid; place-items: center;
+  width: 26px; height: 26px; margin: 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer;
+  transition: background .2s ease, color .2s ease;
+}
+.bb svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; transition: transform .3s ease; }
+.bb:hover, .bb:focus-visible { background: var(--accent); color: var(--accent-ink); }
+.bb:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+/* a switch that is on: the accent colour and a dot under the icon */
+.bb[aria-pressed="true"]:not(.plain) { color: var(--accent); }
+.bb[aria-pressed="true"]:not(.plain)::after {
+  content: ""; position: absolute; bottom: 1px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor;
+}
+.bb[aria-pressed="true"]:not(.plain):hover, .bb[aria-pressed="true"]:not(.plain):focus-visible { color: var(--accent-ink); }
+.bb[aria-expanded="true"] svg { transform: rotate(45deg); }
+#b-sound[aria-pressed="true"] .ic-off, #b-sound[aria-pressed="false"] .ic-on { display: none; }
+.ic-exit { display: none; }
+.frame:fullscreen .ic-enter { display: none; }
+.frame:fullscreen .ic-exit { display: inline; }
+
+.tip {
+  position: absolute; left: 0; bottom: 100%; z-index: 3; margin-bottom: 10px;
+  width: max-content; max-width: min(280px, 70vw); padding: 6px 9px;
+  border-radius: 6px; background: rgba(255, 255, 255, .95); color: #2b3238;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  text-align: left; white-space: normal; pointer-events: none;
+  opacity: 0; transform: translateY(6px) scale(.96); transform-origin: 0 100%;
+  transition: opacity .15s ease .3s, transform .15s ease .3s;
+}
+.tip-r .tip { left: auto; right: 0; transform-origin: 100% 100%; }
+.bb:hover .tip, .bb:focus-visible .tip { opacity: 1; transform: none; }
+.bb[aria-expanded="true"] .tip { display: none; }
+.tip-float { bottom: auto; margin: 0; z-index: 5; transform-origin: 100% 50%; transform: translateX(6px) scale(.97); transition: opacity .12s ease, transform .12s ease; }   /* the bubble of a row of the panel: bar.js puts it at the left of the panel */
+.tip-float.on { opacity: 1; transform: none; }
+.tip-label { display: block; font-weight: 700; }
+.tip-help { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: #4a545b; }
+
+.vol-group { display: flex; align-items: center; flex: none; }
+.vol { width: 0; height: 16px; margin: 0; opacity: 0; accent-color: var(--accent); transition: width .25s ease, opacity .25s ease, margin .25s ease; }
+.vol-group:hover .vol, .vol-group:focus-within .vol { width: 84px; margin: 0 6px 0 2px; opacity: 1; }
+
+/* the settings panel */
+.pop {
+  position: absolute; right: 10px; bottom: 100%; z-index: 4;
+  width: min(340px, calc(100% - 20px)); max-height: var(--pop-h, 320px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 6px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
+  background: rgba(29, 29, 29, .94); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .5);
+  color: #cfd4da; text-align: left;
+  animation: pop-in .18s ease;
+}
+@keyframes pop-in { from { opacity: .4; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pop .prow {
+  appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 5px 10px;
+  border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.pop .prow:hover, .pop .prow:focus-visible { background: var(--accent); color: var(--accent-ink); outline: none; }
+.pop .prow[aria-disabled="true"] { opacity: .42; cursor: default; }
+.pop .prow[aria-disabled="true"]:hover { background: transparent; color: inherit; }
+.pop .rl { flex: none; }
+.pop .rv { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8d97a5; }
+.pop .prow:hover .rv, .pop .prow:focus-visible .rv { color: inherit; }
+.pop .prow[aria-disabled="true"]:hover .rv { color: #8d97a5; }
+.pop .listen .rv { color: var(--accent); font-weight: 600; }
+.pop .listen:hover .rv, .pop .listen:focus-visible .rv { color: inherit; }
+.pop .go::after { content: ""; flex: none; margin-left: 2px; border: 4px solid transparent; border-left-color: currentColor; border-right-width: 0; opacity: .7; }
+.pop .opt { align-items: flex-start; }
+.pop .ck { flex: none; width: 14px; margin-top: 1px; font-weight: 700; color: var(--accent); }
+.pop .prow:hover .ck, .pop .prow:focus-visible .ck { color: inherit; }
+.pop .back { margin-bottom: 4px; padding-left: 8px; font-weight: 600; border-bottom: 1px solid rgba(255, 255, 255, .12); border-radius: 5px 5px 0 0; }
+.pop .back::before { content: ""; flex: none; border: 4px solid transparent; border-right-color: currentColor; border-left-width: 0; opacity: .7; }
+.pop .grp { padding: 9px 10px 3px; color: #8d97a5; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.pop .sep { height: 1px; margin: 5px 4px; background: rgba(255, 255, 255, .12); }
+.pop .danger { color: #f0a5a2; }
+.pop .danger:hover, .pop .danger:focus-visible { background: var(--danger); color: #fff; }
+.pop .note { padding: 6px 10px 8px; color: #8d97a5; font-size: 12px; }
+.pop .note.warn { margin-bottom: 4px; border-radius: 5px; background: rgba(217, 83, 79, .16); color: #f0c4c2; }
+.pop .ptext { padding: 8px 10px 6px; font-size: 13px; line-height: 1.5; white-space: normal; }
+.pop .ptext p { margin: 0 0 9px; }
+.pop .ptext p:last-child { margin-bottom: 2px; }
+.pop .ptext kbd { font-size: 11px; }
+.pop .ptext b { color: #fff; }
+
+@media (max-width: 560px) {
+  .stats { display: none; }
+  /* a picture this small has no room for the panel: it is a sheet at the bottom of the window, over the page (tap outside to close) */
+  .pop { position: fixed; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: min(70dvh, 480px); }
+}
+@media (hover: none) {
+  .tip { display: none; }
+  .vol { width: 64px; margin: 0 6px 0 2px; opacity: 1; }
+}
+
+/* The always-visible frames-per-second counter (host.js; the corner is data-fps of the frame: off, tl, tr, bl, br).  While it is on, the bar's own
+ * readout of the same number is not shown.  The bottom corners are above where the bar comes. */
+.fps {
+  position: absolute; z-index: 15; display: none; padding: 1px 7px; border-radius: 4px;
+  background: rgba(0, 0, 0, .5); color: #fff; pointer-events: none;
+  font: 600 12px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+.frame[data-fps="tl"] .fps, .frame[data-fps="tr"] .fps, .frame[data-fps="bl"] .fps, .frame[data-fps="br"] .fps { display: block; }
+.frame[data-fps="tl"] .fps { top: 8px; left: 8px; }
+.frame[data-fps="tr"] .fps { top: 8px; right: 8px; }
+.frame[data-fps="bl"] .fps { bottom: 44px; left: 8px; }
+.frame[data-fps="br"] .fps { bottom: 44px; right: 8px; }
+.frame:not([data-fps="off"]) .stats { display: none; }
