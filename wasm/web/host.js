@@ -1123,7 +1123,7 @@ function attachInput() {
   addEventListener('pointerdown', () => sound && sound.unlock(), true);
 
   // the bar and its panel have the keyboard for themselves (Enter, Space and the arrows work them; they must not reach the game)
-  const inBar = (e) => e.target instanceof Element && !!e.target.closest('#bar');
+  const inBar = (e) => e.target instanceof Element && !!e.target.closest('#bar, #b-mini');                        // (the bar and the minimal icon: their keys are not the game's)
   const gameHasKeyboard = (e) => running && el.overlay.hidden && !(e.target instanceof HTMLInputElement) && !inBar(e);
 
   addEventListener('keydown', (e) => {
@@ -1346,11 +1346,11 @@ el.control.addEventListener('change', async () => {
   location.reload();
 });
 
-// Music chip: which OPL emulation plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model).
-// Remembered per browser; switching while a song plays is how the three are compared.
-// 3 is skynettx's older copy of Nuked OPL3, 4 the SoundFont synth (needs a .sf2, see prepareSoundFont).
+// Music chip: which synthesiser plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model, 4 the SoundFont synth, which needs a .sf2: see prepareSoundFont).
+// Remembered per browser; switching while a song plays is how they are compared.  3 was an older copy of Nuked OPL3, since removed: a browser that kept it gets Nuked OPL3.
 let chip = Number(prefs.get('chip', '0'));
-if (![0, 1, 2, 3, 4].includes(chip)) chip = 0;
+if (chip === 3) chip = 1;
+if (![0, 1, 2, 4].includes(chip)) chip = 0;
 let soundfontLabel = '';             // where the loaded SoundFont came from, '' = none
 const CHIP_SF_NONE = 'SoundFont (TinySoundFont.sf2): load one first';
 function updateChipUi() {

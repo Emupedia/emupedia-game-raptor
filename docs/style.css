@@ -221,6 +221,56 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .bb.logo { width: auto; height: calc(26 * var(--u)); padding: 0 calc(4 * var(--u)); margin: 0 calc(4 * var(--u)) 0 calc(1 * var(--u)); text-decoration: none; }
 .bb.logo .bar-logo { display: block; width: calc(22 * var(--u)); height: calc(22 * var(--u)); pointer-events: none; user-select: none; }
 .bb.logo:hover, .bb.logo:focus-visible { background: rgba(255, 255, 255, .16); color: inherit; }
+/* the minimal game bar (bar.js): a single icon, the Emupedia logo, in the chosen corner of the picture, with a dark backing of its own; the bar opens where Bar position puts it */
+.bb.mini { position: absolute; z-index: 21; width: auto; height: calc(26 * var(--u)); padding: 0 calc(4 * var(--u)); background: rgba(0, 0, 0, .5); color: #fff; transition: opacity .35s ease, background .2s ease; }
+.bb.mini:hover, .bb.mini:focus-visible { background: rgba(0, 0, 0, .75); color: #fff; }
+.bb.mini .bar-logo { display: block; width: calc(22 * var(--u)); height: calc(22 * var(--u)); pointer-events: none; user-select: none; }
+.bb.mini[data-corner="bl"] { left: calc(9 * var(--u)); bottom: calc(3 * var(--u)); }
+.bb.mini[data-corner="br"] { right: calc(9 * var(--u)); bottom: calc(3 * var(--u)); }
+.bb.mini[data-corner="tl"] { left: calc(9 * var(--u)); top: calc(3 * var(--u)); }
+.bb.mini[data-corner="tr"] { right: calc(9 * var(--u)); top: calc(3 * var(--u)); }
+.bb.mini[data-corner^="t"] .tip { bottom: auto; top: 100%; margin: calc(10 * var(--u)) 0 0; transform-origin: 0 0; }
+.bb.mini.mini-hidden { opacity: 0; pointer-events: none; }      /* (faded out, but the keyboard still reaches it) */
+.bb.mini[hidden] { display: none; }
+/* the first-time hint of the minimal bar (bar.js): the icon's bubble held open, on touch screens too */
+.bb.show-tip .tip { display: block; opacity: 1; transform: none; }
+
+/* Bar position (bar.js, the data-pos of the bar).  At the top, what it opens (the bubbles, the volume slider, the settings) goes downwards */
+.bar[data-pos="top"] { top: 0; bottom: auto; padding: calc(3 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)); background: linear-gradient(rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); }
+.bar-hidden[data-pos="top"] { transform: translateY(-100%); }
+.bar[data-pos="top"] .tip:not(.tip-float) { bottom: auto; top: 100%; margin: calc(10 * var(--u)) 0 0; transform: translateY(calc(-6 * var(--u))) scale(.96); transform-origin: 0 0; }
+.bar[data-pos="top"] .bb:hover .tip:not(.tip-float), .bar[data-pos="top"] .bb:focus-visible .tip:not(.tip-float) { transform: none; }
+.bar[data-pos="top"] .vol-group::before { bottom: auto; top: 100%; }
+.bar[data-pos="top"] .vol-group:not([data-vol="h"]) .vol { bottom: auto; top: calc(100% + var(--vol-gap) + var(--vol-len) - 10 * var(--u)); }
+.bar[data-pos="top"] .vol-group:not([data-vol="h"]) .tip { top: calc(2 * var(--u)); right: 100%; margin: 0 calc(10 * var(--u)) 0 0; transform: translateX(calc(6 * var(--u))) scale(.96); transform-origin: 100% 0; }
+.bar[data-pos="top"] .vol-group:not([data-vol="h"]) .bb:hover .tip, .bar[data-pos="top"] .vol-group:not([data-vol="h"]) .bb:focus-visible .tip { transform: none; }
+.bar[data-pos="top"] .pop { bottom: auto; top: 100%; transform-origin: 100% 0; animation-name: pop-in-down; --nav-y: calc(-7 * var(--u)); }
+.bar[data-pos="top"] .pop.closing { animation: pop-out-up .15s ease-in forwards; }
+@keyframes pop-in-down { from { opacity: 0; transform: translateY(calc(-10 * var(--u))) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes pop-out-up { to { opacity: 0; transform: translateY(calc(-6 * var(--u))) scale(.98); } }
+/* at a side, a column of the same buttons from the logo at the top to Fullscreen at the bottom, with the gap between the two groups; what it opens goes beside it */
+.bar[data-pos="left"], .bar[data-pos="right"] { top: 0; bottom: 0; flex-direction: column; padding: calc(8 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)) calc(3 * var(--u)); }
+.bar[data-pos="left"] { right: auto; background: linear-gradient(to right, rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); }
+.bar[data-pos="right"] { left: auto; padding: calc(8 * var(--u)) calc(3 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)); background: linear-gradient(to left, rgba(0, 0, 0, .74), rgba(0, 0, 0, 0)); }
+.bar-hidden[data-pos="left"] { transform: translateX(-100%); }
+.bar-hidden[data-pos="right"] { transform: translateX(100%); }
+.bar[data-pos="left"] .bb.logo, .bar[data-pos="right"] .bb.logo { margin: 0 0 calc(4 * var(--u)); width: calc(26 * var(--u)); padding: 0; }
+.bar[data-pos="left"] .stats, .bar[data-pos="right"] .stats { width: calc(26 * var(--u)); margin: 0 0 calc(4 * var(--u)); white-space: normal; text-align: center; font-size: calc(10 * var(--u)); line-height: 1.15; }
+.bar[data-pos="left"] .tip:not(.tip-float), .bar[data-pos="right"] .tip:not(.tip-float) { bottom: auto; top: 0; margin: 0; transform: scale(.96); }
+.bar[data-pos="left"] .tip:not(.tip-float) { left: 100%; right: auto; margin-left: calc(10 * var(--u)); }
+.bar[data-pos="right"] .tip:not(.tip-float) { left: auto; right: 100%; margin-right: calc(10 * var(--u)); }
+.bar[data-pos="left"] .bb:hover .tip:not(.tip-float), .bar[data-pos="left"] .bb:focus-visible .tip:not(.tip-float),
+.bar[data-pos="right"] .bb:hover .tip:not(.tip-float), .bar[data-pos="right"] .bb:focus-visible .tip:not(.tip-float) { transform: none; }
+/* the horizontal volume slider of a column opens beside the sound button (the vertical one opens above it, as in a row) */
+.bar[data-pos="left"] .vol-group[data-vol="h"] .vol, .bar[data-pos="right"] .vol-group[data-vol="h"] .vol { position: absolute; top: 50%; bottom: auto; width: var(--vol-len); margin: calc(-10 * var(--u)) 0 0; background: rgba(29, 29, 29, .94); border-radius: calc(10 * var(--u)); box-shadow: 0 0 0 calc(6 * var(--u)) rgba(29, 29, 29, .94), 0 calc(4 * var(--u)) calc(16 * var(--u)) rgba(0, 0, 0, .5); }
+.bar[data-pos="left"] .vol-group[data-vol="h"] .vol { left: calc(100% + var(--vol-gap)); right: auto; }
+.bar[data-pos="right"] .vol-group[data-vol="h"] .vol { left: auto; right: calc(100% + var(--vol-gap)); }
+.bar[data-pos="left"] .vol-group[data-vol="h"]::before, .bar[data-pos="right"] .vol-group[data-vol="h"]::before { display: block; top: 0; bottom: 0; width: var(--vol-gap); height: auto; }
+.bar[data-pos="left"] .vol-group[data-vol="h"]::before { left: 100%; right: auto; }
+.bar[data-pos="right"] .vol-group[data-vol="h"]::before { left: auto; right: 100%; }
+.bar[data-pos="left"] .pop, .bar[data-pos="right"] .pop { top: auto; bottom: calc(8 * var(--u)); width: min(calc(340 * var(--u)), var(--pop-w, calc(340 * var(--u)))); }
+.bar[data-pos="left"] .pop { left: 100%; right: auto; transform-origin: 0 100%; }
+.bar[data-pos="right"] .pop { left: auto; right: 100%; transform-origin: 100% 100%; }
 .stats { margin: 0 calc(8 * var(--u)); color: rgba(255, 255, 255, .78); font-size: calc(12 * var(--u)); font-variant-numeric: tabular-nums; white-space: nowrap; }   /* the bar's own font */
 
 .bb {
@@ -429,13 +479,14 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 @media (max-width: 560px) {
   /* a picture this small has no room for the panel: it is a sheet at the bottom of the window, over the page (tap outside to close) */
   .pop { position: fixed; left: calc(8 * var(--u)); right: calc(8 * var(--u)); bottom: calc(8 * var(--u)); width: auto; max-height: min(70dvh, calc(480 * var(--u))); }
+  .bar[data-pos] .pop { top: auto; left: calc(8 * var(--u)); right: calc(8 * var(--u)); bottom: calc(8 * var(--u)); width: auto; }      /* the sheet stays at the bottom, whichever edge the bar is on */
 }
 @media (hover: none) {
   .tip { display: none; }
 }
 
 /* The frames-per-second counter (host.js; data-fps of the frame is off, bar, tl, tr, bl or br).  Over the picture it shows for the four corners, always;
- * the bar's own readout of the same number (.stats) only for bar; for off neither shows.  The bottom corners are above where the bar comes. */
+ * the bar's own readout of the same number (.stats) only for bar; for off neither shows.  The corners keep clear of where the bar comes (the data-barpos of the frame, below). */
 .fps {
   position: absolute; z-index: 15; display: none; padding: 1px calc(7 * var(--u)); border-radius: calc(4 * var(--u));
   background: rgba(0, 0, 0, .5); color: #fff; pointer-events: none;
@@ -447,4 +498,13 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .frame[data-fps="tr"] .fps { top: calc(8 * var(--u)); right: calc(8 * var(--u)); }
 .frame[data-fps="bl"] .fps { bottom: calc(44 * var(--u)); left: calc(8 * var(--u)); }
 .frame[data-fps="br"] .fps { bottom: calc(44 * var(--u)); right: calc(8 * var(--u)); }
+/* Bar position and the minimal icon (bar.js, the data-barpos and data-mini of the frame).  With the bar elsewhere than the bottom, the counter's bottom corners go down to the edge; a
+ * corner with the icon in it moves past the icon; a corner on the bar's edge moves past the bar.  (The same specificity: the order of these rules matters.)  A toast goes under a top bar */
+.frame:not([data-barpos="bottom"])[data-fps="bl"] .fps, .frame:not([data-barpos="bottom"])[data-fps="br"] .fps { bottom: calc(8 * var(--u)); }
+.frame[data-mini="tl"][data-fps="tl"] .fps, .frame[data-mini="tr"][data-fps="tr"] .fps { top: calc(34 * var(--u)); }
+.frame[data-mini="bl"][data-fps="bl"] .fps, .frame[data-mini="br"][data-fps="br"] .fps { bottom: calc(34 * var(--u)); }
+.frame[data-barpos="top"][data-fps="tl"] .fps, .frame[data-barpos="top"][data-fps="tr"] .fps { top: calc(44 * var(--u)); }
+.frame[data-barpos="left"][data-fps="tl"] .fps, .frame[data-barpos="left"][data-fps="bl"] .fps { left: calc(44 * var(--u)); }
+.frame[data-barpos="right"][data-fps="tr"] .fps, .frame[data-barpos="right"][data-fps="br"] .fps { right: calc(44 * var(--u)); }
+.frame[data-barpos="top"] .toast { top: calc(48 * var(--u)); }
 .frame:not([data-fps="bar"]) .stats, .bar-tight .stats { display: none; }

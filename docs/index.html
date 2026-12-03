@@ -40,7 +40,9 @@
           <pre id="overlay-text"></pre>
           <button id="restart" class="btn primary">Restart</button>
         </div>
-        <!-- The bar over the bottom of the picture (web/bar.js shows it when the pointer is near the bottom edge and hides it a few seconds later). -->
+        <!-- The minimal game bar (web/bar.js): this icon instead of the bar, in the corner chosen; a click opens the bar. -->
+        <button id="b-mini" type="button" class="bb mini mini-hidden" data-corner="bl" aria-label="Open the Emupedia Game Bar" hidden><img class="bar-logo" src="emupedia-logo.png" width="22" height="22" alt="" draggable="false"><span class="tip"><b class="tip-label">Emupedia Game Bar</b><span class="tip-help">Opens the whole bar; it hides again when you leave it.</span></span></button>
+        <!-- The bar over the picture (web/bar.js shows it when the pointer is near its edge and hides it a few seconds later; Bar position chooses the edge). -->
         <div id="bar" class="bar bar-hidden" role="toolbar" aria-label="Game controls">
           <a id="b-logo" class="bb logo" href="https://emupedia.net/beta/emuos/" target="_blank" rel="noopener" aria-label="Emupedia Recomp Shell 1.0"><img class="bar-logo" src="emupedia-logo.png" width="22" height="22" alt="" draggable="false"><span class="tip"><b class="tip-label">Emupedia Recomp Shell 1.0</b><span class="tip-help">Opens emupedia.net</span></span></a>
           <button id="b-capture" type="button" class="bb" aria-pressed="false" aria-label="Capture mouse"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 2.5v7.5M6 10h12"/></svg><span class="tip"><b class="tip-label">Capture mouse</b><span class="tip-help">Lock the pointer to the game; Esc releases it</span></span></button>
@@ -160,6 +162,24 @@
             <option value="br" data-help="The counter in the bottom right corner of the picture, just above where the bar comes.">Bottom right</option>
           </select>
         </label>
+        <label class="pick" title="The edge of the picture the game bar is on: along the bottom or the top, or as a column of the same buttons down the left or the right side. The bubbles, the volume slider and the settings open toward the picture.">
+          <span>Bar position</span>
+          <select id="barpos" aria-label="Bar position">
+            <option value="bottom" data-help="Along the bottom of the picture. The default.">Bottom</option>
+            <option value="top" data-help="Along the top of the picture; what it opens goes downwards.">Top</option>
+            <option value="left" data-help="A column of buttons down the left side; what it opens goes to the right of it.">Left side</option>
+            <option value="right" data-help="A column of buttons down the right side; what it opens goes to the left of it.">Right side</option>
+          </select>
+        </label>
+        <label class="pick" title="The corner of the picture where the single icon of the minimal game bar is. Where the bar opens when it is clicked is chosen by Bar position.">
+          <span>Minimal bar corner</span>
+          <select id="barcorner" aria-label="Minimal bar corner">
+            <option value="bl" data-help="The icon at the bottom left. The default.">Bottom left</option>
+            <option value="br" data-help="The icon at the bottom right.">Bottom right</option>
+            <option value="tl" data-help="The icon at the top left.">Top left</option>
+            <option value="tr" data-help="The icon at the top right.">Top right</option>
+          </select>
+        </label>
         <label class="pick" title="How the ship is steered, as in the DOS game's setup program: with the mouse, or with the keyboard. The game reads it when it starts, so changing it restarts the game.">
           <span>Steer with</span>
           <select id="control" aria-label="Steer with">
@@ -172,7 +192,6 @@
           <select id="chip" aria-label="Music: the chip or synthesiser that plays it">
             <option value="0" data-help="Nuked OPL2 Lite: a model of the Yamaha YM3812 (AdLib, Sound Blaster) chip the game's music was written for, mono, with the chip's lossy output. The default.">Nuked OPL2 Lite (YM3812)</option>
             <option value="1" data-help="Nuked OPL3: a model of the YMF262 (Sound Blaster 16) chip in its OPL2-compatible mode; upstream's current code.">Nuked OPL3 (YMF262)</option>
-            <option value="3" data-help="An older copy of Nuked OPL3: the same register writes give slightly different samples.">Nuked OPL3 (older copy)</option>
             <option value="2" data-help="This page's own floating-point OPL2 model, its first synthesiser, kept for comparison.">Own model (floating point)</option>
             <option value="4" disabled data-help="A General MIDI SoundFont (.sf2) played by TinySoundFont. Needs a SoundFont: load one with Load SoundFont… just above, in Sound.">SoundFont (TinySoundFont.sf2): load one first</option>
           </select>

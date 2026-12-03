@@ -167,7 +167,7 @@
 </div>
 </figure>
 <ol class="notes">
-  <li><b>1</b><span><code>skynettx-raptor</code> to our fork: how the DMX sound driver behaves (checked against its player, and against Chocolate Doom), its older copy of the Nuked OPL3 chip emulator (included as one of the five music choices) and its Sharp scaling method.</span></li>
+  <li><b>1</b><span><code>skynettx-raptor</code> to our fork: how the DMX sound driver behaves (checked against its player, and against Chocolate Doom) and its Sharp scaling method (its older copy of the Nuked OPL3 chip emulator was one of the music choices until 2026-12-03).</span></li>
   <li><b>2</b><span><code>raptor-web</code> to our fork: the bundled shareware package (the files were copied from its <code>web/shareware/</code> folder), the blurred-sides widescreen presentation, and the frame interpolation with sub-pixel scroll (re-written in C against the DOS drawing calls, not copied).</span></li>
   <li><b>3</b><span><code>raptor-reclawed</code> to our fork: <b>Delta Sector</b>, its community fourth campaign: the recipe of its nine waves, its ending text and its table of music. The splice that cuts the waves from the player's own game files and the places in the game that choose and end the campaign are written again here, against its Python installer and its C++ as the reference (the maps come out byte for byte the same).</span></li>
 </ol>
@@ -353,7 +353,7 @@
     <h4>Sound</h4>
     <ul>
       <li>An audio engine in C: a MUS sequencer, a GENMIDI voice driver and an eight-channel sample mixer, played through an AudioWorklet.</li>
-      <li>Five music synthesisers to compare by ear: Nuked OPL2 Lite (the default), Nuked OPL3, skynettx-raptor's older Nuked OPL3 copy, an own floating-point OPL2 model, and TinySoundFont with your own SoundFont.</li>
+      <li>Four music synthesisers to compare by ear: Nuked OPL2 Lite (the default), Nuked OPL3, an own floating-point OPL2 model, and TinySoundFont with your own SoundFont.</li>
       <li>Fixed along the way: the music tempo (it first ran at twice the speed), pitch, volumes, pan, sounding-note events and latency.</li>
     </ul>
     <h4>Delta Sector</h4>
@@ -397,7 +397,7 @@
 
   <h4>Borrowed from the other repositories</h4>
   <ul>
-    <li>From <b>skynettx-raptor</b>: the older Nuked OPL3 copy, the Sharp scaling method, and a reference to check the DMX driver's behaviour against (one deliberate difference is listed in the README).</li>
+    <li>From <b>skynettx-raptor</b>: the Sharp scaling method, and a reference to check the DMX driver's behaviour against (one deliberate difference is listed in the README).</li>
     <li>From <b>raptor-reclawed</b>: Delta Sector: the recipe of its nine waves, its ending text and its music table (GPL-2.0; credited in the page's Game section). The splice and the engine hooks are written again here.</li>
     <li>From <b>raptor-web</b>: the shareware package files, and the models for the widescreen filler and the frame interpolation, which are written again here for the DOS drawing calls.</li>
     <li>From <b>gamesrc-ver-recreation-raptor</b> (master): the sources themselves, and the build names for the versions.</li>
@@ -406,7 +406,7 @@
   <h4>Not done yet (from its README)</h4>
   <ul>
     <li>No joystick or gamepad, and no on-screen touch keys (a finger acts as the left mouse button).</li>
-    <li>The five music choices have not been listened to against DOS output; Safari and Firefox (the Asyncify path) have not been checked; the 1.0 and 1.1 versions are not in the page.</li>
+    <li>The four music choices have not been listened to against DOS output; Safari and Firefox (the Asyncify path) have not been checked; the 1.0 and 1.1 versions are not in the page.</li>
     <li>When the README was last updated, a mission had not been played by hand in the browser.</li>
   </ul>
 </section>
@@ -765,7 +765,7 @@
   <tr><td>9</td><td><b>A perspective floor ("pseudo-3D")</b></td><td>raptor-web (alpha)</td><td>Casts the level's tile map as a floor in perspective with fog, ground objects as decals. Its own notes list enemy pop-in and hit boxes that stay 2D.</td><td>Large; a novelty.</td></tr>
   <tr><td>10</td><td><b>Alt+Enter for fullscreen</b></td><td>raptor-web</td><td>We have the button and F11.</td><td>Trivial.</td></tr>
   <tr><td>11</td><td><b>GLB pictures as PNG files</b></td><td>raptor-enhanced (<code>tools/glb_extract.py</code>), skynettx-glbtool</td><td>Lists and decrypts the archives and writes the pictures and sprites as PNG (skynettx-glbtool also sounds as WAV and music as MIDI). Ours, <code>glb.mjs</code>, reads and extracts items but does not decode pictures. A tool for developers.</td><td>Small.</td></tr>
-  <tr><td>12</td><td><b>Another OPL music core</b></td><td>raptor-reclawed and raptor-enhanced (DOSBox dbopl, with the chip fixes of the copy on the <code>multi-system</code> branch)</td><td>A cheaper OPL emulator than Nuked, for slow machines. We already have five synthesisers and the default is the light Nuked OPL2.</td><td>Small, and little to gain.</td></tr>
+  <tr><td>12</td><td><b>Another OPL music core</b></td><td>raptor-reclawed and raptor-enhanced (DOSBox dbopl, with the chip fixes of the copy on the <code>multi-system</code> branch)</td><td>A cheaper OPL emulator than Nuked, for slow machines. We already have four synthesisers and the default is the light Nuked OPL2.</td><td>Small, and little to gain.</td></tr>
   <tr><td>13</td><td><b>The Vita port's extras</b></td><td>Raptor-Vita-Port (README only)</td><td>Two players on one screen, co-op on two devices or over the internet, a highscore race, chat, medals, modifiers, a daily challenge, screen filters, ship paints, a jukebox, statistics. The code for them is not in its repository (see its card), so there is nothing to copy and no way to check them.</td><td>Large, and from scratch. Mostly for a handheld.</td></tr>
 </table>
 </div>
