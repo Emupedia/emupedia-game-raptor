@@ -195,7 +195,7 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
-| `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the five music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262) and `skynettx-opl3/` (skynettx/raptor's older copy of it, behind a renaming wrapper), all third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
+| `platform/audio/` | `audio_engine.c` (MUS sequencer, GENMIDI voice driver, 8-channel sample mixer), `audio_exports.c` (entry points for JS), and the four music synthesisers (see Sound below): `nuked-opl2-lite/` (Nuked OPL2 Lite, YM3812), `nuked-opl3/` (Nuked OPL3, YMF262), both third-party, unmodified and LGPL-2.1+; `tinysoundfont/` (TinySoundFont, MIT, plus the driver that feeds it the MUS events); and `own-opl2/` (the floating-point OPL2 model written for this port). Each folder has a `NOTICE.md` with its provenance. |
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
 | `web/glb.js`, `web/delta.js`, `platform/delta.c`, `tools/delta-check.mjs` | Delta Sector (see below): `glb.js` reads and writes GLB archives in the browser; `delta.js` makes `FILE0005.GLB` (the nine waves, the ending text and the ship computer's window with a fifth row) from the player's own `FILE0001.GLB` to `FILE0004.GLB`; `delta.c` is what the game needs besides the data (is the campaign there, the window and the text to use, and the progress kept after a pilot's data); the places in the game that use it are put in by `patches.mjs`; `delta-check.mjs` compares the result with the add-on's own installer, byte for byte. |
@@ -243,21 +243,36 @@ they took on a VGA card.
   there is in the settings (*How to play*, *About*) or said for a moment over the picture (the hint that sound starts after the first click or key
   press, and the warning, kept in the settings panel too, that this browser keeps no game files or saves). What the page and the game print
   goes to the browser's console, each line starting with `[raptor]`.
-* **The bar** is one row over the bottom of the picture, like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): the
+* **The bar** is one row over the bottom of the picture (*Bar position*, below, can move it to another edge), like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): the
   Emupedia logo at its left end (22 pixels, a link to the Emupedia site, with a bubble that says *Emupedia Recomp Shell 1.0*; which site, see *About Emupedia* below), then icon
   buttons for *Capture mouse*, *Widescreen filler* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
   that opens when the pointer is on it (above the button, or, with *Vertical volume slider* off, lying down at its right, growing out of the button inside the bar, which takes room while it is open; the button shows the muted icon at volume 0), the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
   name and explanation show in a bubble above it when the pointer rests on it (one bubble style for the buttons, the logo and the rows of the settings: `.tip` sets its own font, because inside a `<button>` it
   would otherwise take the browser's small button font, not scaled by the UI Scale, while one inside a link or the panel takes the bar's, which made them differ). The bar comes when the pointer is within about 40 pixels of the
-  bottom edge of the picture (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
+  bottom edge of the picture, or of the edge it is on (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
   left it; it stays while the pointer is on it, while the settings are open, and when *Keep game bar visible* (in the settings, remembered per
   browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
   to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
   (the F1 help), and only the buttons (the logo too), the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
-  The **settings** (the gear) are a panel above the bar. Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
+  **Bar position** (*User Interface*; *Bottom* by default, *Top*, *Left side* or *Right side*; kept as `raptor.barpos`) is the edge of the picture the bar is on. At the top its bubbles, the volume slider
+  and the settings go downwards. At a side the bar is a column of the same buttons, from the logo down, with the frame rate readout on two lines in the width of a button; the bubbles and the settings open beside
+  it, toward the picture, the upright volume slider still rises from the sound button (over the buttons above it) and the lying one goes beside the column. A column too long for the picture is treated like a
+  row too long for it (the readout leaves, then the whole UI shrinks). In a window narrower than 560 pixels the settings sheet stays at the bottom, whichever edge the bar is on. The FPS counter over the
+  picture keeps clear of the bar and of the minimal icon, and with a bar at the top the toast shows under it (`data-barpos` and `data-mini` of the frame).
+  **Minimal game bar** (*User Interface*, off by default, kept as `raptor.barmin`), for playing with the mouse, which reaches the edge of the picture often: instead of the bar there is a single icon, the
+  Emupedia logo, in a corner of the picture (a button of its own, `#b-mini`), and it shows only when the pointer comes near that corner (within about its own size of it), not anywhere along an edge; a finger
+  or pen anywhere on the picture still shows it, and *Keep game bar visible* keeps it there. A click on it (or Enter on it) opens the whole bar where *Bar position* puts it, and the icon goes. The bar is
+  there for five seconds at least, time to reach it across the picture, and while the pointer, the keyboard or the open settings are on it; then it hides and the icon is the only thing again (also with
+  *Keep game bar visible*, which then keeps the icon). While the bar is closed nothing of it takes the pointer, so a click there goes to the game, and the keyboard coming to one of its buttons opens it. A
+  click with the mouse leaves the keyboard with the game; Enter on the icon goes on to the settings button. Turning the option on from the settings keeps the whole bar until the settings are closed.
+  **Minimal bar corner** (below it, greyed while the bar is not minimal; bottom left by default, kept as `raptor.barcorner`) puts the icon in any of the four corners of the picture. It places the icon only:
+  where the bar opens is for *Bar position* to say. In the top corners the icon's bubble goes downwards.
+  **A first-time hint:** when the game starts with the minimal bar, the icon shows with its bubble held open ("Emupedia Game Bar: Click or tap here for the settings and more options.", on touch screens too,
+  which have no other bubbles) for seven seconds, then both go; this happens at every start until the icon has been clicked once (`raptor.barhint`).
+  The **settings** (the gear) are a panel above the bar (below it when the bar is at the top, beside it when it is at a side). Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
   and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
   *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser) and *Load SoundFont…*,
-  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider opens above the sound button; off: lying down, to its left; kept as `raptor.volvert`) and *Keep game bar visible*. A row for a
+  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
   after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
   *How to play* (see below) and last the *About* section, a list of two: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
@@ -270,7 +285,8 @@ they took on a VGA card.
   bar moves left as far as it takes (the buttons at the right end) and is never wider than the picture; a bubble of a row goes at the left of the
   panel, else at its right, else (a narrow picture, the panel taking the width) narrowed to the larger side when that leaves it 120 pixels, else
   above the panel (and above the bar when the sheet is below the picture), made wider and then cut off at the picture's edge if its text is
-  taller than the picture. The text of a dropdown's own row is the start of its long description (whole sentences until there are 120 characters, 300 at most), as the choices have bubbles of their own.
+  taller than the picture. With the bar at a side the bubble of one of its buttons is beside it, level with it; with the bar at the top it is below it, and a row's bubble that finds no room at the sides
+  goes below the panel. The text of a dropdown's own row is the start of its long description (whole sentences until there are 120 characters, 300 at most), as the choices have bubbles of their own.
   How it is made: the dropdowns and the buttons that are not on the bar stay in the page as real controls (`#settings-model`, hidden), which
   `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
@@ -281,10 +297,10 @@ they took on a VGA card.
   panel cover most of the picture. A browser that has a size kept from before keeps it: double-click to drop it.) It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1))` and every size of
   the bar, the bubbles and the panel (the buttons, icons, text, paddings, the width of the panel, the keys and the mouse of How to play) is a number of `--u`, so what the page measures
   of them (where the bubbles go, how high the panel can be, where the bar's zone at the bottom edge is) stays true at any size; hairlines (1 pixel borders) and focus rings keep their width,
-  and the FPS counter over the picture follows the size too (its text, padding and margins; its bottom corners sit one bar height and a margin above the bottom edge, so they stay above the bar at any size), as do the
+  and the FPS counter over the picture follows the size too (its text, padding and margins; a corner on the edge the bar is on sits one bar height and a margin in from that edge, so it stays clear of the bar at any size), as do the
   messages over the picture (the toast of a shortcut key or of "Sound starts after your first click or key press", which wraps if it would be wider than the picture, and the screen when the game has ended, with its text and Restart). `bar.js` sets `--ui` on the frame from the choice, which is kept in this browser as `raptor.ui` (so
   Export data and Import data carry it with the other settings). The slider is a real range input: the number follows the pointer while it is dragged, and the size is applied a third of
-  a second after it is let go of, because the panel is anchored at the bottom right and changing its size under the pointer carries the slider away from it (and so a double-click, which goes back
+  a second after it is let go of, because the panel is anchored at the end of the bar (the bottom right, for a bar at the bottom) and changing its size under the pointer carries the slider away from it (and so a double-click, which goes back
   to the window's size, still finds the slider where the first click left it); the left and right arrows change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows (until 2026-12-03 Left left the view
   instead of moving a slider, the volume's too). The slider takes any whole percent, but when it is dragged to within 4 of a quarter (100, 125, 150 ...) it sticks to it (`snapUi` in `bar.js`); the arrows do not stick. The panel is not
   rebuilt while the size changes (the slider's value is not part of what decides that), so the slider keeps the pointer and the keyboard focus. **The bar always has to fit the picture**, or the Settings
@@ -892,7 +908,7 @@ they took on a VGA card.
     game itself kept its 23 frames a second (measured through a bomb flash with a test hook:
     22 to 25 game frames a second all the time). It now restores the state it found.
   - **The FPS counter** (a dropdown of the settings, remembered per browser) puts that figure over the picture all the time, in the corner you choose:
-    top right (the default), top left, bottom left or bottom right; the bottom corners sit above where the bar comes. **Off** shows the number nowhere, not over the
+    top right (the default), top left, bottom left or bottom right; a corner on the edge the bar is on sits clear of where the bar comes. **Off** shows the number nowhere, not over the
     picture and not in the bar. **In the game bar** (the choice after Off) shows it only at the right end of the bar (what Off used to do), and only while the bar is
     showing; a bar too narrow for it (a small window at a large UI Scale) leaves it out, which `bar.js` finds by measuring where the last button ends (`fitBar`, the class
     `bar-tight`), so the buttons never lose their place to it. The stylesheet decides where the number shows from `data-fps` of the frame (`off`, `bar`, `tl`, `tr`, `bl`, `br`).
@@ -945,14 +961,14 @@ they took on a VGA card.
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
     AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
     way (the General MIDI hardware path has no software equivalent here).
-  - Five synthesisers can play it, chosen with the **Music** dropdown of the *Sound* section (remembered per
+  - Four synthesisers can play it, chosen with the **Music** dropdown of the *Sound* section (remembered per
     browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
     the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
-    OPL2-compatible mode; upstream's current code), skynettx/raptor's older copy of Nuked
-    OPL3 (the same register stream gives different samples, see its `NOTICE.md`), the
+    OPL2-compatible mode; upstream's current code), the
     port's own floating-point OPL2 model (`own-opl2/`, the first synthesiser of this port,
     kept for the comparison) and a General MIDI SoundFont synth (TinySoundFont, driven with
-    the MUS events the way skynettx/raptor plays its music). The four OPL ones get the
+    the MUS events the way skynettx/raptor plays its music; a fifth choice, an older copy of Nuked OPL3 taken from
+    skynettx/raptor, was removed on 2026-12-03 as it added nothing to hear but its size). The three OPL ones get the
     same register writes and agree on loudness within 0.25 dB on the songs checked.
   - Switching works while a song plays. The engine keeps a copy of every register write (the
     chips cannot be read back), resets the new chip and replays them, key-on bits last, so
@@ -1021,7 +1037,7 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
 
 ## Not done yet
 
-* **Audio fidelity**: nobody has listened to the five music choices against DOS output.
+* **Audio fidelity**: nobody has listened to the four music choices against DOS output.
   The Nuked chips are proven emulators (the own model is not). The driver around them
   follows DMX as the other ports reverse-engineered it, after a review against them found
   and fixed an octave error, unscaled volumes, volume changes that missed sounding notes,
