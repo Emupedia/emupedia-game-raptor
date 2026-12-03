@@ -38,11 +38,12 @@ node wasm/serve.mjs                                                         # th
 ```
 
 The page picks JSPI when the browser has it and falls back to Asyncify
-(`?build=jspi|asyncify` forces one). **Play shareware** needs nothing else: the
-shareware package is in `wasm/web/shareware/` and the page runs it with the
-shareware build of the game (`/?shareware` starts it without the click). For the
-full game, drop your Raptor folder on the page (or use "Choose folder"); the game
-files are copied into the browser's IndexedDB so this happens once. The two games
+(`?build=jspi|asyncify` forces one). **The game starts by itself** with whatever it has: your own full game if the browser has its files (see below), and otherwise the
+shareware episode, which needs nothing else (the package is in `wasm/web/shareware/`, run by the shareware build). While it decides, the page shows only what it is doing
+("Loading…", then the file it fetches), so no choices flash past. The loader with its choices (Play shareware and the file picker) appears only when there is no game to start,
+when files picked before are not complete, or when it is asked for: `?manual`, which **Use my own game files** (in the shareware game's settings) reloads to. `?shareware` starts the
+shareware game even when your own files are there. Sound waits for the first click or key press, as the browser requires. For the full game, drop your Raptor folder on the loader
+(or use "Choose folder"); the game files are copied into the browser's IndexedDB so this happens once, and from then on the full game starts by itself. The two games
 (and each of the three versions of each) are separate modules, so a page runs one of them; "Use my own game files" in the
 shareware game reloads into the loader. The page needs `FILE0000.GLB` to `FILE0004.GLB` and
 `FILE_ID.DIZ` (the game compares that file with a copy inside `FILE0000.GLB` at
@@ -54,7 +55,7 @@ the game quits with an error, the overlay shows what it printed.
 For local testing you can skip the picking. The dev server exposes a game folder
 read-only on `127.0.0.1` (`--game=<folder>`, or `RAPTOR_GAME_DIR`, or, without either,
 the copy in `wasm/gamedata/`), and a page that has no game data of its own loads it
-from there without asking (`/?manual` shows the file picker instead):
+from there without asking, before it would start the shareware game (`/?manual` shows the loader instead):
 
 ```powershell
 # one-off: copy what the page needs (git ignores wasm/gamedata/)
@@ -274,13 +275,18 @@ they took on a VGA card.
   `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
 * **UI Scale** (a slider in the *User Interface* section of the settings, before *Keep game bar visible*): how large the game bar, its bubbles and the settings are, 75% to 400% in steps
-  of 5 (150% by default, and what a double-click on the slider goes back to; the number shows beside the slider). It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1.5))` and every size of
+  of 5; the number shows beside the slider. **Until a size is chosen it follows the window** (`autoUi` in `bar.js`): 100% at 640x400, in proportion to the smaller of the two sides, in steps of a quarter, never under
+  75% nor over 300% (800x600 125%, 1015x800 150%, 1280x720 175%, 1280x800 200%, 1920x1080 250%, 2560x1440 300%, a 390 wide phone 75%), and it moves with the window, into and out of fullscreen too. A size chosen
+  with the slider is kept and stays whatever the window does; a double-click on the slider forgets it and follows the window again. (Until 2026-12-03 the default was 150% everywhere, which in a 640x400 window had the
+  panel cover most of the picture. A browser that has a size kept from before keeps it: double-click to drop it.) It is real size, not a zoom or a transform: `style.css` gives the frame `--u: calc(1px * var(--ui, 1))` and every size of
   the bar, the bubbles and the panel (the buttons, icons, text, paddings, the width of the panel, the keys and the mouse of How to play) is a number of `--u`, so what the page measures
   of them (where the bubbles go, how high the panel can be, where the bar's zone at the bottom edge is) stays true at any size; hairlines (1 pixel borders) and focus rings keep their width,
-  and the FPS counter over the picture follows the size too (its text, padding and margins; its bottom corners sit one bar height and a margin above the bottom edge, so they stay above the bar at any size). `bar.js` sets `--ui` on the frame from the choice, which is kept in this browser as `raptor.ui` (so
+  and the FPS counter over the picture follows the size too (its text, padding and margins; its bottom corners sit one bar height and a margin above the bottom edge, so they stay above the bar at any size), as do the
+  messages over the picture (the toast of a shortcut key or of "Sound starts after your first click or key press", which wraps if it would be wider than the picture, and the screen when the game has ended, with its text and Restart). `bar.js` sets `--ui` on the frame from the choice, which is kept in this browser as `raptor.ui` (so
   Export data and Import data carry it with the other settings). The slider is a real range input: the number follows the pointer while it is dragged, and the size is applied a third of
-  a second after it is let go of, because the panel is anchored at the bottom right and changing its size under the pointer carries the slider away from it (and so a double-click, which resets
-  to 150%, still finds the slider where the first click left it); the arrow keys change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows. The panel is not
+  a second after it is let go of, because the panel is anchored at the bottom right and changing its size under the pointer carries the slider away from it (and so a double-click, which goes back
+  to the window's size, still finds the slider where the first click left it); the left and right arrows change it by 5 and apply it as well, Up, Down, Home and End leave the slider like the rows (until 2026-12-03 Left left the view
+  instead of moving a slider, the volume's too). The slider takes any whole percent, but when it is dragged to within 4 of a quarter (100, 125, 150 ...) it sticks to it (`snapUi` in `bar.js`); the arrows do not stick. The panel is not
   rebuilt while the size changes (the slider's value is not part of what decides that), so the slider keeps the pointer and the keyboard focus. **The bar always has to fit the picture**, or the Settings
   button, and with it this slider, could not be reached, so `fitBar` in `bar.js` measures the real layout in steps: when the last button would be past the picture's edge the bar's frame
   rate readout leaves (class `bar-tight`); if the buttons still do not fit the whole UI is made smaller than the size chosen, just enough (down to 40%): 400% on an 800 pixel window is

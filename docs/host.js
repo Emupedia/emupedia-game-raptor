@@ -137,6 +137,11 @@ function setStatus(text, isError = false) {
   el.status.textContent = text;
   el.status.classList.toggle('error', isError);
 }
+// The page starts with the loader showing only what it is doing (class loading, style.css), so that its choices do not flash past when a game starts by itself.
+function showLoader() {
+  el.loader.classList.remove('loading');
+  if (el.status.textContent === 'Loading…') setStatus('');
+}
 
 // ---- game data ------------------------------------------------------------------
 let known = new Map();        // files already kept in this browser: a later pick adds to them
@@ -1758,21 +1763,29 @@ addEventListener('drop', (e) => e.preventDefault());
   el.playShareware.addEventListener('click', playShareware);
   // ?shareware starts the bundled shareware game at once (no click: handy for tests; sound then waits for
   // the first key press, as always).
-  if (shareware && query.has('shareware')) { await playShareware(); return; }
+  if (shareware && query.has('shareware')) { await playShareware(); if (el.stage.hidden) showLoader(); return; }
 
   known = stored;
   const missing = missingFiles(stored);
   if (!missing.length) { await boot(stored); return; }
   // Data kept by an earlier visit that is not complete (for instance only the .GLB files were picked):
   // say what to add rather than starting a game that quits at once.
-  if ([...stored.keys()].some((n) => n.endsWith('.GLB'))) setStatus(incompleteMessage(missing), true);
+  const partial = [...stored.keys()].some((n) => n.endsWith('.GLB'));
+  if (partial) setStatus(incompleteMessage(missing), true);
 
+  // Nothing of the player's own: whatever game there is starts by itself, and the loader (the choices and the file picker) only appears when there is none to start, when files
+  // picked before are not complete, or when it is asked for (?manual, which Use my own game files reloads to).
+  const manual = query.has('manual');
   const devNames = await probeDevServer();
   if (devNames) {
     el.devLoad.hidden = false;
     el.devLoad.addEventListener('click', async () => acceptFiles(await loadFromDevServer(devNames)));
-    // The dev server only exists on a developer's machine, and it only offers files when it has been given a
-    // game folder: start from them without asking, unless the picker is wanted (?manual).
-    if (!query.has('manual')) acceptFiles(await loadFromDevServer(devNames));
   }
-})();
+  if (!manual && !partial) {
+    // the dev server only exists on a developer's machine, and only offers files when it has been given a game folder; else the shareware game that comes with the page
+    if (devNames) await acceptFiles(await loadFromDevServer(devNames));
+    else if (shareware) await playShareware();
+    if (!el.stage.hidden) return;                       // the game is running (or says why it stopped)
+  }
+  showLoader();
+})().catch((e) => { setStatus(`Could not start: ${(e && e.message) || e}`, true); showLoader(); });
