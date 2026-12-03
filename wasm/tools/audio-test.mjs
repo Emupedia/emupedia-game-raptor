@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Offline test bench for the audio engine (wasm/platform/audio): builds the
-// Nuked OPL2 Lite and Nuked OPL3 emulators plus skynettx/raptor's older copy of Nuked OPL3, the port's own OPL2 model and the
+// Nuked OPL2 Lite and Nuked OPL3 emulators, the port's own OPL2 model and the
 // TinySoundFont synth (when a SoundFont is given), the MUS sequencer and the sample mixer for Node, then
 //   - checks each chip as driven here against known facts (pitch, multiplier, level,
 //     envelope), which also guards the register map and output scaling, that the
@@ -42,7 +42,7 @@ const exported = ['malloc', 'free', 'ae_init', 'ae_set_rate', 'ae_set_genmidi', 
   'ae_set_mus_rate', 'ae_sfx_priority_mode', 'ae_test_opl_reg', 'ae_set_chip', 'ae_get_chip', 'ae_set_soundfont', 'ae_soundfont_loaded', 'ae_test_opl_reset', 'ae_test_opl_write', 'ae_test_opl_mono'].map((n) => `_${n}`).join(',');
 await new Promise((resolve, reject) => {
   const p = spawn(emcc, [
-    'wasm/platform/audio/nuked-opl2-lite/opl2.c', 'wasm/platform/audio/nuked-opl3/opl3.c', 'wasm/platform/audio/own-opl2/own_opl2.c', 'wasm/platform/audio/skynettx-opl3/sk_opl3.c',
+    'wasm/platform/audio/nuked-opl2-lite/opl2.c', 'wasm/platform/audio/nuked-opl3/opl3.c', 'wasm/platform/audio/own-opl2/own_opl2.c',
     'wasm/platform/audio/tinysoundfont/tsf_synth.c', 'wasm/platform/audio/audio_engine.c', '-O2', '-o', path.join(buildDir, 'audio.js'),
     '-sMODULARIZE=1', '-sEXPORT_NAME=createAudio', '-sENVIRONMENT=node', '-sALLOW_MEMORY_GROWTH=1',
     `-sEXPORTED_FUNCTIONS=${exported}`, '-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF32',
@@ -212,8 +212,8 @@ function simpleTone({ fnum, block, mult = 1, carrierWave = 0, modTL = 63, fb = 0
   w(0xA0, fnum & 255); w(0xB0, 0x20 | (block << 2) | (fnum >> 8));
 }
 
-const CHIPS = [{ kind: 0, name: 'OPL2 Lite' }, { kind: 1, name: 'OPL3' }, { kind: 2, name: 'own model' },
-  { kind: 3, name: 'OPL3 (skynettx)' }, { kind: 4, name: 'SoundFont' }];   // index = kind
+const CHIPS = [{ kind: 0, name: 'OPL2 Lite' }, { kind: 1, name: 'OPL3' }, { kind: 2, name: 'own model' }, { kind: 4, name: 'SoundFont' }];
+const chipName = (kind) => CHIPS.find((c) => c.kind === kind).name;
 const OPL_CHIPS = CHIPS.filter((c) => c.kind !== 4);          // the ones driven by OPL registers
 const ACTIVE = sfLoaded ? CHIPS : OPL_CHIPS;                  // the ones that can play a song here
 function chipChecks({ kind, name }) {
@@ -280,7 +280,7 @@ console.log('\n== the chips against each other');
     check(Math.abs(dB) < 1.0, `${c.name} is as loud as OPL2 Lite for the same tone`, `${dB.toFixed(2)} dB`);
   }
 
-  for (const [from, to] of [[0, 1], [1, 0], [0, 2], [2, 0], [1, 2], [2, 1], [0, 3], [3, 0], [1, 3], [3, 2]]) {
+  for (const [from, to] of [[0, 1], [1, 0], [0, 2], [2, 0], [1, 2], [2, 1]]) {
     tone(from); oplSamples(12000);
     const before = rms(oplSamples(8192));
     A._ae_set_chip(to);
@@ -289,16 +289,18 @@ console.log('\n== the chips against each other');
     const after = oplSamples(32768);
     const hz = dominant(after, 49716, 4096);
     const dd = 20 * Math.log10(rms(after.subarray(4096)) / before);
-    check(Math.abs(hz - 440) < 3 && Math.abs(dd) < 1.0, `switching ${CHIPS[from].name} -> ${CHIPS[to].name} keeps the sounding note`, `${hz.toFixed(1)} Hz, ${dd.toFixed(2)} dB`);
+    check(Math.abs(hz - 440) < 3 && Math.abs(dd) < 1.0, `switching ${chipName(from)} -> ${chipName(to)} keeps the sounding note`, `${hz.toFixed(1)} Hz, ${dd.toFixed(2)} dB`);
   }
 
   tone(0);
-  for (let i = 0; i < 300; i++) { A._ae_set_chip(i % 4); oplSamples(97); }
-  check(A._ae_get_chip() === 3 && peak(oplSamples(4096)) > 0.01, 'switching 300 times while rendering completes and leaves the note sounding');
+  for (let i = 0; i < 300; i++) { A._ae_set_chip(i % 3); oplSamples(97); }
+  check(A._ae_get_chip() === 2 && peak(oplSamples(4096)) > 0.01, 'switching 300 times while rendering completes and leaves the note sounding');
   A._ae_set_chip(2); A._ae_init();
   check(A._ae_get_chip() === 2, 'the chosen chip survives ae_init');
   A._ae_set_chip(7);
   check(A._ae_get_chip() === 0, 'an unknown chip number selects OPL2 Lite');
+  A._ae_set_chip(3);
+  check(A._ae_get_chip() === 0, 'the number of the removed chip (3) selects OPL2 Lite too');
   A._ae_set_rate(44100);
 }
 
@@ -618,7 +620,8 @@ console.log('\n== the chips on real songs');
   };
   const half = (a) => a.subarray(a.length >> 1);
   for (const name of ['MAINMENU_MUS', 'RAP1_MUS', 'RAP3_MUS']) {
-    const rendered = ACTIVE.map((c) => play(name, c.kind));
+    const rendered = {};                                       // by chip number
+    for (const c of ACTIVE) rendered[c.kind] = play(name, c.kind);
     for (const c of ACTIVE.slice(1)) {
       const dB = 20 * Math.log10(rms(rendered[c.kind]) / rms(rendered[0]));
       // The OPL emulations agree closely; a General MIDI font is a different instrument set, so it only has to be
@@ -627,12 +630,12 @@ console.log('\n== the chips on real songs');
       check(Math.abs(dB) < tol && peak(rendered[0]) > 0.05 && peak(rendered[c.kind]) > 0.05 && peak(rendered[c.kind]) <= 1.0, `${name.padEnd(13)} ${c.name} is ${c.kind === 4 ? 'in the same ballpark as' : 'about as loud as'} OPL2 Lite`, `${dB.toFixed(2)} dB, peaks ${peak(rendered[0]).toFixed(2)} / ${peak(rendered[c.kind]).toFixed(2)}`);
     }
   }
-  const pairs = [[0, 1], [1, 2], [2, 3], [3, 0], ...(sfLoaded ? [[0, 4], [4, 2], [3, 4], [4, 0]] : [])];
+  const pairs = [[0, 1], [1, 2], [2, 0], ...(sfLoaded ? [[0, 4], [4, 2], [1, 4], [4, 0]] : [])];
   for (const [from, to] of pairs) {
     const ref = play('RAP3_MUS', to);
     const sw = play('RAP3_MUS', from, secs / 2, to);
     const dd = 20 * Math.log10(rms(half(sw)) / rms(half(ref)));
-    check(peak(half(sw)) > 0.05 && Math.abs(dd) < 2.0, `RAP3_MUS keeps playing after a switch ${CHIPS[from].name} -> ${CHIPS[to].name} mid-song`, `second half ${dd.toFixed(2)} dB from ${CHIPS[to].name} alone`);
+    check(peak(half(sw)) > 0.05 && Math.abs(dd) < 2.0, `RAP3_MUS keeps playing after a switch ${chipName(from)} -> ${chipName(to)} mid-song`, `second half ${dd.toFixed(2)} dB from ${chipName(to)} alone`);
   }
   A._ae_set_chip(0);
 }

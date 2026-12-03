@@ -24,8 +24,7 @@ void ae_set_mus_rate(int hz);           /* music service ticks per second: DMX_I
 #define AE_CHIP_OPL2 0                  /* Nuked OPL2 Lite (YM3812) */
 #define AE_CHIP_OPL3 1                  /* Nuked OPL3 (YMF262 in OPL2 mode) */
 #define AE_CHIP_OWN  2                  /* the floating-point OPL2 model written for this port */
-#define AE_CHIP_SKOPL3 3                /* skynettx/raptor's copy of Nuked OPL3 (an older revision) */
-#define AE_CHIP_TSF  4                  /* General MIDI SoundFont synth (TinySoundFont), needs ae_set_soundfont */
+#define AE_CHIP_TSF  4                  /* General MIDI SoundFont synth (TinySoundFont), needs ae_set_soundfont (3 was a removed chip) */
 int  ae_set_chip(int kind);             /* 1 = now playing, 0 = refused (no SoundFont loaded) */
 int  ae_get_chip(void);
 int  ae_set_soundfont(const unsigned char *data, int len);      /* 1 = usable .sf2; copied */

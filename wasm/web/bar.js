@@ -1,9 +1,9 @@
-// The bar over the bottom of the picture, and its settings panel.
+// The bar over an edge of the picture (the bottom one unless Bar position says otherwise), and its settings panel.
 //
 // The bar is in index.html: icon buttons for what is used all the time (capture the mouse, widescreen filler, shape, sub-pixel scroll, sound and volume,
 // fullscreen) and a gear that opens the settings panel.  This file does the two things the markup cannot:
 //
-//   * it shows and hides the bar: it comes when the pointer is near the bottom edge of the picture (or a finger touches it, or a button of
+//   * it shows and hides the bar: it comes when the pointer is near its edge of the picture (or a finger touches it, or a button of
 //     it has the keyboard focus) and goes a few seconds after the pointer leaves it, unless the panel is open, the pointer is on the bar or
 //     "Keep game bar visible" is on (the choice is kept in this browser).  While the mouse is captured it stays away.
 //   * it builds the settings panel from the page's own controls: the dropdowns of #settings-model (Scaler, Scale, Renderer, Scanlines,
@@ -68,14 +68,16 @@ applyUi();
 function fitBar() {
   const fr = frame.getBoundingClientRect();
   if (!fr.width) return;                                        // (the picture is not on the page yet)
-  const over = () => $('#b-full').getBoundingClientRect().right > frame.getBoundingClientRect().right - 1;
+  const side = bar.dataset.pos === 'left' || bar.dataset.pos === 'right';        // a column: it is the height that has to fit
+  const lastEnd = () => { const b = $('#b-full').getBoundingClientRect(); return side ? b.bottom : b.right; };
+  const over = () => lastEnd() > (side ? frame.getBoundingClientRect().bottom : frame.getBoundingClientRect().right) - 1;
   uiEff = uiNow();
   frame.style.setProperty('--ui', String(uiEff));
   bar.classList.remove('bar-tight');
   if (over()) bar.classList.add('bar-tight');
   for (let i = 0; i < 4 && over() && uiEff > 0.4; i++) {        // (the sizes are not all exactly in proportion: a few steps)
-    const need = $('#b-full').getBoundingClientRect().right - fr.left + 8 * uiEff;     // the width the bar needs: to the last button and its padding
-    uiEff = Math.max(0.4, Math.floor(100 * Math.min(uiEff * 0.99, uiEff * fr.width / need)) / 100);
+    const need = lastEnd() - (side ? fr.top : fr.left) + 8 * uiEff;               // the length the bar needs: to the last button and its padding
+    uiEff = Math.max(0.4, Math.floor(100 * Math.min(uiEff * 0.99, uiEff * (side ? fr.height : fr.width) / need)) / 100);
     frame.style.setProperty('--ui', String(uiEff));
   }
   if (panelOpen()) fitPanel();
@@ -142,7 +144,7 @@ function emupediaSite() {
   }
 }
 
-// ---- the volume slider of the bar: vertical (it opens straight up from the sound button, the default) or horizontal (it opens at the left of the button) -------------------------
+// ---- the volume slider of the bar: vertical (it stands on the sound button, the default; it hangs under it with the bar at the top) or horizontal (beside the button) -------------
 const VOL_KEY = 'raptor.volvert';
 let volVertical = store.get(VOL_KEY) !== '0';
 const volGroup = document.querySelector('.vol-group');
@@ -152,6 +154,109 @@ applyVolDirection();
 // ---- showing and hiding the bar ------------------------------------------------------------------------------------------
 let timer = 0, locked = false, dragging = false, overBar = false;
 const panelOpen = () => !panel.hidden && !panel.classList.contains('closing');       // (a panel that is fading out is closed)
+
+// Where the bar is (User Interface, Bar position, raptor.barpos): along the bottom (the default) or the top of the picture, or a column of the same buttons down its left or
+// right side.  What the bar opens (the bubbles, the volume slider, the settings) opens toward the picture (style.css, the data-pos of the bar).
+const POS_KEY = 'raptor.barpos', POSITIONS = ['bottom', 'top', 'left', 'right'];
+const posSelect = $('#barpos');
+let barPos = POSITIONS.includes(store.get(POS_KEY)) ? store.get(POS_KEY) : 'bottom';
+posSelect.value = barPos;
+bar.dataset.pos = barPos;
+frame.dataset.barpos = barPos;                          // (the FPS counter and the toast keep clear of the bar: style.css)
+const sideBar = () => barPos === 'left' || barPos === 'right';
+
+// The minimal game bar (User Interface): instead of the bar, a single icon (the Emupedia logo, #b-mini) in one of the corners of the picture (Minimal bar corner,
+// raptor.barcorner), which appears only when the pointer comes near it (not anywhere along an edge, which playing reaches all the time).  A click on it opens the bar where
+// Bar position puts it; the bar hides when the pointer has left it, as it always does, and the icon is there again.
+const MINI_KEY = 'raptor.barmin';
+let barMini = store.get(MINI_KEY) === '1';
+let barOpen = false;                                    // minimal, and the bar is open
+const closedMini = () => barMini && !barOpen;
+const OPEN_MS = 5000;                                   // after the icon opens the bar, which may be across the picture: time to get to it
+const mini = $('#b-mini'), miniHelp = mini.querySelector('.tip-help');
+const MINI_HELP = miniHelp.textContent;
+const CORNER_KEY = 'raptor.barcorner', CORNERS = ['bl', 'br', 'tl', 'tr'];
+let barCorner = CORNERS.includes(store.get(CORNER_KEY)) ? store.get(CORNER_KEY) : 'bl';
+const cornerSelect = $('#barcorner');
+cornerSelect.value = barCorner;
+let miniTimer = 0;
+function showMini(ms = SHOW_MS) {
+  if (locked) return;
+  clearTimeout(miniTimer);
+  mini.classList.remove('mini-hidden');
+  miniTimer = setTimeout(hideMini, ms);
+}
+function hideMini() {
+  if (!closedMini()) { mini.classList.add('mini-hidden'); return; }
+  if (pinned) return;
+  if (hinting() || mini.matches(':hover') || mini.matches(':focus-visible')) { clearTimeout(miniTimer); miniTimer = setTimeout(hideMini, 500); return; }
+  mini.classList.add('mini-hidden');
+}
+function applyMini() {                                  // after a change of the mode, the corner or the state of the bar
+  mini.hidden = !barMini;
+  mini.dataset.corner = barCorner;
+  frame.dataset.mini = barMini ? barCorner : '';        // (the same for the icon's corner)
+  cornerSelect.disabled = !barMini;                     // greyed in the settings while the bar is not minimal
+  if (closedMini() && !stage.hidden && !locked) {
+    bar.classList.add('bar-hidden');
+    setOverBar(false);
+    if (pinned) { clearTimeout(miniTimer); mini.classList.remove('mini-hidden'); }
+  } else {
+    clearTimeout(miniTimer);
+    mini.classList.add('mini-hidden');
+  }
+}
+function openBar() {
+  barOpen = true;
+  applyMini();
+  fitBar();
+  show(OPEN_MS);
+}
+// A little first-time lesson: when the game starts with the minimal bar, the icon shows with its bubble saying what a click does, for some moments; every start until the icon
+// has been clicked once (raptor.barhint).  The icon stays while it shows, and the bubble shows on a touch screen too, which has no other bubbles.
+const HINT_KEY = 'raptor.barhint', HINT_MS = 7000;
+let hintTimer = 0;
+const hinting = () => mini.classList.contains('show-tip');
+function startHint() {
+  if (!closedMini() || store.get(HINT_KEY) === '1' || locked) return;
+  mini.classList.add('show-tip');
+  miniHelp.textContent = 'Click or tap here for the settings and more options.';
+  showMini();
+  requestAnimationFrame(() => placeBarTip(mini));
+  hintTimer = setTimeout(endHint, HINT_MS);
+}
+function endHint() {
+  if (!hinting()) return;
+  clearTimeout(hintTimer);
+  mini.classList.remove('show-tip');
+  miniHelp.textContent = MINI_HELP;
+}
+mini.addEventListener('click', (e) => {
+  store.set(HINT_KEY, '1');                             // they know now: no more first-time hint
+  endHint();
+  openBar();
+  if (e.detail) canvas.focus({ preventScroll: true });  // a click: the game keeps the keys
+  else $('#b-settings').focus();                        // the keyboard: on into the bar
+});
+mini.addEventListener('pointerover', () => placeBarTip(mini));
+mini.addEventListener('focus', () => { showMini(); placeBarTip(mini); });
+posSelect.addEventListener('change', () => {
+  if (!POSITIONS.includes(posSelect.value)) return;
+  barPos = posSelect.value;
+  store.set(POS_KEY, barPos);
+  bar.dataset.pos = barPos;
+  frame.dataset.barpos = barPos;
+  setOverBar(false);
+  fitBar();
+  if (panelOpen()) fitPanel();
+  show();
+});
+cornerSelect.addEventListener('change', () => {
+  if (!CORNERS.includes(cornerSelect.value)) return;
+  barCorner = cornerSelect.value;
+  store.set(CORNER_KEY, barCorner);
+  applyMini();
+});
 
 // The pointer is on the bar (anywhere in its rectangle, the gaps between the buttons too, which take no mouse events): the mouse cursor, which the
 // game's picture hides because the game draws its own, is shown there (the class bar-cursor of the frame, see style.css), and the bar stays while it is.
@@ -164,38 +269,50 @@ function setOverBar(on) {
 function hide() {
   // (the pointer on a button of the bar, the panel or the keyboard in them keep it; :hover is on the bar while it is on one of them, though the bar
   // itself takes no mouse events; a look again in half a second, as nothing tells us when it leaves)
-  if (pinned) return;
+  if (pinned && !(barMini && barOpen)) return;          // a bar kept visible stays; a minimal one that was opened closes again, leaving the icon
   if (dragging || overBar || panelOpen() || bar.matches(':focus-within') || bar.matches(':hover')) { clearTimeout(timer); timer = setTimeout(hide, 500); return; }
   bar.classList.add('bar-hidden');
+  if (barMini && barOpen) { barOpen = false; applyMini(); }
 }
 function show(ms = SHOW_MS) {
+  if (closedMini()) { showMini(ms); return; }           // minimal and closed: what shows is the icon
   clearTimeout(timer);
   bar.classList.remove('bar-hidden');
   timer = setTimeout(hide, ms);
 }
 function applyPin() {
+  if (closedMini()) { if (pinned) applyMini(); else showMini(); return; }
   if (pinned) { clearTimeout(timer); bar.classList.remove('bar-hidden'); } else show();
 }
 
-bar.addEventListener('focusin', () => show());
+bar.addEventListener('focusin', () => { if (closedMini()) openBar(); else show(); });     // (the keyboard came to a button of the bar)
 bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget)) show(); });
 $('#volume').addEventListener('pointerdown', () => { dragging = true; });
 addEventListener('pointerup', () => { if (dragging) { dragging = false; show(); } }, true);
 
-// the pointer near the bottom edge of the picture; a finger or a pen anywhere on it
+// the pointer near the edge of the picture the bar is on (or, minimal and closed, near the icon's corner); a finger or a pen anywhere on it
 addEventListener('pointermove', (e) => {
   if (locked || stage.hidden) { setOverBar(false); return; }
   const r = frame.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { setOverBar(false); return; }
-  setOverBar(r.bottom - e.clientY <= bar.offsetHeight);
-  if (r.bottom - e.clientY <= bar.offsetHeight + 4) show();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (closedMini()) {                                   // (offsets: they are not moved by the fading of the icon)
+    setOverBar(false);
+    const w = mini.offsetWidth, h = mini.offsetHeight;
+    if (x >= mini.offsetLeft - w && x <= mini.offsetLeft + 2 * w && y >= mini.offsetTop - h && y <= mini.offsetTop + 2 * h) showMini();
+    return;
+  }
+  const away = barPos === 'top' ? y : barPos === 'left' ? x : barPos === 'right' ? r.width - x : r.height - y;      // from the edge the bar is on
+  const thick = sideBar() ? bar.offsetWidth : bar.offsetHeight;
+  setOverBar(away <= thick);
+  if (away <= thick + 4) show();
 }, { passive: true });
 frame.addEventListener('pointerleave', () => setOverBar(false));
 frame.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !locked) show(); }, { passive: true });
 
 document.addEventListener('pointerlockchange', () => {
   locked = !!document.pointerLockElement;
-  if (locked) { setOverBar(false); closePanel(false); clearTimeout(timer); bar.classList.add('bar-hidden'); } else show();
+  if (locked) { setOverBar(false); closePanel(false); endHint(); clearTimeout(timer); barOpen = false; bar.classList.add('bar-hidden'); applyMini(); } else { applyMini(); show(); }
 });
 document.addEventListener('fullscreenchange', () => { show(); syncFullscreenTip(); if (panelOpen()) fitPanel(); });
 // the bubble of the fullscreen button says what a click does now
@@ -208,9 +325,12 @@ function syncFullscreenTip() {
     ? 'Back to the page. In Chromium Esc goes to the game, so hold it to leave fullscreen too.'
     : 'Shows the game over the whole screen, with this bar. In Chromium Esc then goes to the game (it asks whether to abort a mission): hold it to leave fullscreen.';
 }
-new MutationObserver(() => { if (!stage.hidden) show(); }).observe(stage, { attributes: true, attributeFilter: ['hidden'] });
-if (!stage.hidden) show();
-bar.classList.toggle('bar-hidden', !pinned && stage.hidden);
+let started = false;
+const onGameShown = () => { applyMini(); show(); if (!started) { started = true; startHint(); } };
+new MutationObserver(() => { if (!stage.hidden) onGameShown(); }).observe(stage, { attributes: true, attributeFilter: ['hidden'] });
+bar.classList.toggle('bar-hidden', barMini || (!pinned && stage.hidden));
+applyMini();
+if (!stage.hidden) onGameShown();
 
 // ---- the settings panel --------------------------------------------------------------------------------------------------
 const SELECTS = ['#game', '#controls', '#sound', '#video', '#interface'];   // the sections of the first list (Game: Delta Sector, with Cheats, Easter eggs and Saved Data inside; Controls; Sound; Video: the scaler and what goes with it; User Interface); How to play and About follow
@@ -711,10 +831,17 @@ function describeInterface(d) {
   });
   d.push({
     kind: 'toggle', label: 'Vertical volume slider', value: volVertical ? 'On' : 'Off',
-    help: 'On: the volume slider of the bar opens straight up from the sound button. Off: it opens lying down, at the left of the button. Kept in this browser, and in Export data.',
+    help: 'On: the volume slider of the bar stands upright, opening from the sound button (upwards; downwards with the bar at the top). Off: it opens lying down beside the button. Kept in this browser, and in Export data.',
     act: () => { volVertical = !volVertical; store.set(VOL_KEY, volVertical ? '1' : '0'); applyVolDirection(); render(); },
   });
-  d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar stays over the bottom of the picture. Off: it shows when the pointer is near the bottom edge and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
+  d.push(selectRow(posSelect));
+  d.push({
+    kind: 'toggle', label: 'Minimal game bar', value: barMini ? 'On' : 'Off',
+    help: 'On: instead of the bar, a single icon (the Emupedia logo) shows in a corner, when the pointer comes near it; a click on it opens the bar where Bar position puts it. The bar stays while these settings are open. Kept in this browser, and in Export data.',
+    act: () => { barMini = !barMini; barOpen = barMini; store.set(MINI_KEY, barMini ? '1' : '0'); applyMini(); show(); render(); },       // (open now, as the settings are on it: it closes once they are)
+  });
+  d.push(selectRow(cornerSelect));
+  d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar (or, minimal, its icon) stays over the picture. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   return d;
 }
 // the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the SoundFont choice
@@ -995,6 +1122,9 @@ const ICON = {
   bomb: '<circle cx="10.5" cy="14" r="6.5"/><path d="M15 9.5c1-1.2 1.3-2.5 3-3M19.5 3.5l-1 2M21 6.5l-2-.5M17 3.5l.5 2"/>',
   reset: '<path d="M4 4v6h6M4.5 13a8 8 0 1 0 2-7.5L4 10"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
+  minibar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="6" y="13" width="4" height="4" rx="1"/>',
+  corner: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="5.5" y="14.5" width="4" height="4" rx="1"/>',
+  dock: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 15.5h18M7 18h.01M11 18h.01"/>',
 };
 // which icon goes with which row, by its label (a row can also name its own with `icon`); the rows of a choice (a tick), the lists of pilots and the texts have none
 const ICON_OF = {
@@ -1006,7 +1136,7 @@ const ICON_OF = {
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Version': 'tag', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake', 'Secret enemies': 'ghost', 'Taiwan edition': 'globe',
   'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
-  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'UI Scale': 'expand', 'Keep game bar visible': 'pin',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner','Keep game bar visible': 'pin',
   'About Raptor: Call of the Shadows': 'jet', 'About Emupedia': 'emupedia', 'How to play': 'book',
 };
 function iconNode(item) {
@@ -1171,23 +1301,36 @@ function placeBarTip(btn) {
   const tip = btn.querySelector('.tip');
   if (!tip) return;
   const M = 8, fr = frame.getBoundingClientRect();
-  if (btn.closest('.vol-group') && volVertical) {                                                 // the sound button: its bubble is at the left of the button (style.css), as wide as the room there is
-    tip.style.left = ''; tip.style.maxHeight = ''; tip.style.overflow = '';
+  const where = btn === mini ? (barCorner[0] === 't' ? 'below' : 'above') : { bottom: 'above', top: 'below', left: 'right', right: 'left' }[barPos];
+  if (btn.closest('.vol-group') && volVertical && !sideBar()) {                                    // the sound button: its bubble is at the left of the button (style.css), as wide as the room there is
+    tip.style.left = ''; tip.style.top = ''; tip.style.maxHeight = ''; tip.style.overflow = '';
     tip.style.maxWidth = `${Math.max(120, Math.min(280 * uiEff, btn.getBoundingClientRect().left - fr.left - 2 * M - 10 * uiEff))}px`;
     return;
   }
-  tip.style.maxHeight = ''; tip.style.overflow = '';
+  tip.style.maxHeight = ''; tip.style.overflow = ''; tip.style.left = ''; tip.style.top = '';
+  if (where === 'right' || where === 'left') {                                                       // a column of buttons: beside the button, level with it, inside the picture
+    const br = bar.getBoundingClientRect();
+    tip.style.maxWidth = `${Math.max(120, Math.min(280 * uiEff, fr.width - br.width - 2 * M - 10 * uiEff))}px`;
+    const b = btn.getBoundingClientRect(), h = tip.offsetHeight;
+    // (the horizontal volume slider opens beside the sound button: its bubble goes under it)
+    const wanted = btn.closest('.vol-group') && !volVertical ? b.bottom + 4 : b.top + b.height / 2 - h / 2;
+    const top = Math.max(fr.top + M, Math.min(wanted, fr.bottom - h - M));
+    tip.style.top = `${top - b.top}px`;
+    tip.style.transformOrigin = where === 'right' ? '0 50%' : '100% 50%';
+    return;
+  }
   tip.style.maxWidth = `${Math.min(280 * uiEff, fr.width - 2 * M)}px`;
   tip.style.left = '0px';
   const b = btn.getBoundingClientRect();
   // a text taller than the room above the button (a long bubble at a large UI Scale in a small window): as wide as the picture, then cut off at its top edge
-  const room = b.top - fr.top - M - parseFloat(getComputedStyle(tip).marginBottom || '0');
+  const margin = parseFloat(getComputedStyle(tip)[where === 'below' ? 'marginTop' : 'marginBottom'] || '0');
+  const room = where === 'below' ? fr.bottom - b.bottom - M - margin : b.top - fr.top - M - margin;
   if (tip.offsetHeight > room) tip.style.maxWidth = `${fr.width - 2 * M}px`;
   if (tip.offsetHeight > room) { tip.style.maxHeight = `${Math.max(0, room)}px`; tip.style.overflow = 'hidden'; }
   const w = tip.offsetWidth;
   const left = Math.max(fr.left + M, Math.min(b.left, fr.right - M - w));          // where its left edge goes, in the page
   tip.style.left = `${left - b.left}px`;
-  tip.style.transformOrigin = `${b.left + b.width / 2 - left}px 100%`;             // it grows from above the button
+  tip.style.transformOrigin = `${b.left + b.width / 2 - left}px ${where === 'below' ? '0' : '100%'}`;     // it grows from the button
 }
 bar.addEventListener('pointerover', (e) => { const b = e.target.closest && e.target.closest('.bb'); if (b) placeBarTip(b); });
 bar.addEventListener('focusin', (e) => { const b = e.target.closest && e.target.closest('.bb'); if (b) placeBarTip(b); });
@@ -1212,10 +1355,12 @@ function placeRowTip(row) {
   const br = bar.getBoundingClientRect(), fr = frame.getBoundingClientRect(), pr = panel.getBoundingClientRect(), rr = row.getBoundingClientRect();
   bubble.style.maxWidth = ''; bubble.style.maxHeight = ''; bubble.style.overflow = '';
   let w = bubble.offsetWidth, h = bubble.offsetHeight;
-  const floor = Math.min(fr.bottom, br.top);                              // the bubbles stay above the bar
-  const roomLeft = pr.left - fr.left - M - GAP, roomRight = fr.right - pr.right - M - GAP, availH = floor - fr.top - 2 * M;
-  const clampY = (y, hh) => Math.max(fr.top + M, Math.min(y, floor - hh - M));
-  const clampX = (x, ww) => Math.max(fr.left + M, Math.min(x, fr.right - ww - M));
+  const ceil = barPos === 'top' ? Math.max(fr.top, br.bottom) : fr.top;   // the bubbles stay clear of the bar, whichever edge of the picture it is on
+  const floor = barPos === 'bottom' ? Math.min(fr.bottom, br.top) : fr.bottom;
+  const leftEdge = barPos === 'left' ? Math.max(fr.left, br.right) : fr.left, rightEdge = barPos === 'right' ? Math.min(fr.right, br.left) : fr.right;
+  const roomLeft = pr.left - leftEdge - M - GAP, roomRight = rightEdge - pr.right - M - GAP, availH = floor - ceil - 2 * M;
+  const clampY = (y, hh) => Math.max(ceil + M, Math.min(y, floor - hh - M));
+  const clampX = (x, ww) => Math.max(leftEdge + M, Math.min(x, rightEdge - ww - M));
   const widen = (maxW) => { bubble.style.maxWidth = `${maxW}px`; w = bubble.offsetWidth; h = bubble.offsetHeight; };
   // taller than the picture (a long text in a low picture): as wide as the room there is makes it lower, and what still does not fit is cut off at the picture
   const lower = (maxW) => {
@@ -1234,7 +1379,8 @@ function placeRowTip(row) {
     widen(Math.max(120, fr.width - 2 * M));
     lower(fr.width - 2 * M);
     left = clampX(rr.left, w);
-    top = clampY(Math.min(pr.top, floor) - GAP - h, h);                   // above the panel, and above the bar when the panel is below the picture
+    top = barPos === 'top' ? clampY(Math.max(pr.bottom, ceil) + GAP, h)    // below the panel when the bar is at the top
+      : clampY(Math.min(pr.top, floor) - GAP - h, h);                     // above the panel, and above the bar when the panel is below the picture
   }
   bubble.style.left = `${clampX(left, w) - br.left}px`;
   bubble.style.top = `${top - br.top}px`;
@@ -1259,6 +1405,12 @@ panel.addEventListener('focusout', hideTip);
 panel.addEventListener('scroll', hideTip, { passive: true });
 
 function fitPanel() {
+  if (sideBar()) {                                      // beside the column of buttons: the room it leaves, and the picture's whole height
+    panel.style.setProperty('--pop-w', `${Math.max(160, frame.clientWidth - bar.offsetWidth - 16)}px`);
+    panel.style.setProperty('--pop-h', `${Math.max(120, frame.clientHeight - 16)}px`);
+    return;
+  }
+  panel.style.removeProperty('--pop-w');
   panel.style.setProperty('--pop-h', `${Math.max(120, frame.clientHeight - bar.offsetHeight - 16)}px`);
 }
 let closeTimer = 0;
