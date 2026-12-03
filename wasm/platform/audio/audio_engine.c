@@ -8,10 +8,9 @@
 #include "nuked-opl2-lite/opl2.h"
 #include "nuked-opl3/opl3.h"
 #include "own-opl2/own_opl2.h"
-#include "skynettx-opl3/sk_opl3.h"
 #include "tinysoundfont/tsf_synth.h"
 
-/* Five synthesisers can play the music, one at a time (ae_set_chip), so they can be compared
+/* Four synthesisers can play the music, one at a time (ae_set_chip), so they can be compared
  * by ear while a song plays:
  *   AE_CHIP_OPL2  Nuked OPL2 Lite, a YM3812 model: mono, with the chip's lossy output DAC
  *                 (nuked-opl2-lite/NOTICE.md).  One channel at full level is +-0.125 after the
@@ -19,12 +18,10 @@
  *   AE_CHIP_OPL3  Nuked OPL3, a YMF262 model run in its OPL2-compatible mode, which is what a
  *                 Sound Blaster Pro 2 / 16 card was (nuked-opl3/NOTICE.md).
  *   AE_CHIP_OWN   The floating-point OPL2 model written for this port (own-opl2/).
- *   AE_CHIP_SKOPL3 skynettx/raptor's copy of Nuked OPL3, an older revision than AE_CHIP_OPL3
- *                 (skynettx-opl3/NOTICE.md).
  *   AE_CHIP_TSF   Not an OPL chip: a General MIDI SoundFont synthesiser (TinySoundFont) driven
  *                 with the MUS events, as skynettx/raptor plays the music; needs a .sf2 file
  *                 (ae_set_soundfont).
- * The four OPL emulations take the same register writes from the voice driver below.  That
+ * The three OPL emulations take the same register writes from the voice driver below.  That
  * driver keeps running, and keeps its register copy, whichever chip is chosen: with AE_CHIP_TSF
  * the writes are just not sent anywhere, which is what lets a switch back replay them. */
 #define OPL_NATIVE_RATE 49716           /* chip rate: f = fnum * 2^block * mult / 2^20 * 49716 Hz */
@@ -52,9 +49,6 @@ static void chip_poke(unsigned reg, unsigned v)
         break;
     case AE_CHIP_OWN:
         ownopl_write(reg, v);
-        break;
-    case AE_CHIP_SKOPL3:
-        skopl3_write(reg, v);
         break;
     case AE_CHIP_TSF:
         break;                                  /* the SoundFont synth is driven by events, not registers */
@@ -94,8 +88,6 @@ static float chip_sample(void)
         return (float)s[0] * (1.0f / 32768.0f);
     case AE_CHIP_OWN:
         return own_sample();
-    case AE_CHIP_SKOPL3:
-        return skopl3_sample();
     case AE_CHIP_TSF:
         return 0.0f;                            /* stereo, rendered in blocks by ae_render */
     default:
@@ -971,9 +963,6 @@ static void chip_hw_reset(uint32_t rate)
         own_t = 0.0;
         own_step = (double)OWNOPL_RATE / (double)rate;
         break;
-    case AE_CHIP_SKOPL3:
-        skopl3_reset(rate);
-        break;
     case AE_CHIP_TSF:
         tsfs_set_rate((int)rate);
         tsfs_reset();
@@ -1004,7 +993,7 @@ int ae_set_chip(int kind)
 {
     int r, old = chip_kind;
 
-    kind = kind >= AE_CHIP_OPL2 && kind <= AE_CHIP_TSF ? kind : AE_CHIP_OPL2;
+    kind = kind == AE_CHIP_OPL3 || kind == AE_CHIP_OWN || kind == AE_CHIP_TSF ? kind : AE_CHIP_OPL2;
     if (kind == AE_CHIP_TSF && !tsfs_loaded())
         return 0;
     if (kind == chip_kind)
