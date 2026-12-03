@@ -30,18 +30,31 @@ const PIN_KEY = 'raptor.bar';                          // 'pin' = always visible
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* the browser keeps nothing: the choice lasts until the page closes */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* the same */ } },
 };
 let pinned = store.get(PIN_KEY) === 'pin';
 
 // The UI Scale of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep game bar visible).  style.css measures them
-// all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  Kept in
-// this browser under raptor.ui, so Export data has it with the other settings.
-const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 400, UI_STEP = 5, UI_DEFAULT = 150;
+// all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  A choice is
+// kept in this browser under raptor.ui, so Export data has it with the other settings.  While none is made, the size follows the window (autoUi): 100% at 640x400, in
+// proportion to the smaller of the two sides (so 1280x800 gives 200%, 1920x1080 250%), in quarters, never under 75% nor over 300%; it changes with the window, in
+// fullscreen too.  A double-click on the slider forgets the choice and goes back to that.
+const UI_KEY = 'raptor.ui', UI_MIN = 75, UI_MAX = 400, UI_STEP = 1, UI_KEY_STEP = 5;
+// The slider takes any whole percent, but sticks to a quarter (100, 125, 150 ...) when it is dragged to within a few percent of one.  The keyboard's arrows move it by 5 and do
+// not stick, or they could never leave a quarter.
+const UI_SNAP = 25, UI_SNAP_NEAR = 4;
+const snapUi = (v) => { const q = Math.round(v / UI_SNAP) * UI_SNAP; return Math.abs(v - q) <= UI_SNAP_NEAR && q >= UI_MIN && q <= UI_MAX ? q : v; };
+const UI_AUTO_W = 640, UI_AUTO_H = 400, UI_AUTO_STEP = 25, UI_AUTO_MAX = 300;
 const clampUi = (v) => {
   const n = Math.round(Number(v) / UI_STEP) * UI_STEP;
-  return Number.isFinite(n) ? Math.min(UI_MAX, Math.max(UI_MIN, n)) : UI_DEFAULT;
+  return Number.isFinite(n) ? Math.min(UI_MAX, Math.max(UI_MIN, n)) : 100;
 };
-let uiPct = clampUi(store.get(UI_KEY) || UI_DEFAULT);
+const autoUi = () => {
+  const quarters = Math.floor(Math.min(innerWidth / UI_AUTO_W, innerHeight / UI_AUTO_H) * 100 / UI_AUTO_STEP + 1e-9);
+  return clampUi(Math.min(UI_AUTO_MAX, quarters * UI_AUTO_STEP));
+};
+let uiChosen = Number(store.get(UI_KEY)) > 0;                     // (no choice kept, or one that cannot be read: the window decides)
+let uiPct = uiChosen ? clampUi(store.get(UI_KEY)) : autoUi();
 const uiNow = () => uiPct / 100;
 let uiEff = uiNow();                                            // the size in use: the one chosen, or less when the bar would not fit the window (fitBar)
 let uiTimer = 0;                                                // (the slider applies its value a moment after it is let go of)
@@ -70,14 +83,28 @@ function fitBar() {
 new ResizeObserver(fitBar).observe(frame);
 new MutationObserver(fitBar).observe(frame, { attributes: true, attributeFilter: ['data-fps'] });
 new MutationObserver(fitBar).observe($('#stats'), { childList: true, characterData: true, subtree: true });
-function setUi(pct) {
-  uiPct = clampUi(pct);
-  store.set(UI_KEY, String(uiPct));
+function useUi(pct) {
+  uiPct = pct;
   applyUi();
   fitBar();
   hideTip();                                                    // the bubble would be where the row was
   if (panelOpen()) fitPanel();                                  // the panel is as high as the picture lets it be
 }
+function setUi(pct) {                                           // a choice made: kept
+  uiChosen = true;
+  useUi(clampUi(pct));
+  store.set(UI_KEY, String(uiPct));
+}
+function resetUi() {                                            // back to the window's own size
+  uiChosen = false;
+  store.del(UI_KEY);
+  useUi(autoUi());
+}
+addEventListener('resize', () => {                              // (fullscreen too)
+  if (uiChosen || autoUi() === uiPct) return;
+  useUi(autoUi());
+  render(true);                                                 // the rows that show the number, the slider too (its value alone does not make a redraw)
+});
 
 // A range input (the volume of the bar, the UI Scale of the settings) is drawn by the stylesheet, so that its track and thumb follow the UI Scale; the filled part of the
 // track is --p, the share of it in percent, which this keeps: when the slider is dragged or moved with the keys (input events) and when the page sets its value
@@ -679,8 +706,8 @@ function describeInterface(d) {
   const wide = sel('b-wide');                           // the button of the bar: its bubble has the explanation
   if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
   d.push({
-    kind: 'range', label: 'UI Scale', min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiPct, set: setUi,
-    help: 'How large the game bar, its bubbles and these menus are, from 75% to 400% (double-click the slider to go back to 150%). Kept in this browser, and in Export data.',
+    kind: 'range', label: 'UI Scale', min: UI_MIN, max: UI_MAX, step: UI_STEP, keyStep: UI_KEY_STEP, snap: snapUi, get: () => uiPct, set: setUi, reset: resetUi,
+    help: 'How large the game bar, its bubbles and these menus are, from 75% to 400%; the slider sticks to the quarters (100, 125, 150 ...) when it comes near one. Until you choose, it follows the window: 100% at 640×400, more in a larger one. A size you choose is kept in this browser, and in Export data; double-click the slider to follow the window again.',
   });
   d.push({
     kind: 'toggle', label: 'Vertical volume slider', value: volVertical ? 'On' : 'Off',
@@ -1022,14 +1049,31 @@ function node(item) {
     const show = (v) => { input.value = v; value.textContent = `${v}%`; input.setAttribute('aria-valuetext', `${v}%`); };
     show(item.get());
     // while the slider is dragged only the number changes: the panel under the pointer would change size with every step and carry the slider away from the pointer;
-    // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to the default, 150%)
-    input.addEventListener('input', () => { value.textContent = `${input.value}%`; hideTip(); if (item.live) item.set(Number(input.value)); });     // (live: the volume, which changes nothing about the panel)
+    // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to the default, which for the UI Scale is the window's own size)
+    let byKey = false;                                  // (a slider with snap points sticks to them under the pointer, not under the keyboard)
+    input.addEventListener('keydown', (e) => {
+      byKey = true;
+      if (!item.keyStep || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = Number(input.value) + (e.key === 'ArrowRight' ? item.keyStep : -item.keyStep);    // (the input keeps it between min and max)
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+    });
+    input.addEventListener('keyup', () => { byKey = false; });
+    input.addEventListener('blur', () => { byKey = false; });
+    input.addEventListener('input', () => {
+      if (item.snap && !byKey) input.value = item.snap(Number(input.value));
+      value.textContent = `${input.value}%`;
+      hideTip();
+      if (item.live) item.set(Number(input.value));     // (live: the volume, which changes nothing about the panel)
+    });
     input.addEventListener('change', () => {
       if (item.live) return;
       clearTimeout(uiTimer);
       uiTimer = setTimeout(() => { item.set(Number(input.value)); show(item.get()); }, 350);
     });
-    input.addEventListener('dblclick', () => { clearTimeout(uiTimer); item.set(item.dflt === undefined ? UI_DEFAULT : item.dflt); show(item.get()); });
+    input.addEventListener('dblclick', () => { clearTimeout(uiTimer); if (item.reset) item.reset(); else item.set(item.dflt); show(item.get()); });
     const ico = iconNode(item);
     if (ico) row.append(ico);
     if (ico && item.silent) {                          // (the volume: the speaker is crossed out when the sound is off or the slider is at 0, and a click on it switches the sound)
@@ -1259,6 +1303,7 @@ addEventListener('resize', () => { if (panelOpen()) fitPanel(); });
 panel.addEventListener('keydown', (e) => {
   const rows = [...panel.querySelectorAll('.prow, .prange input')].filter((r) => r.getAttribute('aria-disabled') !== 'true');    // (left and right keep their own use on the slider)
   const at = rows.indexOf(document.activeElement);
+  if (document.activeElement.type === 'range' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;       // (the slider moves; without this Left left the view instead)
   if (e.key === 'ArrowDown') rows[(at + 1) % rows.length].focus();
   else if (e.key === 'ArrowUp') rows[(at - 1 + rows.length) % rows.length].focus();
   else if (e.key === 'Home') rows[0].focus();
