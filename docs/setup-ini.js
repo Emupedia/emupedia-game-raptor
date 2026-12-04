@@ -10,7 +10,8 @@ let io = null;
 
 /** host.js: `impl` has text() (the file as a string), write(text) (a promise: the file is changed and kept), reload() (restarts the game),
  * saveNames() (the names of the saved pilots in the game's folder, CHAR0000.FIL ...), saveBytes(name) (one of them), soundfont() (the SoundFont file the
- * browser keeps, or null) and importFiles({ini, saves, soundfont}) (a promise: keeps what an import brought, to be read when the game starts again). */
+ * browser keeps, or null), soundfontName() (its file's name, '' when not known) and importFiles({ini, saves, soundfont}) (a promise: keeps what an import
+ * brought, to be read when the game starts again). */
 export function attach(impl) { io = impl; }
 export const available = () => !!io;
 
@@ -102,11 +103,13 @@ export const saveNames = () => (io ? io.saveNames() : []);
 /** The bytes of one of them. */
 export const saveBytes = (name) => io.saveBytes(name);
 
-/** The SoundFont file (.sf2) the browser keeps for the SoundFont music choice, as bytes, or null when there is none. */
+/** The SoundFont file (.sf2) the browser keeps for the General MIDI music choice, as bytes, or null when there is none. */
 export const soundfont = () => (io ? io.soundfont() : null);
+/** The name of that file, or '' when it is not known. */
+export const soundfontName = () => (io ? io.soundfontName() : '');
 
 /** Keeps what an import brought, for the game that starts next: `ini` the bytes of SETUP.INI, `saves` the saved pilots as {name, bytes} (CHAR0000.FIL ...:
- * the ones with the same name are replaced, the others stay) and `soundfont` the bytes of a .sf2 file.  Rejects when the browser would not keep them. */
+ * the ones with the same name are replaced, the others stay) and `soundfont` a .sf2 file as {name, bytes}.  Rejects when the browser would not keep them. */
 export async function importFiles(parts) {
   if (!io) throw new Error('the game has not started');
   await io.importFiles(parts);

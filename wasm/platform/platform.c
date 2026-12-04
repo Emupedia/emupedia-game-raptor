@@ -580,6 +580,39 @@ void wasm_mouse_event(int kind, int a, int b, int buttons)
         mouse_handler(buttons & 7, mouse_x, mouse_y);
 }
 
+/* The page's touch joystick (wasm/web/touch.js).  The game asks for it once a frame of a mission (IPT_MovePlayer,
+ * patched in by wasm/patches.mjs): while the stick is held, it is the ship's movement, whatever Steer with says.  The
+ * asking is also how the page knows that a mission is being flown: nothing asks while a dialog or the pause is over
+ * it, in a demo, or outside a mission. */
+static int       touch_x, touch_y, touch_on;
+static long long touch_asked_us = -1000000;
+
+EMSCRIPTEN_KEEPALIVE void wasm_touch_stick(int x, int y, int on)      /* pixels a frame, at most what the keys reach */
+{
+    touch_x = clampi(x, -10, 10);
+    touch_y = clampi(y, -8, 8);
+    touch_on = on != 0;
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_touch_playing(void)
+{
+    return vclock_us - touch_asked_us < 250000;
+}
+
+void wasm_touch_frame(void)
+{
+    touch_asked_us = vclock_us;
+}
+
+int wasm_touch_move(int *x, int *y)
+{
+    if (!touch_on)
+        return 0;
+    *x = touch_x;
+    *y = touch_y;
+    return 1;
+}
+
 /* Microseconds until the next unpaused timer service is due (<= 1 s). */
 static long long next_due_us(void)
 {
