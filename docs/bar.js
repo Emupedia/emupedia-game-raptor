@@ -5,7 +5,7 @@
 //
 //   * it shows and hides the bar: it comes when the pointer is near its edge of the picture (or a finger touches it, or a button of
 //     it has the keyboard focus) and goes a few seconds after the pointer leaves it, unless the panel is open, the pointer is on the bar or
-//     "Keep game bar visible" is on (the choice is kept in this browser).  While the mouse is captured it stays away.
+//     "Keep game bar visible" is on (the default; the choice is kept in this browser).  While the mouse is captured it stays away.
 //   * it builds the settings panel from the page's own controls: the dropdowns of #settings-model (Scaler, Scale, Renderer, Scanlines,
 //     Frame rate, Controls, Music) stay what they are, real <select>s that host.js reads and sets, and the panel lists them: a row
 //     for each, the choice it holds on the right, a click opens the list of its choices (greyed ones stay greyed, as in the dropdown) and a
@@ -25,14 +25,14 @@ const $ = (sel) => document.querySelector(sel);
 const frame = $('#frame'), bar = $('#bar'), panel = $('#bar-panel'), gear = $('#b-settings'), stage = $('#stage'), canvas = $('#screen');
 
 const SHOW_MS = 3000;                                  // how long the bar stays after the pointer left it
-const PIN_KEY = 'raptor.bar';                          // 'pin' = always visible
+const PIN_KEY = 'raptor.bar';                          // Keep game bar visible: 'auto' = turned off; nothing kept (the default) or 'pin' = on
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* the browser keeps nothing: the choice lasts until the page closes */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* the same */ } },
 };
-let pinned = store.get(PIN_KEY) === 'pin';
+let pinned = store.get(PIN_KEY) !== 'auto';
 
 // The UI Scale of the bar, its bubbles and the settings panel, in percent (the slider of the settings, before Keep game bar visible).  style.css measures them
 // all in --u, one pixel times the --ui of the frame, which is this number / 100: so the sizes really change, and what the page measures of them stays true.  A choice is
@@ -275,6 +275,7 @@ function hide() {
   if (barMini && barOpen) { barOpen = false; applyMini(); }
 }
 function show(ms = SHOW_MS) {
+  if (locked) return;                                   // captured: it stays away, also when F11 or fullscreen changes meanwhile (a bar kept visible would stay over the game)
   if (closedMini()) { showMini(ms); return; }           // minimal and closed: what shows is the icon
   clearTimeout(timer);
   bar.classList.remove('bar-hidden');
@@ -314,17 +315,29 @@ document.addEventListener('pointerlockchange', () => {
   locked = !!document.pointerLockElement;
   if (locked) { setOverBar(false); closePanel(false); endHint(); clearTimeout(timer); barOpen = false; bar.classList.add('bar-hidden'); applyMini(); } else { applyMini(); show(); }
 });
-document.addEventListener('fullscreenchange', () => { show(); syncFullscreenTip(); if (panelOpen()) fitPanel(); });
+// Fullscreen comes two ways: the page's own (the button below, the Fullscreen API) and the browser's (F11, or its menu), which makes the window the whole screen without telling
+// that API.  The browser's one shows in the media query display-mode: fullscreen, and the frame gets the class browser-full, which style.css treats as it does :fullscreen.  (Not
+// in a frame of another page: there the query speaks of the window the page is part of.)
+const displayFull = matchMedia('(display-mode: fullscreen)');
+function syncBrowserFull() {
+  frame.classList.toggle('browser-full', window === window.top && displayFull.matches && !document.fullscreenElement);
+  syncFullscreenTip();
+}
 // the bubble of the fullscreen button says what a click does now
 function syncFullscreenTip() {
-  const btn = $('#b-full'), on = !!document.fullscreenElement;
+  const btn = $('#b-full'), browser = frame.classList.contains('browser-full'), on = browser || !!document.fullscreenElement;
   const label = on ? 'Exit fullscreen' : 'Fullscreen';
   btn.setAttribute('aria-label', label);
   btn.querySelector('.tip-label').textContent = label;
-  btn.querySelector('.tip-help').textContent = on
-    ? 'Back to the page. In Chromium Esc goes to the game, so hold it to leave fullscreen too.'
-    : 'Shows the game over the whole screen, with this bar. In Chromium Esc then goes to the game (it asks whether to abort a mission): hold it to leave fullscreen.';
+  btn.querySelector('.tip-help').textContent = browser
+    ? 'The browser itself is fullscreen, and only it can end that: press F11 (Control+Command+F on a Mac).'
+    : on ? 'Back to the page. In Chromium Esc goes to the game, so hold it to leave fullscreen too.'
+      : 'Shows the game over the whole screen, with this bar. In Chromium Esc then goes to the game (it asks whether to abort a mission): hold it to leave fullscreen.';
 }
+const fullscreenChanged = () => { syncBrowserFull(); show(); if (panelOpen()) fitPanel(); };
+document.addEventListener('fullscreenchange', fullscreenChanged);
+displayFull.addEventListener('change', fullscreenChanged);
+syncBrowserFull();                                          // (the page may open in a window that is fullscreen already)
 let started = false;
 const onGameShown = () => { applyMini(); show(); if (!started) { started = true; startHint(); } };
 new MutationObserver(() => { if (!stage.hidden) onGameShown(); }).observe(stage, { attributes: true, attributeFilter: ['hidden'] });
@@ -825,6 +838,8 @@ function describeInterface(d) {
   if (fps) d.push(selectRow(fps));
   const wide = sel('b-wide');                           // the button of the bar: its bubble has the explanation
   if (wide) d.push({ kind: 'toggle', label: 'Widescreen filler', value: wide.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: wide.querySelector('.tip-help').textContent, act: () => { wide.click(); render(); } });
+  const grab = sel('b-autocapture');                    // (host.js keeps it: a click on the game captures the mouse)
+  if (grab) d.push({ kind: 'toggle', label: 'Capture mouse on click', value: grab.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off', help: grab.title, act: () => { grab.click(); render(); } });
   d.push({
     kind: 'range', label: 'UI Scale', min: UI_MIN, max: UI_MAX, step: UI_STEP, keyStep: UI_KEY_STEP, snap: snapUi, get: () => uiPct, set: setUi, reset: resetUi,
     help: 'How large the game bar, its bubbles and these menus are, from 75% to 400%; the slider sticks to the quarters (100, 125, 150 ...) when it comes near one. Until you choose, it follows the window: 100% at 640×400, more in a larger one. A size you choose is kept in this browser, and in Export data; double-click the slider to follow the window again.',
@@ -841,7 +856,7 @@ function describeInterface(d) {
     act: () => { barMini = !barMini; barOpen = barMini; store.set(MINI_KEY, barMini ? '1' : '0'); applyMini(); show(); render(); },       // (open now, as the settings are on it: it closes once they are)
   });
   d.push(selectRow(cornerSelect));
-  d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On: the bar (or, minimal, its icon) stays over the picture. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
+  d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On (the default): the bar (or, minimal, its icon) stays over the picture, except while the mouse is captured. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   return d;
 }
 // the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the SoundFont choice
@@ -971,8 +986,8 @@ function howToHtml() {
   const pageSec = '<section class="how-sec"><h3>This page</h3><ul class="how-keys compact">'
     + keyRow(`<span class="caps stack">${capCode('NumpadSubtract', 'Num −')}${capCode('NumpadAdd', 'Num +')}</span>`, 'Previous and next scaler')       // (the "-" over the tall "+", as on a number pad)
     + keyRow([0, 1, 2, 3].map((n) => capCode(`Numpad${n}`, `Num ${n}`)).join(''), 'Canvas 2D, WebGL, WebGL 2 or WebGPU as the renderer')
-    + `${keyRow(capCode('Escape', 'Esc'), 'Lets go of the mouse when Capture mouse has locked it to the game')}</ul>`
-    + '<p class="how-note">The bar over the bottom of the picture comes when the pointer is near the bottom edge. Keys and buttons are changed under Controls in the settings.</p></section>';
+    + `${keyRow(capCode('Escape', 'Esc'), 'Lets go of the mouse when it is captured (by a click on the game, or the Capture mouse button)')}</ul>`
+    + `<p class="how-note">${barMini ? 'The Emupedia icon in its corner opens the game bar.' : pinned ? `The game bar stays along the ${barPos} edge of the picture.` : `The game bar comes when the pointer is near the ${barPos} edge of the picture.`} Keys and buttons are changed under Controls in the settings.</p></section>`;
   return `<div class="how">${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${shipSec}${pageSec}</div>`;
 }
 
@@ -1136,7 +1151,7 @@ const ICON_OF = {
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Version': 'tag', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake', 'Secret enemies': 'ghost', 'Taiwan edition': 'globe',
   'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
-  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner','Keep game bar visible': 'pin',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner','Keep game bar visible': 'pin',
   'About Raptor: Call of the Shadows': 'jet', 'About Emupedia': 'emupedia', 'How to play': 'book',
 };
 function iconNode(item) {
