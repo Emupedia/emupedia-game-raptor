@@ -860,6 +860,7 @@ function describeInterface(d) {
   });
   d.push(selectRow(cornerSelect));
   d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On (the default): the bar (or, minimal, its icon) stays over the picture, except while the mouse is captured. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
+  if (sel('osk')) d.push(selectRow(sel('osk')));
   return d;
 }
 // the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the General MIDI choice
@@ -993,7 +994,8 @@ function howToHtml() {
     + `<p class="how-note">${barMini ? 'The Emupedia icon in its corner opens the game bar.' : pinned ? `The game bar stays along the ${barPos} edge of the picture.` : `The game bar comes when the pointer is near the ${barPos} edge of the picture.`} Keys and buttons are changed under Controls in the settings.</p></section>`;
   const touchSec = sel('touchmode') && sel('touchmode').value === 'off' ? '' : '<section class="how-sec"><h3>Touch screen</h3>'
     + '<p class="how-note">In a mission, drag anywhere on the left half to fly. At the right, hold Fire (or switch Auto on); Weapon selects the next special weapon and Bomb drops a mega bomb. Esc and Pause are beside them. '
-    + 'In the menus a tap is a click, and Keyboard types the pilot\'s name and callsign.</p></section>';
+    + 'In the menus a tap is a click. The keyboard opens by itself for the pilot\'s name and callsign; if it does not, tap the picture or Keyboard. '
+    + 'User Interface, On-screen keyboard chooses the device\'s keyboard or the page\'s own.</p></section>';
   const onTouch = matchMedia('(pointer: coarse)').matches;                  // (a phone or a tablet reads about its own controls first)
   return `<div class="how">${onTouch ? touchSec : ''}${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${onTouch ? '' : touchSec}${shipSec}${pageSec}</div>`;
 }
@@ -1159,7 +1161,7 @@ const ICON_OF = {
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Version': 'tag', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake', 'Secret enemies': 'ghost', 'Taiwan edition': 'globe',
   'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
-  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner','Keep game bar visible': 'pin',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner','Keep game bar visible': 'pin', 'On-screen keyboard': 'keyboard',
   'About Raptor: Call of the Shadows': 'jet', 'About Emupedia': 'emupedia', 'How to play': 'book',
 };
 function iconNode(item) {

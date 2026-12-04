@@ -178,8 +178,15 @@ down at most, what the keys reach), whatever *Steer with* says (`wasm_touch_stic
 `SOURCE/INPUT.C`); the game's pointer is kept on the ship meanwhile, so that mouse steering does not fly
 it back when the stick is let go. The page knows a mission is being flown because the game asks for the
 stick each frame (`wasm_touch_playing`): in a dialog, the pause, a demo or a menu it does not, and
-there a tap is a mouse click, with only *Esc* and *Keyboard*, which opens the device's keyboard for the
-pilot's name and callsign. While a mission is flown a finger on the picture itself does nothing. The
+there a tap is a mouse click, with only *Esc* and *Keyboard*, which opens a keyboard: the small one
+the page draws (letters, digits, delete, Enter, a key to put it away), or the device's own, as
+*On-screen keyboard* in *User Interface* says (the page's by default, kept as `raptor.osk`). For
+the pilot's name and callsign it opens by itself: the game's windows say when their field takes text
+(`wasm_touch_text`, a patch in `SWD_Dialog`), and it closes when the field is left. Chromium is asked
+to show it (the VirtualKeyboard API, once the page has been touched); a browser that opens it only for
+a tap, as Safari does, opens it on a tap on the picture. While that keyboard is up the whole picture is made to fit above it, with the
+bar put away (its height is what Chromium's VirtualKeyboard API reports, or what the visible part of
+the window lost). While a mission is flown a finger on the picture itself does nothing. The
 joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `web/vendor/`
 with its licence, so the page loads nothing from other servers.
 
@@ -1112,7 +1119,8 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
   skipped while locked or wrapped in `try`. Checked only with the lock faked (the lock element
   reported, `setPointerCapture` made to throw): press and release reach the game.
 * **Touch**: the controls above were tried with emulated touches in a desktop Chromium (shareware,
-  a landscape phone's size), not yet on a real phone or tablet, nor in Safari.
+  a landscape phone's size). A first try on an Android phone found its keyboard over the picture; the
+  fit above it was checked with a stand-in keyboard only. Not tried in Safari.
 * `rand()` parity with Watcom's CRT (demo playback), golden-frame regression
   tests, a Safari/Firefox pass (Asyncify path), modules for the 1.0 and 1.1 versions
   in the page (v1.2 shareware and registered are there; the older ones need their
