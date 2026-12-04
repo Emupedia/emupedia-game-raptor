@@ -417,6 +417,7 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .pop .go::after { content: ""; flex: none; margin-left: calc(2 * var(--u)); border: calc(4 * var(--u)) solid transparent; border-left-color: currentColor; border-right-width: 0; opacity: .7; transition: transform .16s ease; }
 .pop .go:hover::after, .pop .go:focus-visible::after { transform: translateX(calc(3 * var(--u))); }      /* the arrow leans into the section it opens */
 .pop .opt { align-items: flex-start; }
+.pop .opt .rl { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }             /* a long name (the SoundFont's file) goes on to the next line */
 .pop .ck { flex: none; width: calc(14 * var(--u)); margin-top: 1px; font-weight: 700; color: var(--accent); }
 .pop [aria-checked="true"] > .ck { animation: ck-in .24s cubic-bezier(.3, 1.6, .5, 1) backwards; }      /* the tick of a choice pops in when it is made */
 @keyframes ck-in { from { opacity: 0; transform: scale(.3); } }
@@ -510,3 +511,45 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .frame[data-barpos="right"][data-fps="tr"] .fps, .frame[data-barpos="right"][data-fps="br"] .fps { right: calc(44 * var(--u)); }
 .frame[data-barpos="top"] .toast { top: calc(48 * var(--u)); }
 .frame:not([data-fps="bar"]) .stats, .bar-tight .stats { display: none; }
+
+/* Touch controls (web/touch.js): a layer over the whole window, whatever the size of the picture; only its parts take touches.  Under the bar and its panel.
+ * In a mission (.playing) the joystick's zone is the left half and the weapons are at the right; Esc is always there, Pause in a mission, Keyboard outside one. */
+.touch {
+  position: fixed; inset: 0; z-index: 12; pointer-events: none; color: #fff; font: 600 14px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.touch[hidden] { display: none; }
+.tc-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; display: none; pointer-events: auto; touch-action: none; }
+.touch.playing .tc-zone { display: block; }
+.tc-b {
+  display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 2px solid rgba(255, 255, 255, .55); border-radius: 50%;
+  background: rgba(0, 0, 0, .45); color: inherit; font: inherit; font-size: 12px; pointer-events: auto; touch-action: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tc-b.down, .tc-b:active { background: rgba(232, 163, 61, .85); border-color: var(--accent); color: var(--accent-ink); }
+.tc-b[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tc-b[aria-pressed="true"]:active { color: var(--accent-ink); }
+/* the weapons: on a tall screen two by two under the picture, on a wide one a column beside it; above where the bar comes */
+.tc-keys {
+  position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(40px, env(safe-area-inset-bottom));
+  display: none; grid-template-areas: "auto bomb" "weapon fire"; gap: 12px; align-items: center; justify-items: center;
+}
+.touch.playing .tc-keys { display: grid; }
+.tc-auto { grid-area: auto; width: 48px; height: 48px; }
+.tc-bomb { grid-area: bomb; }
+.tc-weapon { grid-area: weapon; }
+.tc-fire { grid-area: fire; width: 84px; height: 84px; font-size: 15px; }
+/* Esc, and Pause or Keyboard: under the picture on a tall screen, in the top corner on a wide one */
+.tc-util { position: absolute; top: calc(var(--picture-end, 40vh) + 10px); left: 10px; right: 10px; display: flex; justify-content: space-between; }
+.tc-util .tc-b { width: auto; min-width: 64px; height: 36px; padding: 0 12px; border-radius: 18px; }
+.tc-util .tc-esc { margin-right: auto; }
+.tc-pause { display: none !important; }
+.touch.playing .tc-pause { display: grid !important; }
+.touch.playing .tc-keyboard { display: none; }
+@media (orientation: landscape) {
+  .tc-keys { grid-template-areas: "auto" "bomb" "weapon" "fire"; gap: 10px; }
+  .tc-util { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: auto; flex-direction: column; gap: 8px; }
+  .tc-util .tc-b { min-width: 0; width: 76px; }
+}
+/* the text box behind the Keyboard button: on the page, for the device's keyboard to open, and not to be seen */
+.tc-type { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }

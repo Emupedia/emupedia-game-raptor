@@ -135,6 +135,38 @@ export const patches = [
     why: 'frame interpolation: the mission is over (aborted, won, lost, demo ended): its sprites are about to be freed, so the recorded ticks must not be drawn again.',
   },
 
+  // --- the page's touch joystick (wasm/platform/platform.c, wasm/web/touch.js) -------------
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(#define MAX_ADDY 8[ \t]*\n)/g,
+    replace: '$1void wasm_touch_frame ( void );\nint wasm_touch_move ( INT *x, INT *y );\n',
+    why: 'touch joystick: the platform\'s two functions.',
+  },
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(   PRIVATE INT oldx = PLAYERINITX;[ \t]*\n   INT delta;[ \t]*\n)/g,
+    replace: '$1   INT touch = 0;\n',
+    why: 'touch joystick: whether it moved the ship this frame.',
+  },
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(   if \( demo_mode == DEMO_PLAYBACK \)[ \t]*\n      return;[ \t]*\n)/g,
+    replace: '$1   wasm_touch_frame ();\n',
+    why: 'touch joystick: a mission is being flown (the page shows the joystick and the buttons then).',
+  },
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(            IPT_GetMouse\(\);[ \t]*\n            break;[ \t]*\n      \}[ \t]*\n)/g,
+    replace: '$1      touch = wasm_touch_move ( &g_addx, &g_addy );\n',
+    why: 'touch joystick: while it is held it is the ship\'s movement (the chosen device was still read, for its buttons).',
+  },
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(\n   player_cy = playery \+ \( PLAYERHEIGHT\/2 \);[ \t]*\n)(\})/g,
+    replace: '$1   if ( touch )\n      PTR_SetPos ( player_cx, player_cy );\n$2',
+    why: 'touch joystick: the pointer goes with the ship, so that steering by mouse does not fly it back when the stick is let go.',
+  },
+
   // --- input polling = pump points -------------------------------------------
   // On DOS the keyboard/mouse/timer ISRs ran asynchronously, so a loop such as
   // "while (KBD_Key(SC_ENTER));" or "while (!IMS_CheckAck());" terminated by
