@@ -613,6 +613,20 @@ int wasm_touch_move(int *x, int *y)
     return 1;
 }
 
+/* Likewise, the game's windows say each time round that the field they are on takes text (SWD_Dialog, patched in):
+ * the page then opens the device's keyboard (the pilot's name and callsign). */
+static long long text_asked_us = -1000000;
+
+EMSCRIPTEN_KEEPALIVE int wasm_touch_text(void)
+{
+    return vclock_us - text_asked_us < 250000;
+}
+
+void wasm_touch_text_frame(void)
+{
+    text_asked_us = vclock_us;
+}
+
 /* Microseconds until the next unpaused timer service is due (<= 1 s). */
 static long long next_due_us(void)
 {

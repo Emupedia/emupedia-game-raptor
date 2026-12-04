@@ -167,6 +167,19 @@ export const patches = [
     why: 'touch joystick: the pointer goes with the ship, so that steering by mouse does not fly it back when the stick is let go.',
   },
 
+  {
+    file: 'GFX/swdapi.c',
+    find: /(PRIVATE BOOL      kbactive       = FALSE;[ \t]*\n)/g,
+    replace: '$1void wasm_touch_text_frame ( void );\n',
+    why: 'touch controls: the platform\'s function.',
+  },
+  {
+    file: 'GFX/swdapi.c',
+    find: /(   if \( active_field == EMPTY \)[ \t]*\n      return;[ \t]*\n)((?:[ \t]*\n)*   if \( PTR_B1 && cur_act == S_IDLE \))/g,
+    replace: '$1   if ( curfld->opt == FLD_INPUT )\n      wasm_touch_text_frame ();\n$2',
+    why: 'touch controls: the window\'s field takes text (the page opens the device\'s keyboard then).',
+  },
+
   // --- input polling = pump points -------------------------------------------
   // On DOS the keyboard/mouse/timer ISRs ran asynchronously, so a loop such as
   // "while (KBD_Key(SC_ENTER));" or "while (!IMS_CheckAck());" terminated by

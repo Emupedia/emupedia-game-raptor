@@ -73,21 +73,23 @@ code, kbd {
 .status { margin: 12px 0 0; min-height: 1.5em; color: var(--muted); text-align: center; }
 .status.error { color: #f0a5a2; }
 
-/* The game shows 320x200 on a 4:3 monitor, so pixels are 1.2x taller than wide. */
+/* The game shows 320x200 on a 4:3 monitor, so pixels are 1.2x taller than wide.  --room is the height the picture may take: the window's, or, while the
+ * device's keyboard is up (web/touch.js), what is left above it. */
 .frame {
   --aspect: 4 / 3;
+  --room: 100dvh;
   position: relative;
-  width: min(100%, calc(100dvh * 4 / 3));
-  min-width: min(100%, 320px);
+  width: min(100%, calc(var(--room) * 4 / 3));
+  min-width: min(100%, 320px, calc(var(--room) * 4 / 3));
   margin: 0 auto;
   aspect-ratio: var(--aspect);
   background: #000;
   overflow: hidden;
 }
-.frame.square { --aspect: 16 / 10; width: min(100%, calc(100dvh * 1.6)); }
+.frame.square { --aspect: 16 / 10; width: min(100%, calc(var(--room) * 1.6)); }
 
 /* "Stretch to fill": the picture takes the whole frame area whatever its shape. */
-.frame.fill { width: 100%; height: 100dvh; min-height: 240px; aspect-ratio: auto; }
+.frame.fill { width: 100%; height: var(--room); min-height: min(240px, var(--room)); aspect-ratio: auto; }
 
 #screen {
   display: block; width: 100%; height: 100%;
@@ -136,7 +138,7 @@ code, kbd {
 }
 .frame.wide:not(:fullscreen, .browser-full) {
   --picture: 4 / 3;
-  width: min(100%, calc(100dvh * 16 / 9));
+  width: min(100%, calc(var(--room) * 16 / 9));
   aspect-ratio: 16 / 9;
 }
 .frame.wide.square:not(:fullscreen, .browser-full) { --picture: 16 / 10; }
@@ -144,7 +146,7 @@ code, kbd {
   position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
   height: 100%; width: auto; aspect-ratio: var(--picture);
 }
-.frame.wide.fill:not(:fullscreen, .browser-full) { width: 100%; height: 100dvh; aspect-ratio: auto; }
+.frame.wide.fill:not(:fullscreen, .browser-full) { width: 100%; height: var(--room); aspect-ratio: auto; }
 .frame.wide.fill:not(:fullscreen, .browser-full) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
 
 .frame:is(:fullscreen, .browser-full) { width: 100vw; height: 100vh; aspect-ratio: auto; display: grid; place-items: center; }
@@ -153,10 +155,13 @@ code, kbd {
 /* The backdrop is positioned, and a positioned element paints over one that is not, whatever their order: out of fullscreen the
  * picture is absolutely placed (above), in fullscreen it sits in the grid and the backdrop would blur all of it. */
 .frame.wide:is(:fullscreen, .browser-full) #screen { position: relative; }
-.frame:is(:fullscreen, .browser-full) #screen { width: min(100vw, 100vh * 4 / 3); height: min(100vh, 100vw * 3 / 4); }
-.frame.square:is(:fullscreen, .browser-full) #screen { width: min(100vw, 100vh * 1.6); height: min(100vh, 100vw / 1.6); }
+.frame:is(:fullscreen, .browser-full) #screen { width: min(100vw, var(--room) * 4 / 3); height: min(var(--room), 100vw * 3 / 4); }
+.frame.square:is(:fullscreen, .browser-full) #screen { width: min(100vw, var(--room) * 1.6); height: min(var(--room), 100vw / 1.6); }
 .frame.fill:is(:fullscreen, .browser-full) { width: 100vw; height: 100vh; }
-.frame.fill:is(:fullscreen, .browser-full) #screen { width: 100vw; height: 100vh; }
+.frame.fill:is(:fullscreen, .browser-full) #screen { width: 100vw; height: var(--room); }
+/* the device's keyboard is up: the picture at the top, above it, and no bar over what little there is */
+.frame.typing:is(:fullscreen, .browser-full) { align-items: start; align-content: start; }
+.frame.typing .bar, .frame.typing .mini { display: none; }
 
 /* the game has ended or stopped: its message and Restart, over the picture; it follows the UI Scale like the toast */
 .overlay {
@@ -553,3 +558,17 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 }
 /* the text box behind the Keyboard button: on the page, for the device's keyboard to open, and not to be seen */
 .tc-type { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
+/* the page's own keyboard (On-screen keyboard: this page's): along the bottom of the window, the picture fitted above it as above the device's */
+.tc-osk {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 660px); box-sizing: border-box; display: grid; gap: 4px;
+  padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border-radius: 10px 10px 0 0; background: #151a20; pointer-events: auto; touch-action: none;
+}
+.tc-osk[hidden] { display: none; }
+.tc-row { display: flex; gap: 4px; }
+.tc-key {
+  flex: 1 1 0; min-width: 0; height: 34px; padding: 0; border: 0; border-radius: 6px; background: #323b45; color: #fff; font: inherit; font-size: 15px;
+  cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.tc-key:active { background: var(--accent); color: var(--accent-ink); }
+.tc-key[data-do="enter"] { flex-grow: 1.5; }
+.tc-key[data-do="space"] { flex-grow: 2.4; font-size: 12px; }
