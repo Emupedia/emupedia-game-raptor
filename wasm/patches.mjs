@@ -67,8 +67,10 @@ export const patches = [
   {
     file: 'SOURCE/SHADOWS.C',
     find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)((?:[ \t]*\n)*      SHADOW_Draw \( pic, cur->x, cur->y \);)/g,
-    replace: '$1      INTERP_Key ( IK_SHADOW, cur - shads );\n$2',
-    why: 'frame interpolation: tag each air shadow.',
+    // an air shadow has no identity of its own, only its place in the list, which changes when others come and go; the player's (added last,
+    // at the player's place) gets a fixed one, or it would be new for a tick each time and twitch
+    replace: '$1      INTERP_Key ( IK_SHADOW, ( !num_shadows && cur->x == playerx && cur->y == playery ) ? -1 : cur - shads );\n$2',
+    why: 'frame interpolation: tag each air shadow, the player\'s with an identity that stays.',
   },
   {
     file: 'SOURCE/SHADOWS.C',
