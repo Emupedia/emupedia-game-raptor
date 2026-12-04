@@ -64,7 +64,7 @@ $g = "D:\...\Raptor - Call of the Shadows"; New-Item -ItemType Directory -Force 
 node wasm/serve.mjs
 ```
 
-A `SoundFont.sf2` in the same folder (optional) is offered to the page for its SoundFont music
+A `SoundFont.sf2` in the same folder (optional) is offered to the page for its General MIDI music
 choice. The server is a development tool; the registered game's data is not ours to
 distribute, so `wasm/gamedata/` stays out of git and out of the site that `pack-web.mjs`
 writes (`docs/`, below).
@@ -166,6 +166,22 @@ game's "Abort Mission?" instead of leaving fullscreen: hold it to leave. The bro
 fullscreen` (not in a frame of another page): the frame gets the class `browser-full` and is laid out as
 in the page's own fullscreen, and the bar's button shows *Exit fullscreen*; a click on it can only say to
 press F11, as a page cannot end that fullscreen.
+
+**Touch controls** (`web/touch.js`, phones and tablets). The setting *Touch controls* (Controls) is
+Automatic (shown once the screen is touched, and on a device whose main pointer is a finger; hidden
+again by a mouse), On or Off. In a mission a joystick appears under a finger anywhere on the left half
+and flies the ship; at the right are *Fire* (held), *Auto* (keeps firing, remembered as
+`raptor.autofire`), *Weapon* (the next special weapon) and *Bomb* (the mega bomb), with *Esc* and
+*Pause* beside them. The buttons press the keys `SETUP.INI` gives those actions. The joystick presses
+no key: its direction and strength are the ship's movement in pixels a frame (10 across and 8 up or
+down at most, what the keys reach), whatever *Steer with* says (`wasm_touch_stick`, and the patches in
+`SOURCE/INPUT.C`); the game's pointer is kept on the ship meanwhile, so that mouse steering does not fly
+it back when the stick is let go. The page knows a mission is being flown because the game asks for the
+stick each frame (`wasm_touch_playing`): in a dialog, the pause, a demo or a menu it does not, and
+there a tap is a mouse click, with only *Esc* and *Keyboard*, which opens the device's keyboard for the
+pilot's name and callsign. While a mission is flown a finger on the picture itself does nothing. The
+joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `web/vendor/`
+with its licence, so the page loads nothing from other servers.
 
 ## Quick start: headless
 
@@ -279,7 +295,7 @@ they took on a VGA card.
   which have no other bubbles) for seven seconds, then both go; this happens at every start until the icon has been clicked once (`raptor.barhint`).
   The **settings** (the gear) are a panel above the bar (below it when the bar is at the top, beside it when it is at a side). Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
   and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
-  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser) and *Load SoundFont…*,
+  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser; the General MIDI choice shows the loaded SoundFont's file name in parentheses) and *Load SoundFont…*,
   which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *Capture mouse on click* (see above), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
   after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
@@ -333,7 +349,7 @@ they took on a VGA card.
   below it *Export data* downloads a ZIP file (`raptor-save-data-YYYYMMDD.zip`; the shareware game keeps its own saves and exports those) with everything the browser keeps for the
   game: `SETUP.INI` (the keys, the mouse buttons and the other choices of the game) and every saved pilot, which are the game's own files, so unpacked into the folder of a DOS or Steam copy
   they are used there; `raptor-web-settings.json`, with **all the settings of the page** (everything it keeps in `localStorage` under `raptor.`: scaler, scale, shape, renderer,
-  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, the direction of the volume slider, music chip, UI Scale and the bar's own choice); and `SoundFont.sf2` when
+  scanlines, frame rate, widescreen filler, quick fades, sub-pixel scroll, FPS counter and its corner, volume and mute, the direction of the volume slider, music chip, UI Scale and the bar's own choice); and the SoundFont, under its own file name, when
   you loaded one. *Import data…* is the way back, in this browser or in another: it takes that ZIP (or the loose files `CHAR0000.FIL`…, `SETUP.INI`, `raptor-web-settings.json`,
   a `.sf2`), sorts what is in it (a saved pilot has to read as one; a file that is not one is named as "not used", never kept), lists what it will do in a confirmation (the pilots by name,
   how many settings, SETUP.INI, the SoundFont, and which edition the file came from) and then keeps it: saved games with the same number are replaced and the others stay, SETUP.INI and the
@@ -980,13 +996,16 @@ they took on a VGA card.
   - Effects: DMX digital patches (format 3, 8-bit unsigned, 11025 Hz) on up to 8
     channels with DMX's pitch (128 = unchanged, 64 steps per octave), pan and
     volume rules, and priority stealing.
-  - Music: MUS songs through an OPL chip emulation, sequenced at the tick rate the game
-    gives `DMX_Init` (70 per second; Doom's 140 would play every song twice as fast, and
+  - Music: MUS songs, by default through an OPL chip emulation, sequenced at the tick rate the
+    game gives `DMX_Init` (70 per second; Doom's 140 would play every song twice as fast, and
     the first version of this port did: BOSS4_MUS is 1400 ticks, exactly 20 s at 70, and
     skynettx/raptor and raptor-web also run their music at 70), with the instrument
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
-    AdLib/Sound Blaster cards. Whichever card SETUP.INI names, music is played this
-    way (the General MIDI hardware path has no software equivalent here).
+    AdLib/Sound Blaster cards. Whichever card SETUP.INI names, the page's **Music** choice
+    (below) decides how the songs are played; of the sound card only the FM chip is emulated.
+    The General MIDI choice (a SoundFont) emulates no hardware: it stands in for the DOS setup's General MIDI
+    setting, where DMX sent the notes to an outside synthesiser (what DMX sent there was not
+    compared).
   - Four synthesisers can play it, chosen with the **Music** dropdown of the *Sound* section (remembered per
     browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
     the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
@@ -1001,7 +1020,7 @@ they took on a VGA card.
     notes that were sounding restart from their attack and everything else carries on; the
     OPL voice driver keeps running whichever chip is chosen. The SoundFont synth is given
     the song's programs, controllers and sounding notes instead.
-  - The SoundFont choice needs a `.sf2` file, and none is included: skynettx/raptor does not
+  - The General MIDI choice needs a `.sf2` file, and none is included: skynettx/raptor does not
     ship one either (its README suggests FluidR3_GM). The **Load SoundFont…** row of the *Sound* section takes one
     (kept in the browser's storage, nothing is uploaded; picking it switches to it), and the
     dev server offers a `SoundFont.sf2` from `wasm/gamedata/`. Until one is loaded the choice
@@ -1058,7 +1077,7 @@ they took on a VGA card.
 None to the repository's files: `build.mjs` mirrors `SOURCE/` and `GFX/` into `wasm/build/<tag>/src` and applies `patches.mjs` to the mirror, each patch with its reason, and a
 patch whose text is not found exactly the expected number of times fails the build. The groups: the hooks of the frame interpolation; pump points on the reads of state that
 the interrupt handlers wrote on DOS; latent bugs (`SWD_PutField` tests a pointer after using it; `OBJS_IsEquip ( EMPTY )` reads before an array); declaration clean-ups that clang rejects and
-Watcom accepted; timer-callback signatures (a wasm indirect call through a mismatched type traps); the optional quick fades; Delta Sector (above); God mode (Cheats, above); the Easter eggs (above); and a test-only hook that no normal build has
+Watcom accepted; timer-callback signatures (a wasm indirect call through a mismatched type traps); the optional quick fades; Delta Sector (above); God mode (Cheats, above); the Easter eggs (above); the touch joystick (Touch controls, above); and a test-only hook that no normal build has
 (`RAPTOR_TEST_BOMB`). The literal DOS addresses (`0xA0000`, `0xB8000`, the BIOS-data poke `0x41C`) are guarded hunks too.
 
 ## Not done yet
@@ -1074,7 +1093,7 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
   Doom's driver clamps every channel against its own volume, as here). The levels (music
   2.0x, effects 0.55x in `audio_engine.c`) match skynettx/raptor's mix; the balance of a
   real Sound Blaster is not known. There are no PC-speaker or AdLib-effect formats; the
-  General MIDI path is the SoundFont choice, which needs your own `.sf2`. Effects reach the
+  General MIDI path is the choice of that name, which needs your own `.sf2`. Effects reach the
   speakers about 24 ms after the game asks for them on average (measured in a mission: 24 ms
   queued in the worklet with the adaptive buffer, 47 ms with a pinned 50 ms one; the first
   version kept about 58 ms; the audio device's own latency comes on top; on a slower machine
@@ -1092,7 +1111,8 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
   so the button press was never passed on. It is now passed on first and the capture is
   skipped while locked or wrapped in `try`. Checked only with the lock faked (the lock element
   reported, `setPointerCapture` made to throw): press and release reach the game.
-* **Touch**: a finger acts as a left-button mouse; there are no on-screen keys.
+* **Touch**: the controls above were tried with emulated touches in a desktop Chromium (shareware,
+  a landscape phone's size), not yet on a real phone or tablet, nor in Safari.
 * `rand()` parity with Watcom's CRT (demo playback), golden-frame regression
   tests, a Safari/Firefox pass (Asyncify path), modules for the 1.0 and 1.1 versions
   in the page (v1.2 shareware and registered are there; the older ones need their

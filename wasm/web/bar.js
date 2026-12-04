@@ -294,6 +294,7 @@ addEventListener('pointerup', () => { if (dragging) { dragging = false; show(); 
 // the pointer near the edge of the picture the bar is on (or, minimal and closed, near the icon's corner); a finger or a pen anywhere on it
 addEventListener('pointermove', (e) => {
   if (locked || stage.hidden) { setOverBar(false); return; }
+  if (e.target instanceof Element && e.target.closest('#touch')) return;
   const r = frame.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { setOverBar(false); return; }
   const x = e.clientX - r.left, y = e.clientY - r.top;
@@ -309,7 +310,8 @@ addEventListener('pointermove', (e) => {
   if (away <= thick + 4) show();
 }, { passive: true });
 frame.addEventListener('pointerleave', () => setOverBar(false));
-frame.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !locked) show(); }, { passive: true });
+const onTouchControls = (e) => e.target instanceof Element && !!e.target.closest('#touch');      // (touch.js: using them does not call the bar)
+frame.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !locked && !onTouchControls(e)) show(); }, { passive: true });
 
 document.addEventListener('pointerlockchange', () => {
   locked = !!document.pointerLockElement;
@@ -603,8 +605,8 @@ function exportData() {
   const files = setup.exportFiles();
   if (!files.length) return;
   files.push(settingsFile());
-  const sf = setup.soundfont();
-  if (sf) files.push({ name: 'SoundFont.sf2', bytes: sf });
+  const sf = setup.soundfont(), sfName = setup.soundfontName();                 // under its own name, so that an import gets the name back
+  if (sf) files.push({ name: /\.sf2$/i.test(sfName) ? sfName : 'SoundFont.sf2', bytes: sf });
   const now = new Date(), pad = (n) => String(n).padStart(2, '0');
   const name = `raptor-save-data-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.zip`;
   const url = URL.createObjectURL(new Blob([makeZip(files, now)], { type: 'application/zip' }));
@@ -669,7 +671,7 @@ async function importPicked() {
   const skipped = got.unusable.length ? `\n\nNot used: ${got.unusable.join(', ')}.` : '';
   if (!confirm(`Import this data into this browser?\n\n${lines.join('\n')}${other}${skipped}\n\nThe game restarts to use it: progress in the current mission is lost.`)) return;
   try {
-    await setup.importFiles({ ini: got.ini && got.ini.bytes, saves: got.saves.map(({ name, bytes }) => ({ name, bytes })), soundfont: got.soundfont && got.soundfont.bytes });
+    await setup.importFiles({ ini: got.ini && got.ini.bytes, saves: got.saves.map(({ name, bytes }) => ({ name, bytes })), soundfont: got.soundfont });
   } catch (e) { alert(`This browser would not keep the data: ${e.message || e}`); return; }
   if (got.settings) applySettings(got.settings);
   setup.restart();
@@ -689,6 +691,7 @@ function describeControls(d) {
     const off = steer.disabled || [...steer.options].every((o) => o.disabled);
     d.push({ kind: 'go', label: labelOf(steer), value: off ? '—' : chosen(steer), disabled: off, help: helpOf(steer), act: () => { view = { label: labelOf(steer), select: steer, parent: view }; render(true); } });
   }
+  if (sel('touchmode')) d.push(selectRow(sel('touchmode')));
   d.push({ kind: 'go', label: 'Keyboard keys', help: 'Choose the key of each action: move, fire, special weapon, change weapon, mega bomb. Written to SETUP.INI, which the game reads when it starts.', act: () => { view = { label: 'Keyboard keys', bind: 'keys', parent: view }; render(true); } });
   d.push({ kind: 'go', label: 'Mouse buttons', help: 'Choose what the left, right and middle button of the mouse do. Written to SETUP.INI, which the game reads when it starts.', act: () => { view = { label: 'Mouse buttons', bind: 'mouse', parent: view }; render(true); } });
   return d;
@@ -859,7 +862,7 @@ function describeInterface(d) {
   d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On (the default): the bar (or, minimal, its icon) stays over the picture, except while the mouse is captured. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   return d;
 }
-// the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the SoundFont choice
+// the Sound section: which chip or synthesiser plays the music (the dropdown of the page) and the SoundFont file for the General MIDI choice
 function describeSound(d) {
   const vol = $('#volume'), snd = $('#b-sound');
   if (vol) {
@@ -878,7 +881,7 @@ function describeSound(d) {
   }
   const pick = sel('pick-sf');
   if (pick) {
-    const sf = chip && [...chip.options].find((o) => o.value === '4');                  // the SoundFont choice is greyed until a file has been loaded
+    const sf = chip && [...chip.options].find((o) => o.value === '4');                  // the General MIDI choice is greyed until a file has been loaded
     d.push({ kind: 'action', label: 'Load SoundFont…', value: sf ? (sf.disabled ? 'none loaded' : 'loaded') : undefined, help: pick.closest('label').title, act: () => { closePanel(false); pick.click(); } });
   }
   return d;
@@ -988,7 +991,11 @@ function howToHtml() {
     + keyRow([0, 1, 2, 3].map((n) => capCode(`Numpad${n}`, `Num ${n}`)).join(''), 'Canvas 2D, WebGL, WebGL 2 or WebGPU as the renderer')
     + `${keyRow(capCode('Escape', 'Esc'), 'Lets go of the mouse when it is captured (by a click on the game, or the Capture mouse button)')}</ul>`
     + `<p class="how-note">${barMini ? 'The Emupedia icon in its corner opens the game bar.' : pinned ? `The game bar stays along the ${barPos} edge of the picture.` : `The game bar comes when the pointer is near the ${barPos} edge of the picture.`} Keys and buttons are changed under Controls in the settings.</p></section>`;
-  return `<div class="how">${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${shipSec}${pageSec}</div>`;
+  const touchSec = sel('touchmode') && sel('touchmode').value === 'off' ? '' : '<section class="how-sec"><h3>Touch screen</h3>'
+    + '<p class="how-note">In a mission, drag anywhere on the left half to fly. At the right, hold Fire (or switch Auto on); Weapon selects the next special weapon and Bomb drops a mega bomb. Esc and Pause are beside them. '
+    + 'In the menus a tap is a click, and Keyboard types the pilot\'s name and callsign.</p></section>';
+  const onTouch = matchMedia('(pointer: coarse)').matches;                  // (a phone or a tablet reads about its own controls first)
+  return `<div class="how">${onTouch ? touchSec : ''}${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${weaponSec}${playSec}${onTouch ? '' : touchSec}${shipSec}${pageSec}</div>`;
 }
 
 // the text of one block of #help-about (data-about: game or emupedia: the logo, the name and the description), with the shareware paragraph only for the shareware game
@@ -1068,7 +1075,7 @@ function describe() {
     }
     if (id === '#sound') {
       const chip = sel('chip');
-      d.push({ kind: 'go', label: 'Sound', value: chip ? chosen(chip) : '', help: 'Which chip or synthesiser plays the music, and the SoundFont for the SoundFont choice.', act: () => { view = { label: 'Sound', bind: 'sound' }; render(true); } });
+      d.push({ kind: 'go', label: 'Sound', value: chip ? chosen(chip) : '', help: 'Which chip or synthesiser plays the music, and the SoundFont for the General MIDI choice.', act: () => { view = { label: 'Sound', bind: 'sound' }; render(true); } });
       continue;
     }
     const select = sel(id);
@@ -1140,13 +1147,14 @@ const ICON = {
   minibar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="6" y="13" width="4" height="4" rx="1"/>',
   corner: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="5.5" y="14.5" width="4" height="4" rx="1"/>',
   dock: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 15.5h18M7 18h.01M11 18h.01"/>',
+  joystick: '<circle cx="12" cy="6" r="3.5"/><path d="M12 9.5V16"/><rect x="4" y="16" width="16" height="4.5" rx="2"/>',
 };
 // which icon goes with which row, by its label (a row can also name its own with `icon`); the rows of a choice (a tick), the lists of pilots and the texts have none
 const ICON_OF = {
   'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'jet', 'User Interface': 'sliders', 'About': 'info', 'Use my own game files': 'folder',
   'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Quick fades': 'ffwd', 'Sub-pixel scroll': 'vmove',
   'Volume': 'volume', 'Vertical volume slider': 'vmove', 'Music': 'note', 'Load SoundFont…': 'upload',
-  'Steer with': 'steer', 'Keyboard keys': 'keyboard', 'Mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
+  'Steer with': 'steer', 'Touch controls': 'joystick', 'Keyboard keys': 'keyboard', 'Mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
   'Move up': 'up', 'Move down': 'down', 'Move left': 'left', 'Move right': 'right', 'Fire guns': 'target', 'Fire special weapon': 'rocket', 'Change special weapon': 'repeat', 'Mega bomb': 'bomb',
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Version': 'tag', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake', 'Secret enemies': 'ghost', 'Taiwan edition': 'globe',
