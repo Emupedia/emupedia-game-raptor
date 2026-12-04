@@ -19,7 +19,7 @@ core:
 * **Headless** (`wasm/run.mjs`): runs under Node on virtual time and dumps frames
   as PNGs. Used for regression checks.
 
-Where this port sits among the other Raptor repositories (skynettx-raptor, raptor-web, raptor-reclawed, vaxRaptor and the DOS sources) and the game's commercial editions (the Windows version, the DotEmu 2010 Edition, the two Steam editions), what each one added, and what this port added:
+Where this port sits among the other Raptor repositories (skynettx-raptor, raptor-web, raptor-reclawed, vaxRaptor, the DOS sources, and Raptua, a reimplementation in Lua that the page also compares with this port) and the game's commercial editions (the Windows version, the DotEmu 2010 Edition, the two Steam editions), what each one added, and what this port added:
 [`docs/raptor-family.html`](docs/raptor-family.html), a page with a chart and the texts (open it in a browser). The same page lists what changed between the DOS versions 1.0, 1.1 and 1.2 (read from the sources and checked against the game's own release notes), the game's Easter eggs (the developers' birthdays, the secret enemies behind the light code of the ship computer, the Backspace cheat, god mode and the Taiwan edition, with what the levels hold), the other editions (Mountain King's Windows version, the DotEmu 2010 Edition looked at in a GOG install, the Mac and iPhone ports, the announced remix), the two Steam editions (the 1994 Classic Edition, which is the DOS game in DOSBox, and the rebuilt 2015 Edition, with their changelogs, fixes and known issues; the pilots of the 2010 and 2015 editions load in this port), the bug fixes of the other repositories that this port does not have, and the features they have that it lacks.
 
 ## Quick start: browser
