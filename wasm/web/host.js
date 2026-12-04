@@ -102,7 +102,7 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'), autocapture: $('#b-autocapture'), barPanel: $('#bar-panel'),
   sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'),
   renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
@@ -1111,6 +1111,8 @@ function saveNow() {
 let inputAttached = false;
 const keysDown = new Set();
 let captureWanted = false, locked = false;
+// A click on the game with the mouse captures it (User Interface, Capture mouse on click, raptor.autocapture: on unless turned off), as the Capture mouse button does.
+let autoCapture = prefs.get('autocapture', '1') === '1';
 let remX = 0, remY = 0;
 let buttons = 0;
 
@@ -1171,7 +1173,8 @@ function attachInput() {
   el.canvas.addEventListener('pointerdown', (e) => {
     if (!running) return;
     el.canvas.focus();
-    if (captureWanted && !locked) capturePointer();
+    // (not a finger or a pen, and not the click that only closes the settings: bar.js closes them after this)
+    if (!locked && (captureWanted || (autoCapture && e.pointerType === 'mouse' && e.button === 0 && el.barPanel.hidden))) capturePointer();
     buttons = e.buttons & 7;
     (locked ? sendRel : sendAbs)(e);
     // Not while the pointer is locked: then setPointerCapture throws InvalidStateError (pointer lock takes priority), and
@@ -1191,7 +1194,8 @@ function attachInput() {
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === el.canvas;
     el.frame.classList.toggle('capture', locked);
-    if (!locked) { captureWanted = false; el.capture.setAttribute('aria-pressed', 'false'); }
+    captureWanted = locked;                           // (the button of the bar shows it, however it was captured)
+    el.capture.setAttribute('aria-pressed', String(locked));
   });
   document.addEventListener('pointerlockerror', () => captureFailed('the browser refused'));
 }
@@ -1229,8 +1233,15 @@ function setLabel(btn, text) {
   if (dyn) dyn.textContent = text;
 }
 
+el.autocapture.setAttribute('aria-pressed', String(autoCapture));
+el.autocapture.addEventListener('click', () => {
+  autoCapture = toggle(el.autocapture, !autoCapture);
+  prefs.set('autocapture', autoCapture ? '1' : '0');
+  el.canvas.focus();
+});
 el.full.addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.frame.classList.contains('browser-full')) showToast('The browser is fullscreen: press F11 to leave it', 3000);      // (a page cannot end the browser's fullscreen)
   else el.frame.requestFullscreen?.()
     .then(() => navigator.keyboard?.lock?.(['Escape']))     // Chromium: Esc reaches the game ("Abort Mission?") instead of leaving fullscreen; hold it to leave
     .catch((e) => log(`fullscreen: ${e.message}`, true));
