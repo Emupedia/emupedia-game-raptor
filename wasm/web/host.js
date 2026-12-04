@@ -9,6 +9,7 @@
 
 import { SCANCODES, browserKeepsKey, browserOnlyKey } from './keymap.js';
 import * as setupIni from './setup-ini.js';
+import { createTouch } from './touch.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
 import { createGLRenderer } from './gl-renderer.js';
@@ -32,12 +33,20 @@ const missingFiles = (files) => REQUIRED_FILES.filter((n) => !files.has(n));
 const SHAREWARE_DIR = 'shareware/';
 const SHAREWARE_FILES = ['FILE0000.GLB', 'FILE0001.GLB'];
 const SHAREWARE_SAVE_PREFIX = 'sw/';
-// A General MIDI SoundFont the player gave the page, for the "SoundFont" music choice (kept in the same store).
+// A General MIDI SoundFont the player gave the page, for the "General MIDI" music choice, and the name of its file, which the choice shows (kept in the same store).
 const SOUNDFONT_KEY = 'app/soundfont.sf2';
+const SOUNDFONT_NAME_KEY = 'app/soundfont.name';
 // The Delta Sector archive made from the game files (delta.js), kept in the same store so that it is made once.  Not a game file, not a save: it is not exported.
 const DELTA_KEY = 'app/delta.glb';
 let deltaStored = null;            // from the store, read at start; the one kept now
-let soundfontBytes = null;           // from the store, read at start
+let soundfontBytes = null;           // from the store, read at start; the one kept now
+let soundfontName = '';              // its file's name; '' when not known (one kept before the names were)
+async function keepSoundFont(bytes, name) {
+  await store.put(SOUNDFONT_KEY, bytes);
+  await store.put(SOUNDFONT_NAME_KEY, new TextEncoder().encode(name));
+  soundfontBytes = bytes;
+  soundfontName = name;
+}
 let edition = 'registered';           // or 'shareware'; decided before the module is loaded
 // Each module comes in two builds that differ only in how the game's busy-wait
 // loops are suspended: JSPI (smaller, faster; Chrome/Edge 137+) and Asyncify
@@ -103,7 +112,7 @@ const el = {
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
   full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'), autocapture: $('#b-autocapture'), barPanel: $('#bar-panel'),
-  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'),
+  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), touchMode: $('#touchmode'),
   renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
 
@@ -512,12 +521,13 @@ async function boot(files, which = 'registered') {
     saveNames: () => M.FS.readdir('/game').filter((n) => /^CHAR\d{4}\.FIL$/.test(n)).sort(),
     saveBytes: (name) => M.FS.readFile(`/game/${name}`),
     soundfont: () => soundfontBytes,
+    soundfontName: () => soundfontName,
     // an import (bar.js, Saved Data): kept in the browser's storage under the names the edition uses, which the game reads from when it starts again
     importFiles: async ({ ini, saves = [], soundfont }) => {
       try {
         if (ini) await store.put(saveKey('SETUP.INI'), ini);
         for (const { name, bytes } of saves) await store.put(saveKey(name), bytes);
-        if (soundfont) await store.put(SOUNDFONT_KEY, soundfont);
+        if (soundfont) await keepSoundFont(soundfont.bytes, soundfont.name);
       } catch (e) { storageProblem(e); throw e; }
     },
   });
@@ -542,6 +552,7 @@ async function boot(files, which = 'registered') {
 
   watchSaves(files);
   attachInput();
+  attachTouch();
   running = true;
   requestAnimationFrame(frameLoop);
   el.canvas.focus();
@@ -1109,6 +1120,28 @@ function saveNow() {
 }
 
 // ---- input ----------------------------------------------------------------------------------------
+// The joystick and the buttons of a touch screen (touch.js); Touch controls in the Controls section: automatic, on or off.
+let touch = null;
+let touchMode = ['auto', 'on', 'off'].includes(prefs.get('touch', 'auto')) ? prefs.get('touch', 'auto') : 'auto';
+el.touchMode.value = touchMode;
+el.touchMode.addEventListener('change', () => {
+  touchMode = el.touchMode.value;
+  prefs.set('touch', touchMode);
+});
+function attachTouch() {
+  if (touch) return;
+  touch = createTouch({
+    frame: el.frame,
+    canvas: el.canvas,
+    scancodes: SCANCODES,
+    key: (sc, down) => { if (M && running) M._wasm_key_event(sc, down ? 1 : 0); },
+    stick: (x, y, on) => { if (M && running) M._wasm_touch_stick?.(x, y, on ? 1 : 0); },
+    running: () => running && el.overlay.hidden,
+    playing: () => M?._wasm_touch_playing?.() === 1,
+    mode: () => touchMode,
+  });
+}
+
 let inputAttached = false;
 const keysDown = new Set();
 let captureWanted = false, locked = false;
@@ -1167,12 +1200,15 @@ function attachInput() {
   };
 
   // on the window, not the canvas: a pointer that leaves the picture keeps steering at its edge instead of freezing
+  // (not the touch controls' own fingers, nor, while a mission is flown with them, a finger on the picture: that would be the mouse flying the ship and firing)
+  const forTouch = (e) => !!touch && (touch.owns(e) || (e.pointerType === 'touch' && touch.flying));
   addEventListener('pointermove', (e) => {
-    if (!running) return;
+    if (!running || forTouch(e)) return;
     (locked ? sendRel : sendAbs)(e);
   });
   el.canvas.addEventListener('pointerdown', (e) => {
     if (!running) return;
+    if (forTouch(e)) { e.preventDefault(); return; }
     el.canvas.focus();
     // (not a finger or a pen, and not the click that only closes the settings: bar.js closes them after this)
     if (!locked && (captureWanted || (autoCapture && e.pointerType === 'mouse' && e.button === 0 && el.barPanel.hidden))) capturePointer();
@@ -1184,7 +1220,7 @@ function attachInput() {
     e.preventDefault();
   });
   const up = (e) => {
-    if (!running) return;
+    if (!running || forTouch(e)) return;
     buttons = e.buttons & 7;
     (locked ? sendRel : sendAbs)(e);
   };
@@ -1358,22 +1394,22 @@ el.control.addEventListener('change', async () => {
   location.reload();
 });
 
-// Music chip: which synthesiser plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model, 4 the SoundFont synth, which needs a .sf2: see prepareSoundFont).
+// Music chip: which synthesiser plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model, 4 General MIDI: the SoundFont synth, which needs a .sf2, see prepareSoundFont).
 // Remembered per browser; switching while a song plays is how they are compared.  3 was an older copy of Nuked OPL3, since removed: a browser that kept it gets Nuked OPL3.
 let chip = Number(prefs.get('chip', '0'));
 if (chip === 3) chip = 1;
 if (![0, 1, 2, 4].includes(chip)) chip = 0;
-let soundfontLabel = '';             // where the loaded SoundFont came from, '' = none
-const CHIP_SF_NONE = 'SoundFont (TinySoundFont.sf2): load one first';
+let soundfontLoaded = false;         // the synth has a SoundFont
+const CHIP_SF_NONE = 'General MIDI: load a SoundFont first';
 function updateChipUi() {
   const opt = [...el.chip.options].find((o) => o.value === '4');
-  opt.disabled = !soundfontLabel;
-  opt.textContent = soundfontLabel ? 'SoundFont (TinySoundFont.sf2)' : CHIP_SF_NONE;
-  el.chip.value = String(chip === 4 && !soundfontLabel ? 0 : chip);
+  opt.disabled = !soundfontLoaded;
+  opt.textContent = !soundfontLoaded ? CHIP_SF_NONE : soundfontName ? `General MIDI (${soundfontName})` : 'General MIDI';
+  el.chip.value = String(chip === 4 && !soundfontLoaded ? 0 : chip);
 }
-// Starts the chosen chip in the module.  A remembered SoundFont choice waits for a SoundFont.
+// Starts the chosen chip in the module.  A remembered General MIDI choice waits for a SoundFont.
 function applyChip() {
-  const want = chip === 4 && !soundfontLabel ? 0 : chip;
+  const want = chip === 4 && !soundfontLoaded ? 0 : chip;
   if (sound) sound.setChip(want);
   updateChipUi();
 }
@@ -1386,11 +1422,11 @@ async function devSoundFont() {
   } catch { return null; }
 }
 async function prepareSoundFont() {
-  let bytes = soundfontBytes, from = 'kept in this browser';
-  if (!bytes) { bytes = await devSoundFont(); from = 'SoundFont.sf2'; }
+  let bytes = soundfontBytes, from = soundfontName ? `${soundfontName}, kept in this browser` : 'kept in this browser';
+  if (!bytes) { bytes = await devSoundFont(); from = 'SoundFont.sf2'; if (bytes) soundfontName = from; }
   if (!bytes) return;
   if (sound.loadSoundFont(bytes)) {
-    soundfontLabel = from;
+    soundfontLoaded = true;
     log(`SoundFont loaded (${(bytes.length / 1048576).toFixed(1)} MB, ${from})`);
   } else {
     log('the SoundFont could not be used: not a SoundFont (.sf2) file', true);
@@ -1411,14 +1447,13 @@ el.pickSf.addEventListener('change', async () => {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!sound) {                     // no game running yet: keep it for the next start
-    await store.put(SOUNDFONT_KEY, bytes);
-    soundfontBytes = bytes;
+    await keepSoundFont(bytes, file.name);
     log(`SoundFont ${file.name} kept; it loads when a game starts`);
     return;
   }
   if (!sound.loadSoundFont(bytes)) { log(`${file.name} is not a usable SoundFont (.sf2) file`, true); return; }
-  await store.put(SOUNDFONT_KEY, bytes);
-  soundfontLabel = file.name;
+  await keepSoundFont(bytes, file.name);
+  soundfontLoaded = true;
   chip = 4;                         // they picked it to hear it
   prefs.set('chip', '4');
   sound.setChip(4);
@@ -1749,7 +1784,9 @@ addEventListener('drop', (e) => e.preventDefault());
   // the shareware game's saves are not part of the registered game's files (loadShareware reads them itself)
   for (const key of [...stored.keys()]) if (key.startsWith(SHAREWARE_SAVE_PREFIX)) stored.delete(key);
   soundfontBytes = stored.get(SOUNDFONT_KEY) || null;     // not a game file either
+  soundfontName = new TextDecoder().decode(stored.get(SOUNDFONT_NAME_KEY));      // ('' when there is none)
   stored.delete(SOUNDFONT_KEY);
+  stored.delete(SOUNDFONT_NAME_KEY);
   deltaStored = stored.get(DELTA_KEY) || null;            // nor is the Delta Sector archive (addDelta)
   stored.delete(DELTA_KEY);
 
