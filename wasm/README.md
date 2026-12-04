@@ -151,14 +151,21 @@ fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `S
 menus of the page, in its Controls section, see the settings below). The
 **Steer with** choice in the page's Controls section rewrites that line and restarts the game. "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
-cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). The
+cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). A click
+on the game with the mouse captures it too (**Capture mouse on click**, in *User Interface*, on unless
+turned off, kept as `raptor.autocapture`): Esc frees it and the next click captures it again; a finger
+or a pen never does, nor does the click that only closes the settings. The
 game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
 hopped 15 times a second however fast the mouse moved (the SDL ports of the game redraw it at every
 refresh instead); `patches.mjs` starts it at 140, the game's own timer rate, and a menu now repaints
 at the speed of the mouse (about 127 pictures a second against 14.5 measured before). F11
 and F12 stay with the browser and never reach the game (any key press skips a cutscene), keys are
 released when the tab loses focus or is hidden, and in fullscreen (Chromium) Esc reaches the
-game's "Abort Mission?" instead of leaving fullscreen: hold it to leave.
+game's "Abort Mission?" instead of leaving fullscreen: hold it to leave. The browser's own fullscreen
+(F11), which the Fullscreen API says nothing about, is seen through the media query `display-mode:
+fullscreen` (not in a frame of another page): the frame gets the class `browser-full` and is laid out as
+in the page's own fullscreen, and the bar's button shows *Exit fullscreen*; a click on it can only say to
+press F11, as a page cannot end that fullscreen.
 
 ## Quick start: headless
 
@@ -248,10 +255,11 @@ they took on a VGA card.
   buttons for *Capture mouse*, *Widescreen filler* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
   that opens when the pointer is on it (above the button, or, with *Vertical volume slider* off, lying down at its right, growing out of the button inside the bar, which takes room while it is open; the button shows the muted icon at volume 0), the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
   name and explanation show in a bubble above it when the pointer rests on it (one bubble style for the buttons, the logo and the rows of the settings: `.tip` sets its own font, because inside a `<button>` it
-  would otherwise take the browser's small button font, not scaled by the UI Scale, while one inside a link or the panel takes the bar's, which made them differ). The bar comes when the pointer is within about 40 pixels of the
+  would otherwise take the browser's small button font, not scaled by the UI Scale, while one inside a link or the panel takes the bar's, which made them differ). The bar stays over the picture by default (*Keep game bar visible*, in the settings, on unless turned off,
+  kept per browser as `raptor.bar`). With it off, the bar comes when the pointer is within about 40 pixels of the
   bottom edge of the picture, or of the edge it is on (or a finger or pen touches it, or a button has the keyboard focus), and goes about three seconds after the pointer
-  left it; it stays while the pointer is on it, while the settings are open, and when *Keep game bar visible* (in the settings, remembered per
-  browser) is on, and it stays away while the mouse is captured. Because the mouse steers the ship, the bar will also come when you steer
+  left it; it stays while the pointer is on it and while the settings are open. Kept visible or not, it stays away while the mouse is
+  captured (also when F11 or fullscreen changes meanwhile). Because the mouse steers the ship, a bar not kept visible will also come when you steer
   to the bottom of the picture; it is thin (37 pixels, with 26 pixel buttons) because the game has buttons of its own at the bottom of its screen
   (the F1 help), and only the buttons (the logo too), the volume slider and the panel take the mouse: a click on any empty part of the bar goes to the game under it. The picture hides the mouse cursor (the game draws its own), but over the bar, anywhere in its rectangle and so in the gaps between the buttons too, the cursor is shown, and the bar stays while the pointer is on it.
   **Bar position** (*User Interface*; *Bottom* by default, *Top*, *Left side* or *Right side*; kept as `raptor.barpos`) is the edge of the picture the bar is on. At the top its bubbles, the volume slider
@@ -272,7 +280,7 @@ they took on a VGA card.
   The **settings** (the gear) are a panel above the bar (below it when the bar is at the top, beside it when it is at a side). Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
   and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
   *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser) and *Load SoundFont…*,
-  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
+  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *Capture mouse on click* (see above), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
   after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
   *How to play* (see below) and last the *About* section, a list of two: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
@@ -1056,8 +1064,10 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
   linearly from their 11025 Hz samples, which is smoother than the reference's
   sample-and-hold.
 * **Joystick/gamepad**: port 0x201 reports no joystick.
-* **Pointer lock** (Capture mouse) is still untested against a real lock: the embedded browser
-  pane refuses it ("root document not valid for pointer lock") and so does headless Chromium. A
+* **Pointer lock** (Capture mouse) is only partly tested: in a headed Chromium a click on the game and
+  the bar's button take the lock and it is given back (the embedded browser pane refuses it, "root
+  document not valid for pointer lock", and so does headless Chromium); steering with a captured mouse
+  and Esc as a person presses it are not tried by a test. A
   user found that with it on no click fired: the pointer-down handler called `setPointerCapture`
   first, which throws `InvalidStateError` while the pointer is locked (pointer lock takes priority;
   [Chromium's code review](https://codereview.chromium.org/2807433003), the Pointer Events spec),

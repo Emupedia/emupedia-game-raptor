@@ -134,27 +134,29 @@ code, kbd {
   filter: blur(18px) brightness(.55);
   pointer-events: none;
 }
-.frame.wide:not(:fullscreen) {
+.frame.wide:not(:fullscreen, .browser-full) {
   --picture: 4 / 3;
   width: min(100%, calc(100dvh * 16 / 9));
   aspect-ratio: 16 / 9;
 }
-.frame.wide.square:not(:fullscreen) { --picture: 16 / 10; }
-.frame.wide:not(:fullscreen) #screen {
+.frame.wide.square:not(:fullscreen, .browser-full) { --picture: 16 / 10; }
+.frame.wide:not(:fullscreen, .browser-full) #screen {
   position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
   height: 100%; width: auto; aspect-ratio: var(--picture);
 }
-.frame.wide.fill:not(:fullscreen) { width: 100%; height: 100dvh; aspect-ratio: auto; }
-.frame.wide.fill:not(:fullscreen) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
+.frame.wide.fill:not(:fullscreen, .browser-full) { width: 100%; height: 100dvh; aspect-ratio: auto; }
+.frame.wide.fill:not(:fullscreen, .browser-full) #screen { left: 0; transform: none; width: 100%; aspect-ratio: auto; }
 
-.frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; display: grid; place-items: center; }
+.frame:is(:fullscreen, .browser-full) { width: 100vw; height: 100vh; aspect-ratio: auto; display: grid; place-items: center; }
+/* F11 (bar.js, the class browser-full) looks as the page's own fullscreen does: the browser gives that one these by itself (the whole window, no least or greatest size) */
+.frame.browser-full { margin: 0; width: 100%; height: 100dvh; min-width: 0; min-height: 0; max-width: none; }
 /* The backdrop is positioned, and a positioned element paints over one that is not, whatever their order: out of fullscreen the
  * picture is absolutely placed (above), in fullscreen it sits in the grid and the backdrop would blur all of it. */
-.frame.wide:fullscreen #screen { position: relative; }
-.frame:fullscreen #screen { width: min(100vw, 100vh * 4 / 3); height: min(100vh, 100vw * 3 / 4); }
-.frame.square:fullscreen #screen { width: min(100vw, 100vh * 1.6); height: min(100vh, 100vw / 1.6); }
-.frame.fill:fullscreen { width: 100vw; height: 100vh; }
-.frame.fill:fullscreen #screen { width: 100vw; height: 100vh; }
+.frame.wide:is(:fullscreen, .browser-full) #screen { position: relative; }
+.frame:is(:fullscreen, .browser-full) #screen { width: min(100vw, 100vh * 4 / 3); height: min(100vh, 100vw * 3 / 4); }
+.frame.square:is(:fullscreen, .browser-full) #screen { width: min(100vw, 100vh * 1.6); height: min(100vh, 100vw / 1.6); }
+.frame.fill:is(:fullscreen, .browser-full) { width: 100vw; height: 100vh; }
+.frame.fill:is(:fullscreen, .browser-full) #screen { width: 100vw; height: 100vh; }
 
 /* the game has ended or stopped: its message and Restart, over the picture; it follows the UI Scale like the toast */
 .overlay {
@@ -294,8 +296,8 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 #b-sound[data-zero] .ic-on { display: none; }                     /* a volume of 0 is silence: the muted speaker, as when the sound is off */
 #b-sound[data-zero] .ic-off { display: inline; }
 .ic-exit { display: none; }
-.frame:fullscreen .ic-enter { display: none; }
-.frame:fullscreen .ic-exit { display: inline; }
+.frame:is(:fullscreen, .browser-full) .ic-enter { display: none; }
+.frame:is(:fullscreen, .browser-full) .ic-exit { display: inline; }
 
 .tip {
   position: absolute; left: 0; bottom: 100%; z-index: 3; margin-bottom: calc(10 * var(--u));
