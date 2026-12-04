@@ -15,9 +15,10 @@
  *
  * Scrolling moves the ground one pixel per tick, which cannot be shown in between at 320x200.
  * So the playfield is drawn at whole pixels and the page shifts it down by the fraction
- * (wasm_interp_shift) when it scales the picture up; the HUD goes into a layer of its own
- * (wasm_interp_hud / wasm_interp_mask) so that it does not move with the ground.  This is
- * how raptor-web does it too.
+ * (wasm_interp_shift) when it scales the picture up.  Only what moves down as the ground does
+ * can be shifted with it.  Anything else would come out up to half a pixel above and below its
+ * place in turn, once a tick (the player's ship, standing still, jiggled), so it goes with the
+ * HUD into a layer of its own (wasm_interp_hud / wasm_interp_mask) that stays where it is.
  *
  * Hooks: the primitives (sprite, shade, tile, shadow, flame, line, box) record themselves,
  * the loops that draw objects tag them (INTERP_Key), and RAP.C marks a tick's start and
@@ -87,6 +88,9 @@ static int      matched_ops;
 static unsigned char scratch[64000];            /* the picture being rebuilt */
 static unsigned char out8[64000];               /* the picture that goes to the page: the real screen with the playfield replaced */
 static unsigned char hud0[64000], hud255[64000], hudmask[64000];   /* the HUD drawn over 0 and over 255, and where it drew */
+static unsigned char lay[64000], laymask[64000];  /* the layer the page leaves unmoved: the HUD and what does not move with the ground */
+static unsigned lay_serial;                       /* goes up when that layer changes */
+static int      lay_still;                        /* the layer holds more than the HUD */
 
 EMSCRIPTEN_KEEPALIVE void wasm_interp_enable(int on)
 {
@@ -271,11 +275,24 @@ static int lerp(int from, int to, double alpha, double shift)
     return (int)floor(from + (to - from) * alpha - shift + 0.5);
 }
 
+/* Does this operation move down the screen as the ground does, `scroll` pixels a tick?  Tiles and ground shadows
+ * are the ground; an operation new in this tick has no movement to judge by and goes with it. */
+static int rides_ground(const iop_t *old, const iop_t *r, int scroll)
+{
+    if (r->kind == IK_TILE || r->kind == IK_GSHADOW || r->prev < 0 || !old)
+        return 1;
+    return r->v[1] - old[r->prev].v[1] == scroll;
+}
+
+enum { PART_ALL, PART_GROUND, PART_STILL };
+
 /* Draws list `now` into the display buffer, objects that were in `old` at their place between the two.
  * which: 0 = the playfield (every operation that is not the HUD, drawn `shift` pixels higher, because the
  * page will move the whole playfield down by that much), 1 = the HUD (where it was drawn), 2 = everything
- * in the order it was recorded (no shift: the picture the game presents). */
-static void draw_pass(const iop_t *old, const iop_t *now, int nnow, double alpha, double shift, int which)
+ * in the order it was recorded (no shift: the picture the game presents).  `part` narrows a pass to the
+ * operations that move with the ground at `scroll`, or to those that do not (rides_ground). */
+static void draw_pass(const iop_t *old, const iop_t *now, int nnow, double alpha, double shift, int which,
+                      int part, int scroll)
 {
     int i;
 
@@ -286,6 +303,8 @@ static void draw_pass(const iop_t *old, const iop_t *now, int nnow, double alpha
         if (which == 0 && r->overlay)
             continue;
         if (which == 1 && !r->overlay)
+            continue;
+        if (part != PART_ALL && rides_ground(old, r, scroll) != (part == PART_GROUND))
             continue;
         if (which != 1 && r->prev >= 0 && old) {
             const iop_t *was = &old[r->prev];
@@ -305,6 +324,70 @@ static void draw_pass(const iop_t *old, const iop_t *now, int nnow, double alpha
     }
 }
 
+/* Draws the HUD of a list over 0 and over 255: what came out the same on both, the HUD drew. */
+static void build_hud(const iop_t *now, int nnow)
+{
+    int i;
+
+    memset(hud0, 0, sizeof hud0);
+    displaybuffer = hud0;
+    draw_pass(NULL, now, nnow, 1.0, 0, 1, PART_ALL, 0);
+    memset(hud255, 255, sizeof hud255);
+    displaybuffer = hud255;
+    draw_pass(NULL, now, nnow, 1.0, 0, 1, PART_ALL, 0);
+    for (i = 0; i < 64000; i++) {           /* only the playfield's columns ever reach the screen (TILE_DisplayScreen) */
+        int col = i % 320;
+
+        hudmask[i] = hud0[i] == hud255[i] && col >= MAP_LEFT && col < MAP_LEFT + MAP_WIDTH;
+    }
+}
+
+/* Composes the layer the page puts over the shifted playfield, unmoved: the HUD (build_hud) and, with `still`, whatever
+ * does not move with the ground.  The latter is taken from the whole picture drawn unshifted, so that what lies over
+ * what stays as the game drew it, wherever such an object drew: a sprite is where its pixels come out the same over 0
+ * and over 255, and what shades the picture under it (air shadows, flames) where the whole picture differs from the
+ * ground alone.  `base` is a picture to draw both over.  The caller restores displaybuffer. */
+static void build_layer(const iop_t *old, const iop_t *now, int nnow, double alpha, int still, int scroll,
+                        const unsigned char *base)
+{
+    static unsigned char full[64000], ground[64000], over0[64000], over255[64000];
+    int i, changed = 0;
+
+    if (still) {
+        memcpy(full, base, sizeof full);
+        displaybuffer = full;
+        draw_pass(old, now, nnow, alpha, 0, 2, PART_ALL, scroll);
+        memcpy(ground, base, sizeof ground);
+        displaybuffer = ground;
+        draw_pass(old, now, nnow, alpha, 0, 0, PART_GROUND, scroll);
+        memset(over0, 0, sizeof over0);
+        displaybuffer = over0;
+        draw_pass(old, now, nnow, alpha, 0, 0, PART_STILL, scroll);
+        memset(over255, 255, sizeof over255);
+        displaybuffer = over255;
+        draw_pass(old, now, nnow, alpha, 0, 0, PART_STILL, scroll);
+    }
+    for (i = 0; i < 64000; i++) {
+        int col = i % 320;
+        unsigned char m = 0, v = 0;
+
+        if (hudmask[i]) {
+            m = 1;
+            v = hud0[i];
+        } else if (still && col >= MAP_LEFT && col < MAP_LEFT + MAP_WIDTH &&
+                   (over0[i] == over255[i] || full[i] != ground[i])) {
+            m = 1;
+            v = full[i];
+        }
+        changed |= (m ^ laymask[i]) | (v ^ lay[i]);
+        laymask[i] = m;
+        lay[i] = v;
+    }
+    if (changed)
+        lay_serial++;
+    lay_still = still;
+}
+
 static unsigned layered_bad, layered_worst;      /* the results of layered_check, reported with those of self_check */
 
 /* Rebuilding a tick's picture from its list at alpha = 1 must give the picture the game drew:
@@ -317,7 +400,7 @@ static void self_check(void)
 
     memset(scratch, 0xA7, sizeof scratch);
     displaybuffer = scratch;
-    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 2);
+    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 2, PART_ALL, 0);
     displaybuffer = real;
     for (y = 0; y < 200; y++)
         for (x = MAP_LEFT; x < MAP_LEFT + MAP_WIDTH; x++)
@@ -341,7 +424,7 @@ static void self_check(void)
 }
 
 /* The same check for the picture in layers: the playfield pass drawn with the ground's full shift, moved down by that
- * (what the page does at alpha = 1) with the HUD over it, must give the picture the game drew, but for the first
+ * (what the page does at alpha = 1) with the unmoved layer over it, must give the picture the game drew, but for the first
  * `shift` rows, which the page fills from the unmoved picture.  And but for what depends on where on the screen it is
  * drawn: air shadows are projected in perspective from the middle of the screen (SHADOW_Draw), and the flames shade
  * in steps worked out from the height left after clipping (FLAME_Up / FLAME_Down, at the top and bottom edge).  Their
@@ -370,8 +453,9 @@ static void shadow_footprint(unsigned char *allowed, int dy)
 
 static void layered_check(void)
 {
-    static unsigned char pf[64000], h0[64000], h255[64000], allowed[64000];
+    static unsigned char pf[64000], allowed[64000];
     unsigned char *real = displaybuffer;
+    const iop_t *old = ready >= 0 ? lists[ready] : NULL;
     int sc = 0, sh, x, y, diff = 0, first = -1;
 
     if (scroll_moves[1] > scroll_moves[sc])
@@ -381,13 +465,10 @@ static void layered_check(void)
     sh = sc > 1 ? 1 : sc;
     memset(pf, 0xA7, sizeof pf);
     displaybuffer = pf;
-    draw_pass(ready >= 0 ? lists[ready] : NULL, lists[rec], counts[rec], 1.0, sh, 0);
-    memset(h0, 0, sizeof h0);
-    displaybuffer = h0;
-    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 1);
-    memset(h255, 255, sizeof h255);
-    displaybuffer = h255;
-    draw_pass(NULL, lists[rec], counts[rec], 1.0, 0, 1);
+    draw_pass(old, lists[rec], counts[rec], 1.0, sh, 0, sc ? PART_GROUND : PART_ALL, sc);
+    build_hud(lists[rec], counts[rec]);
+    build_layer(old, lists[rec], counts[rec], 1.0, sc > 0, sc, real);
+    hud_tick = tick_no - 1;                 /* the page's redraw builds the HUD of its own tick again */
     memset(allowed, 0, sizeof allowed);
     shadow_footprint(allowed, 0);
     shadow_footprint(allowed, sh);
@@ -396,8 +477,8 @@ static void layered_check(void)
         for (x = MAP_LEFT; x < MAP_LEFT + MAP_WIDTH; x++) {
             int i = y * 320 + x, v = pf[(y - sh) * 320 + x];
 
-            if (h0[i] == h255[i])
-                v = h0[i];
+            if (laymask[i])
+                v = lay[i];
             if (v != real[i] && !allowed[i]) {
                 if (first < 0)
                     first = i;
@@ -474,6 +555,7 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     int real_mapleft = g_mapleft;
     int was_recording = interp_recording;
     double alpha, shift = 0, phase = 0;
+    int still;
 
     if (!enabled || ready < 0 || prev < 0 || now_ms - ready_ms > STALE_MS)
         return NULL;
@@ -503,7 +585,10 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     memcpy(scratch, real_buf, sizeof scratch);
     displaybuffer = scratch;
     displayscreen = out8;
-    draw_pass(lists[prev], lists[ready], counts[ready], alpha, shift, layered ? 0 : 2);
+    /* with the playfield about to be shifted, only what moves with the ground is drawn into it */
+    still = layered && subpixel && ready_scroll > 0;
+    draw_pass(lists[prev], lists[ready], counts[ready], alpha, shift, layered ? 0 : 2,
+              still ? PART_GROUND : PART_ALL, ready_scroll);
     g_mapleft = ready_mapleft;
     wasm_present_quiet = 1;                     /* not a frame of the game: it must not count as one */
     if (ready_shake)
@@ -513,21 +598,15 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     wasm_present_quiet = 0;
     g_mapleft = real_mapleft;
 
-    if (layered && hud_tick != tick_no) {       /* the HUD does not change between two ticks: built once per tick */
-        int i;
+    if (layered) {
+        int fresh = hud_tick != tick_no;        /* the HUD does not change between two ticks: built once per tick */
 
-        memset(hud0, 0, sizeof hud0);
-        displaybuffer = hud0;
-        draw_pass(NULL, lists[ready], counts[ready], 1.0, 0, 1);
-        memset(hud255, 255, sizeof hud255);
-        displaybuffer = hud255;
-        draw_pass(NULL, lists[ready], counts[ready], 1.0, 0, 1);
-        for (i = 0; i < 64000; i++) {           /* the same on both backgrounds: the HUD drew this pixel */
-            int col = i % 320;                  /* only the playfield's columns ever reach the screen (TILE_DisplayScreen) */
-
-            hudmask[i] = hud0[i] == hud255[i] && col >= MAP_LEFT && col < MAP_LEFT + 288;
+        if (fresh) {
+            build_hud(lists[ready], counts[ready]);
+            hud_tick = tick_no;
         }
-        hud_tick = tick_no;
+        if (fresh || still || lay_still)        /* a layer that is only the HUD stays as it is until the next tick */
+            build_layer(lists[prev], lists[ready], counts[ready], alpha, still, ready_scroll, real_buf);
     }
     displaybuffer = real_buf;
     displayscreen = real_scr;
@@ -542,10 +621,12 @@ EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_render(double now_ms)
     return out8;
 }
 
-/* The page shows the HUD of the last picture over the playfield, which it moves down by wasm_interp_shift() pixels
- * (columns 16 to 303 only): NULL unless the last picture was made in layers. */
-EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_hud(void)  { return layered ? hud0 : NULL; }
-EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_mask(void) { return layered ? hudmask : NULL; }
+/* The page shows the unmoved layer of the last picture (the HUD and what does not move with the ground) over the
+ * playfield, which it moves down by wasm_interp_shift() pixels (columns 16 to 303 only): NULL unless the last picture
+ * was made in layers.  wasm_interp_layer() goes up whenever that layer changes. */
+EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_hud(void)  { return layered ? lay : NULL; }
+EMSCRIPTEN_KEEPALIVE const unsigned char *wasm_interp_mask(void) { return layered ? laymask : NULL; }
+EMSCRIPTEN_KEEPALIVE int wasm_interp_layer(void)                 { return (int)lay_serial; }
 EMSCRIPTEN_KEEPALIVE double wasm_interp_shift(void)              { return last_shift; }
 EMSCRIPTEN_KEEPALIVE double wasm_interp_phase(void)              { return last_phase; }
 EMSCRIPTEN_KEEPALIVE void wasm_interp_follow(int on)             { follow = on != 0; }

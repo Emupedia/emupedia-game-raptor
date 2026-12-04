@@ -873,23 +873,41 @@ they took on a VGA card.
   - **Sub-pixel scroll** (a row of the settings panel, on by default, remembered per browser; it needs a Smooth
     frame rate): the ground moves one whole game pixel per tick, which would still show as
     steps while everything else moves smoothly, and the original picture has no finer grid.
-    So, as raptor-web does, the module draws the playfield (every recorded call that is not
-    the information bar) at whole pixels, `shift` = (pixels the ground moves per tick,
-    counted from the tiles that matched, 0 to 2) x alpha, at most 1, higher than it should be,
-    and the page draws the playfield part of the picture (columns 16 to 303) again on a canvas
-    that is a whole multiple of 320x200, lower by `shift` of a game pixel (to a quarter or
-    finer, the canvas is at least 4 rows per game row high); every object comes out at
-    its interpolated place plus the fraction, ground and sprites alike. The information bar
-    is built as a layer of its own (the calls between `INTERP_Overlay(1)` and `(0)` in `RAP.C`,
-    drawn over 0 and over 255 on the module's side, the pixels that came out the same are the
-    bar's) and the page puts it over the shifted playfield, so it does not move with the
-    ground. While the screen shakes the picture is made whole, without the layers. With
-    Smooth *scaling* the browser enlarges the canvas bilinearly, with the others by nearest
-    pixels; the first row of the playfield shows the unmoved picture's row while the rest is
-    lower.
+    So, as raptor-web does, the module draws the ground at whole pixels, `shift` = (pixels the
+    ground moves per tick, counted from the tiles that matched, 0 to 2) x alpha, at most 1,
+    higher than it should be, and the page draws the playfield part of the picture (columns 16
+    to 303) again on a canvas that is a whole multiple of 320x200, lower by `shift` of a game
+    pixel (to a quarter or finer, the canvas is at least 4 rows per game row high). "The ground"
+    is the tiles, the ground shadows and every recorded call that moved down by as much as the
+    ground since the previous tick (or is new in this one).
+  - **What does not move with the ground stays unshifted** (a user saw the player's ship
+    jiggle up and down, 2026-12-04). raptor-web shifts the whole playfield, sprites and all, but
+    an object that stands still, rounded to a whole pixel and then moved by the fraction, comes
+    out up to half a pixel above and below its place in turn, once a tick: measured with the ship
+    idle, from -0.47 to +0.50 of a game pixel, 23 times a second. So whatever does not move as
+    the ground does goes, with the information bar, into a layer that the page puts over the
+    shifted playfield, unmoved: the information bar (the calls between `INTERP_Overlay(1)` and
+    `(0)` in `RAP.C`) is where its pixels come out the same drawn over 0 and over 255, and so are
+    the still sprites; shadows and flames, which shade what is under them, are where the whole
+    picture differs from the ground alone. The layer's pixels come from the whole picture drawn
+    unshifted, so what lies over what is as the game drew it. These objects step in whole game
+    pixels, as with the scroll off. A pixel-art scaler sees the layer by itself, so their outlines
+    are smoothed against transparency rather than against the ground, and the layer is scaled
+    again whenever it changes (`wasm_interp_layer()` counts the changes). Measured in a mission
+    in Chromium at 144 Hz: about 0.2 ms more in the module for each picture, and 0.5 ms (WebGPU,
+    xBRZ) to 0.9 ms (2D canvas, hq2x) more work a frame in all, with no picture lost. While the
+    screen shakes the picture is made whole, without the layers. With Smooth *scaling* the browser
+    enlarges the canvas bilinearly, with the others by nearest pixels; the first row of the
+    playfield shows the unmoved picture's row while the rest is lower.
+  - What can still wobble by half a pixel: an object in its first tick (it has no movement to
+    judge by yet), and an air shadow in a tick in which it looks new, because air shadows are
+    only known by their place in the list. The player's shadow has an identity of its own
+    (`patches.mjs`): with the ship idle it was new in 245 of 6,000 ticks before, in none after.
+    The other shadows still go by their place. The ground seen through shadows, flames and
+    see-through explosions is drawn unshifted.
   - Check of the layers: `RAPTOR_INTERP_CHECK=1` also puts the layered picture together the
     way the page does at alpha = 1 and compares it with the game's picture: over 5,400 mission
-    ticks no pixel differs, except where air shadows (`SHADOW_Draw` projects them in
+    ticks (and over 6,400 with the still layer) no pixel differs, except where air shadows (`SHADOW_Draw` projects them in
     perspective from the middle of the screen) and the flames (`FLAME_Up/Down` work their
     shading steps out from the height left after clipping at the top or bottom edge) landed:
     those depend on the exact row they are drawn at, so their edge pixels may differ by one

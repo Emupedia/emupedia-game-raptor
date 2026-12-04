@@ -358,16 +358,17 @@ let smoothFps = Number(prefs.get('smooth', '1000'));
 if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
 let nextDraw = 0, drawn = 0;               // nextDraw: when the next smooth picture is due (frameLoop); drawn: pictures drawn since the last statistics update (the depixelizer worker's, for the frame rate readout)
 // Sub-pixel scroll: the ground moves a whole game pixel per step, so the playfield is also moved by the fraction in between, which
-// needs a canvas finer than 320x200 (a whole multiple of it); the information bar is a layer of its own that stays where it is.
+// needs a canvas finer than 320x200 (a whole multiple of it).  The information bar, and whatever does not move down with the ground
+// (the player's ship above all, which would jiggle), are a layer of their own that stays where it is (platform/interp.c).
 let subpixel = prefs.get('subpixel', '1') === '1';
 const MAP_LEFT = 16, MAP_WIDTH = 288;      // the playfield's columns (RAP.H, TILE.H)
-const hudCanvas = document.createElement('canvas');     // the information bar of the last step, transparent where it drew nothing
+const hudCanvas = document.createElement('canvas');     // that layer of the last picture, transparent where nothing was drawn
 hudCanvas.width = W; hudCanvas.height = H;
 const hudCtx = hudCanvas.getContext('2d');
 const hudImg = new ImageData(W, H);
 const hud32 = new Uint32Array(hudImg.data.buffer);
-let hudKey = '';                            // which step and palette hudCanvas shows
-const barCanvas = document.createElement('canvas');     // the information bar with the CRT scanlines in it, as big as the canvas (see paintIndexed)
+let hudKey = '';                            // which state of the layer and which palette hudCanvas shows
+const barCanvas = document.createElement('canvas');     // the layer with the CRT scanlines in it, as big as the canvas (see paintIndexed)
 const barCtx = barCanvas.getContext('2d');
 let barKey = '';                            // what barCanvas shows
 
@@ -654,8 +655,8 @@ function drawFrame(force = false) {
 // Puts a 320x200 picture of palette indexes (at `ptr` in the module's memory) on the screen with the current palette.
 //
 // `layer` (from the frame interpolation, with sub-pixel scroll on) makes it a picture in layers: the playfield part of the
-// picture is moved down by `layer.shift` of a game pixel and the information bar (`layer.hud`, where `layer.mask` is set,
-// indexes into the same palette) is put over it, unmoved.
+// picture is moved down by `layer.shift` of a game pixel and the layer that stays (the information bar and what does not move with
+// the ground: `layer.hud`, where `layer.mask` is set, indexes into the same palette) is put over it, unmoved.
 function paintIndexed(ptr, layer = null) {
   const mem = M.HEAPU8;
   const remote = viaWorker();                                       // depixelizing in the worker: the page only hands it the pictures
@@ -682,8 +683,8 @@ function paintIndexed(ptr, layer = null) {
   }
   const big = el.canvas.width !== W || el.canvas.height !== H;       // a whole multiple of 320x200 (see updateScaling)
   if (layer) {
-    const key = `${layer.tick}:${sig}:${algo}:${rend ? rend.kind + extAlgo : ''}:${scale}`;
-    if (big && key !== hudKey) {                                    // the bar is the same for the whole step: converted (and scaled) once
+    const key = `${layer.serial}:${sig}:${algo}:${rend ? rend.kind + extAlgo : ''}:${scale}`;
+    if (big && key !== hudKey) {                                    // converted (and scaled) only when it has changed
       for (let i = 0; i < W * H; i++) hud32[i] = mem[layer.mask + i] ? pal32[mem[layer.hud + i]] : 0;
       hudCtx.putImageData(hudImg, 0, 0);
       if (algo) scaleInto(hud32, 1, algo, hudScaledCtx);
@@ -744,7 +745,7 @@ function paintIndexed(ptr, layer = null) {
         ctx.translate(0, moff);                                     // the pattern moves with the origin
         ctx.fillRect(px0, 0, pw, ch - moff);
         ctx.restore();
-        const bk = `${hudKey}:${cw}x${ch}:${scaling}`;              // the bar is the same for the whole step: given its lines once
+        const bk = `${hudKey}:${cw}x${ch}:${scaling}`;              // given its lines only when it has changed
         if (bk !== barKey) {
           if (barCanvas.width !== cw || barCanvas.height !== ch) { barCanvas.width = cw; barCanvas.height = ch; }
           barCtx.clearRect(0, 0, cw, ch);
@@ -1036,7 +1037,7 @@ function frameLoop(t) {
       p = M._wasm_interp_render(performance.now());
       if (p) {
         const hud = M._wasm_interp_hud();                   // set when the picture is in layers (sub-pixel scroll)
-        paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), phase: M._wasm_interp_phase(), tick: M._wasm_interp_tick() } : null);
+        paintIndexed(p, hud ? { hud, mask: M._wasm_interp_mask(), shift: M._wasm_interp_shift(), phase: M._wasm_interp_phase(), serial: M._wasm_interp_layer() } : null);
         paintMs += (performance.now() - t0 - paintMs) * 0.2;
         lastHash = -1; drawn++;
         nextDraw = Math.max(nextDraw, t + paintMs * 1.5);
