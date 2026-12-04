@@ -112,7 +112,7 @@ const el = {
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
   full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'), autocapture: $('#b-autocapture'), barPanel: $('#bar-panel'),
-  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), touchMode: $('#touchmode'),
+  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), touchMode: $('#touchmode'), osk: $('#osk'),
   renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
 
@@ -1128,6 +1128,13 @@ el.touchMode.addEventListener('change', () => {
   touchMode = el.touchMode.value;
   prefs.set('touch', touchMode);
 });
+// On-screen keyboard (User Interface): the one touch.js draws (the default), or the device's own.
+let oskKind = prefs.get('osk', 'page') === 'device' ? 'device' : 'page';
+el.osk.value = oskKind;
+el.osk.addEventListener('change', () => {
+  oskKind = el.osk.value;
+  prefs.set('osk', oskKind);
+});
 function attachTouch() {
   if (touch) return;
   touch = createTouch({
@@ -1138,7 +1145,10 @@ function attachTouch() {
     stick: (x, y, on) => { if (M && running) M._wasm_touch_stick?.(x, y, on ? 1 : 0); },
     running: () => running && el.overlay.hidden,
     playing: () => M?._wasm_touch_playing?.() === 1,
+    text: () => M?._wasm_touch_text?.() === 1,
     mode: () => touchMode,
+    board: () => oskKind,
+    relayout: () => { if (wantsBig()) updateScaling(); updateScanMask(); },
   });
 }
 
@@ -1209,7 +1219,7 @@ function attachInput() {
   el.canvas.addEventListener('pointerdown', (e) => {
     if (!running) return;
     if (forTouch(e)) { e.preventDefault(); return; }
-    el.canvas.focus();
+    if (!(touch?.typing && e.pointerType !== 'mouse')) el.canvas.focus();        // (a tap leaves the phone's keyboard up)
     // (not a finger or a pen, and not the click that only closes the settings: bar.js closes them after this)
     if (!locked && (captureWanted || (autoCapture && e.pointerType === 'mouse' && e.button === 0 && el.barPanel.hidden))) capturePointer();
     buttons = e.buttons & 7;

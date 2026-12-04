@@ -193,6 +193,13 @@
             <option value="tr" data-help="The icon at the top right.">Top right</option>
           </select>
         </label>
+        <label class="pick" title="Which keyboard comes up on a touch screen for the pilot's name and callsign: the phone's or tablet's own, or one drawn by this page. Needs the touch controls. Kept in this browser, and in Export data.">
+          <span>On-screen keyboard</span>
+          <select id="osk" aria-label="On-screen keyboard">
+            <option value="page" data-help="A small keyboard drawn by this page, along the bottom: letters, digits, delete, Enter. It opens by itself on every device. The default.">This page's</option>
+            <option value="device" data-help="The phone's or tablet's own keyboard. A browser may want a tap on the picture to open it.">The device's</option>
+          </select>
+        </label>
         <label class="pick" title="How the ship is steered, as in the DOS game's setup program: with the mouse, or with the keyboard. The game reads it when it starts, so changing it restarts the game.">
           <span>Steer with</span>
           <select id="control" aria-label="Steer with">
