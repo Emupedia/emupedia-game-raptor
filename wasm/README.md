@@ -64,8 +64,7 @@ $g = "D:\...\Raptor - Call of the Shadows"; New-Item -ItemType Directory -Force 
 node wasm/serve.mjs
 ```
 
-A `SoundFont.sf2` in the same folder (optional) is offered to the page for its General MIDI music
-choice. The server is a development tool; the registered game's data is not ours to
+The server is a development tool; the registered game's data is not ours to
 distribute, so `wasm/gamedata/` stays out of git and out of the site that `pack-web.mjs`
 writes (`docs/`, below).
 
@@ -147,12 +146,12 @@ the full game but ignores a failure.
 Controls: the game's own. The game reads `Control=` of `SETUP.INI` when it starts (0 keyboard,
 1 mouse) and has no switch of its own; the installers write 1 and so does this page's default
 `SETUP.INI`, so the mouse steers and its buttons fire. With the keyboard, arrows move, `Ctrl`
-fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`, and in the **Keyboard keys** and **Mouse buttons**
+fires, `Alt` is the special weapon and `Space` switches weapon (rebindable in `SETUP.INI`, and in the **Redefine keyboard keys** and **Redefine mouse buttons**
 menus of the page, in its Controls section, see the settings below). The
 **Steer with** choice in the page's Controls section rewrites that line and restarts the game. "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
 cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). A click
-on the game with the mouse captures it too (**Capture mouse on click**, in *User Interface*, on unless
+on the game with the mouse captures it too (**Capture mouse on click**, in *Controls*, on unless
 turned off, kept as `raptor.autocapture`): Esc frees it and the next click captures it again; a finger
 or a pen never does, nor does the click that only closes the settings. The
 game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
@@ -167,26 +166,32 @@ fullscreen` (not in a frame of another page): the frame gets the class `browser-
 in the page's own fullscreen, and the bar's button shows *Exit fullscreen*; a click on it can only say to
 press F11, as a page cannot end that fullscreen.
 
-**Touch controls** (`web/touch.js`, phones and tablets). The setting *Touch controls* (Controls) is
+**Touch controls** (`web/touch.js`, phones and tablets). Their settings are the list *Touch controls*
+in *Controls*: *Show controls*, *Joystick sensitivity* and *On-screen keyboard*. *Show controls* is
 Automatic (shown once the screen is touched, and on a device whose main pointer is a finger; hidden
-again by a mouse), On or Off. In a mission a joystick appears under a finger anywhere on the left half
-and flies the ship; at the right are *Fire* (held), *Auto* (keeps firing, remembered as
+again by a mouse), On or Off. While they show, *Steer with* has two more choices, the page's own
+(`raptor.steer`): **Virtual Joystick**, the default there, a joystick that appears under a finger
+anywhere on the left half and flies the ship; and **Touch**, where the finger on the picture is the
+pointer, as in the menus, and the ship flies to it (no button pressed: Fire is its own; the game then
+steers by mouse, so coming from Keyboard restarts it). In a mission at the right are *Fire* (held), *Auto* (keeps firing, remembered as
 `raptor.autofire`), *Weapon* (the next special weapon) and *Bomb* (the mega bomb), with *Esc* and
 *Pause* beside them. The buttons press the keys `SETUP.INI` gives those actions. The joystick presses
 no key: its direction and strength are the ship's movement in pixels a frame (10 across and 8 up or
-down at most, what the keys reach), whatever *Steer with* says (`wasm_touch_stick`, and the patches in
+down at most, what the keys reach), whatever the game's own `Control=` says (`wasm_touch_stick`, and the patches in
 `SOURCE/INPUT.C`); the game's pointer is kept on the ship meanwhile, so that mouse steering does not fly
-it back when the stick is let go. The page knows a mission is being flown because the game asks for the
+it back when the stick is let go. *Joystick sensitivity* (50% to 250%, kept as
+`raptor.stick`) multiplies how far the stick is out: at 100% the top speed is at the rim, higher it
+comes sooner, at 50% the rim gives half of it. The page knows a mission is being flown because the game asks for the
 stick each frame (`wasm_touch_playing`): in a dialog, the pause, a demo or a menu it does not, and
-there a tap is a mouse click, with only *Esc* and *Keyboard*, which opens a keyboard: the small one
-the page draws (letters, digits, delete, Enter, a key to put it away), or the device's own, as
-*On-screen keyboard* in *User Interface* says (the page's by default, kept as `raptor.osk`). For
+there a tap is a mouse click, with only *Esc* and *Keyboard*, which opens a keyboard, as *On-screen
+keyboard* says (kept as `raptor.osk`): *Virtual*, the default, a small one the page draws
+(letters, digits, delete, Enter, a key to put it away), or *Native*, the device's own. For
 the pilot's name and callsign it opens by itself: the game's windows say when their field takes text
 (`wasm_touch_text`, a patch in `SWD_Dialog`), and it closes when the field is left. Chromium is asked
 to show it (the VirtualKeyboard API, once the page has been touched); a browser that opens it only for
 a tap, as Safari does, opens it on a tap on the picture. While that keyboard is up the whole picture is made to fit above it, with the
 bar put away (its height is what Chromium's VirtualKeyboard API reports, or what the visible part of
-the window lost). While a mission is flown a finger on the picture itself does nothing. The
+the window lost). While a mission is flown a finger on the picture does nothing, unless Steer with is Touch. The
 joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `web/vendor/`
 with its licence, so the page loads nothing from other servers.
 
@@ -300,10 +305,10 @@ they took on a VGA card.
   where the bar opens is for *Bar position* to say. In the top corners the icon's bubble goes downwards.
   **A first-time hint:** when the game starts with the minimal bar, the icon shows with its bubble held open ("Emupedia Game Bar: Click or tap here for the settings and more options.", on touch screens too,
   which have no other bubbles) for seven seconds, then both go; this happens at every start until the icon has been clicked once (`raptor.barhint`).
-  The **settings** (the gear) are a panel above the bar (below it when the bar is at the top, beside it when it is at a side). Its first list starts with five sections, *Game*, *Controls*, *Sound*, *Video* and *User Interface*, each showing its choice
+  The **settings** (the gear) are a panel above the bar (below it when the bar is at the top, beside it when it is at a side). Its first list starts with five sections, *Game*, *Video*, *Sound*, *Controls* and *User Interface*, each showing its choice
   and opening a list of its own, with the arrow at the top going back one level: *Video* has *Renderer*, *Frame rate*, *Shape*, *Scale*,
-  *Scaler*, *Scanlines*, *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has a *Volume* slider (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music* (the chip or synthesiser; the General MIDI choice shows the loaded SoundFont's file name in parentheses) and *Load SoundFont…*,
-  which says whether a SoundFont has been loaded; *Controls* has *Steer with* (keyboard or mouse), *Keyboard keys* and *Mouse buttons*; *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *Capture mouse on click* (see above), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
+  *Scaler*, *Scanlines*, a *Brightness* slider (50% to 200% of the picture alone, under the scanlines, which it makes up for; 115% by default, kept as `raptor.brightness`), *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has three volume sliders: *Sound FX* and *Music* (0 to 100%, the same two settings as the sliders of the game's Options window, 35% and 100% by default, kept as `raptor.sfxvol` and `raptor.musicvol`; see *The two volumes* below) under *Master* (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music device* (the chip or synthesiser; *General MIDI* opens the list of SoundFonts and the choice shows the one picked in parentheses) where *Load SoundFont…* says whether
+  one of your own has been loaded; *Controls* has *Steer with* (keyboard or mouse), the list *Touch controls* (see above), *Redefine keyboard keys*, *Redefine mouse buttons* and *Capture mouse on click* (see above); *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *High detail* switch (below), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
   after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
   *How to play* (see below) and last the *About* section, a list of two: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
@@ -425,16 +430,16 @@ they took on a VGA card.
   `ssf2hd.git/source/ui/keyboard/SVG`): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, Backspace, the keypad, as on a real pad: the set's own `keypad-0.svg` to `keypad-9.svg` with Home, End, PgUp ... under the digit and a double wide 0, `keypad-period`, `-minus`, `-asterix` and `-slash`, and the "+" as the tall key of a real pad, `keypad-plus.svg`, which `style.css` draws two keys high (its own height is 109.2 against 53.5, so it keeps its width); nothing here is drawn or generated by this port. An earlier version of this page wrongly took the set to have no keypad keys and drew its own `NUM_*` ones, then a shortened "+"; they are gone), and the two
   that are two keys tall (Enter and the keypad's Enter) are drawn as text on a key of the same look. Then the number keys that choose a special weapon directly (1 to 9, 0 and -: `RAP.C` calls
   `OBJS_MakeSpecial` on them; it only works for a weapon you have), what P (pause), F1 (the game's help) and Esc (abort the mission, with a question) do, and the shortcut keys of the page
-  (numpad + and - for the scaler, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse, each on the cap of its key). With *Death Ray* on (the registered game) a row for Backspace says what it does. The four buttons (guns, special, change, mega) are read by the game for the keyboard
+  (numpad + and - for the scaler, numpad / and * for the Scale, Num Lock for Sub-pixel scroll, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse, each on the cap of its key). With *Death Ray* on (the registered game) a row for Backspace says what it does. The four buttons (guns, special, change, mega) are read by the game for the keyboard
   whichever way the ship is steered (`IPT_GetButtons` in `INPUT.C`), so they are listed for the mouse too; the move keys only count when steering with the keyboard.
-* **Remapping the keys and the mouse buttons** (the *Keyboard keys* and *Mouse buttons* lists of the settings' *Controls* section): the game has its own bindings, in
+* **Remapping the keys and the mouse buttons** (the *Redefine keyboard keys* and *Redefine mouse buttons* lists of the settings' *Controls* section): the game has its own bindings, in
   `SETUP.INI` (`IPT_LoadPrefs` in `SOURCE/INPUT.C`: `[Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire` as set 1 scancodes in
   decimal, defaults 72, 80, 75, 77, 29, 56, 57, 54; `[Mouse] Fire, FireSp, ChangeSp` as the number of the game button that the left, right and middle
   button press: 0 guns, 1 special weapon, 2 change special weapon, 3 mega bomb), so the menus edit that file (`web/setup-ini.js`, which the page attaches
-  to the file in the module's file system and in the browser's storage). *Keyboard keys* lists the eight actions with their keys; a click on one waits
+  to the file in the module's file system and in the browser's storage). *Redefine keyboard keys* lists the eight actions with their keys; a click on one waits
   for a key (Esc leaves it as it is; F11 and F12, which are the browser's, and keys the game has no scancode for are refused; the arrows and the keypad
   keys that share a scancode are one key to the game, as on a real keyboard), and a key that another action has changes places with it, so no key is
-  bound twice. *Mouse buttons* lists the three buttons, each opening the list of the four actions. *Reset the keys* and *Reset the buttons* write the game's
+  bound twice. *Redefine mouse buttons* lists the three buttons, each opening the list of the four actions. *Reset the keys* and *Reset the buttons* write the game's
   defaults. The game reads the file only when it starts, so a change shows a note and a *Restart the game* row (a first click arms it and says that a mission in
   progress is lost, a second within six seconds restarts; the question is in the panel because a browser may block `confirm()`, and the Controls choice, Delta Sector and the Taiwan edition ask the same way). While a key is waited for every key goes to the menu first, the numpad shortcuts included
   (`bar.js` is loaded before `host.js`).
@@ -455,9 +460,10 @@ they took on a VGA card.
   original; the game draws 320x200 for a 4:3 monitor), 16:10 square pixels (the default
   of a new browser), and stretch-to-fill; the stage uses the whole window, so a 2560x1080 screen gets a
   picture as large as its height allows (fullscreen: 1440x1080 for 4:3).
-* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged. A new browser gets **xBRZ** (with
-  a Scale of 2x and the soft CRT scanlines, see below, and the FPS counter in the game bar); one whose renderer cannot run it (the 2D canvas)
-  gets *Pixelated* instead, without that being kept, so a later visit with a better renderer starts with xBRZ again:
+* **Scaler** (a dropdown, remembered per browser; it was called Scaling) is how the 320x200 picture is enlarged. A new browser gets **ScaleFX** (with
+  a Scale of 3x and fake scanlines at 100%, see below, and the FPS counter in the game bar); one whose renderer cannot run it (no float
+  textures) gets *xBRZ* instead, and the 2D canvas *Pixelated*, without that being kept, so a later visit with a better renderer starts
+  with ScaleFX again:
   *Pixelated* shows the canvas with nearest pixels (hard edges, uneven pixel sizes at
   non-integer sizes); *Smooth scaling* lets the browser enlarge it bilinearly straight
   from 320x200; *Sharp scaling* is skynettx/raptor's method (`i_video.cpp`, from Chocolate
@@ -744,7 +750,9 @@ they took on a VGA card.
 * **Renderer** (a dropdown) is what draws the picture. Until you choose one it is the best the browser has: *WebGPU*, else *WebGL 2*, else *WebGL*, else
   *Canvas 2D* (a renderer that cannot start falls back the same way, down the list; the automatic choice is not remembered, only a choice
   of yours is, in `raptor.renderer.pick`). **Numpad 0, 1, 2, 3 choose Canvas 2D, WebGL, WebGL 2, WebGPU** at any time (and numpad + and - go to the next and the
-  previous choice of the Scaler dropdown, skipping the ones greyed out, with the name shown over the picture for a moment); the page takes these keys
+  previous choice of the Scaler dropdown, skipping the ones greyed out, with the name shown over the picture for a moment; numpad * and /
+  make the Scale the next larger or smaller one the scaler can make, and stop at the ends; **Num Lock switches Sub-pixel scroll**, and the
+  keyboard's own Num Lock state changes with it, which a page cannot prevent); the page takes these keys
   before the game does, which has them too:
   - *Canvas 2D* is the page's own 2D canvas, with the pixel-art scalers made by the game's wasm
     on the CPU (everything above). *WebGL*, *WebGL 2* and *WebGPU* draw on a canvas of their own that the page puts over
@@ -902,7 +910,7 @@ they took on a VGA card.
     to 303) again on a canvas that is a whole multiple of 320x200, lower by `shift` of a game
     pixel (to a quarter or finer, the canvas is at least 4 rows per game row high). "The ground"
     is the tiles, the ground shadows and every recorded call that moved down by as much as the
-    ground since the previous tick (or is new in this one).
+    ground since the previous tick (or is new in this one), but never an air shadow (below).
   - **What does not move with the ground stays unshifted** (a user saw the player's ship
     jiggle up and down, 2026-12-04). raptor-web shifts the whole playfield, sprites and all, but
     an object that stands still, rounded to a whole pixel and then moved by the fraction, comes
@@ -923,11 +931,19 @@ they took on a VGA card.
     enlarges the canvas bilinearly, with the others by nearest pixels; the first row of the
     playfield shows the unmoved picture's row while the rest is lower.
   - What can still wobble by half a pixel: an object in its first tick (it has no movement to
-    judge by yet), and an air shadow in a tick in which it looks new, because air shadows are
-    only known by their place in the list. The player's shadow has an identity of its own
-    (`patches.mjs`): with the ship idle it was new in 245 of 6,000 ticks before, in none after.
-    The other shadows still go by their place. The ground seen through shadows, flames and
-    see-through explosions is drawn unshifted.
+    judge by yet). The ground seen through shadows, flames and see-through explosions is drawn
+    unshifted.
+  - **Shadows** (a user saw them blink, 2026-12-05). The game keeps them in two lists that it
+    fills anew every tick, where a shadow has nothing to be known by but its place; when a ship
+    ahead in a list was destroyed or flew off, every shadow behind it moved up into its
+    neighbour's place. Now whoever adds a shadow says whose it is (`INTERP_ShadowOf` before the
+    calls in `ENEMY.C` and `RAP.C`), and the shadow is matched under its ship's identity.
+    Counted in two minutes of a mission with 10,654 air-shadow drawings: by place, 62 set out
+    from another ship's shadow, 32 to 40 pixels off, and 179 found none and skipped ahead; 99
+    ticks had one or the other. An air shadow also always goes with what stays unshifted:
+    `SHADOW_Draw` projects it from its ship's place on the screen, so it never moves at the
+    ground's pace, and going by its ship's steps, as other things do, switched it between the
+    shifted and the unshifted picture (127 times in the same run).
   - Check of the layers: `RAPTOR_INTERP_CHECK=1` also puts the layered picture together the
     way the page does at alpha = 1 and compares it with the game's picture: over 5,400 mission
     ticks (and over 6,400 with the still layer) no pixel differs, except where air shadows (`SHADOW_Draw` projects them in
@@ -1003,22 +1019,22 @@ they took on a VGA card.
   - Effects: DMX digital patches (format 3, 8-bit unsigned, 11025 Hz) on up to 8
     channels with DMX's pitch (128 = unchanged, 64 steps per octave), pan and
     volume rules, and priority stealing.
-  - Music: MUS songs, by default through an OPL chip emulation, sequenced at the tick rate the
-    game gives `DMX_Init` (70 per second; Doom's 140 would play every song twice as fast, and
+  - Music: MUS songs, by default through General MIDI with the TimGM6mb SoundFont (below), or
+    through an OPL chip emulation, sequenced at the tick rate the game gives `DMX_Init` (70 per second; Doom's 140 would play every song twice as fast, and
     the first version of this port did: BOSS4_MUS is 1400 ticks, exactly 20 s at 70, and
     skynettx/raptor and raptor-web also run their music at 70), with the instrument
     bank (`GENMIDI_OP2`) read from FILE0000.GLB and voices allocated the way DMX did for
-    AdLib/Sound Blaster cards. Whichever card SETUP.INI names, the page's **Music** choice
+    AdLib/Sound Blaster cards. Whichever card SETUP.INI names, the page's **Music device** choice
     (below) decides how the songs are played; of the sound card only the FM chip is emulated.
     The General MIDI choice (a SoundFont) emulates no hardware: it stands in for the DOS setup's General MIDI
     setting, where DMX sent the notes to an outside synthesiser (what DMX sent there was not
     compared).
-  - Four synthesisers can play it, chosen with the **Music** dropdown of the *Sound* section (remembered per
+  - Four synthesisers can play it, chosen with the **Music device** dropdown of the *Sound* section (remembered per
     browser) so they can be compared by ear: Nuked OPL2 Lite (a YM3812 model, mono, with
-    the chip's lossy output DAC; the default), Nuked OPL3 (a YMF262 model in its
+    the chip's lossy output DAC), Nuked OPL3 (a YMF262 model in its
     OPL2-compatible mode; upstream's current code), the
-    port's own floating-point OPL2 model (`own-opl2/`, the first synthesiser of this port,
-    kept for the comparison) and a General MIDI SoundFont synth (TinySoundFont, driven with
+    port's own floating-point OPL2 model, *OPL2 Extra Lite* in the menu (`own-opl2/`, the first synthesiser of this port,
+    kept for the comparison) and a General MIDI SoundFont synth, the default (TinySoundFont, driven with
     the MUS events the way skynettx/raptor plays its music; a fifth choice, an older copy of Nuked OPL3 taken from
     skynettx/raptor, was removed on 2026-12-03 as it added nothing to hear but its size). The three OPL ones get the
     same register writes and agree on loudness within 0.25 dB on the songs checked.
@@ -1027,13 +1043,16 @@ they took on a VGA card.
     notes that were sounding restart from their attack and everything else carries on; the
     OPL voice driver keeps running whichever chip is chosen. The SoundFont synth is given
     the song's programs, controllers and sounding notes instead.
-  - The General MIDI choice needs a `.sf2` file, and none is included: skynettx/raptor does not
-    ship one either (its README suggests FluidR3_GM). The **Load SoundFont…** row of the *Sound* section takes one
-    (kept in the browser's storage, nothing is uploaded; picking it switches to it), and the
-    dev server offers a `SoundFont.sf2` from `wasm/gamedata/`. Until one is loaded the choice
-    is greyed out. A General MIDI font is a different instrument set, so the level differs
-    from song to song, roughly -13 to +9 dB against OPL2 Lite with the font used in the bench
-    (TimGM6mb); the engine's trim for it centres the median of the 16 songs.
+  - The General MIDI choice plays through a `.sf2` SoundFont, picked from its own list (*Music device*,
+    *General MIDI*; kept as `raptor.soundfont`). The tick is on the one loaded and playing; *None*,
+    ticked while an FM chip plays, goes back to the chip chosen before (`raptor.opl`), and a font that
+    cannot be had is greyed out. One comes with the page, **TimGM6mb** (5.7 MB, by Tim
+    Brechbill and David Bolton, GPL-2: `web/soundfonts/`, with the licence and where the file is from
+    beside it), fetched when first chosen. **Load SoundFont…**, under that list, takes
+    your own (kept in the browser's storage, nothing is uploaded; loading it switches to it), which then
+    joins the list under its file's name (until then the list has no row for it). A General MIDI font is a different instrument set, so the level
+    differs from song to song, roughly -13 to +9 dB against OPL2 Lite with TimGM6mb in the bench; the
+    engine's trim for it centres the median of the 16 songs.
   - Driver details that follow DMX, as reverse-engineered in skynettx/raptor and Chocolate Doom
     (each is checked by the bench): note n sounds an octave above the standard MIDI frequency
     (DMX's table, note 60 = fnum 689 in block 4; the GENMIDI instruments allow for it with a
@@ -1090,7 +1109,7 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
 ## Not done yet
 
 * **Audio fidelity**: nobody has listened to the four music choices against DOS output.
-  The Nuked chips are proven emulators (the own model is not). The driver around them
+  The Nuked chips are proven emulators (OPL2 Extra Lite, the own model, is not). The driver around them
   follows DMX as the other ports reverse-engineered it, after a review against them found
   and fixed an octave error, unscaled volumes, volume changes that missed sounding notes,
   voice stealing and a loop gap (the tempo, found earlier, ran at twice the speed); where
@@ -1100,13 +1119,28 @@ Watcom accepted; timer-callback signatures (a wasm indirect call through a misma
   Doom's driver clamps every channel against its own volume, as here). The levels (music
   2.0x, effects 0.55x in `audio_engine.c`) match skynettx/raptor's mix; the balance of a
   real Sound Blaster is not known. There are no PC-speaker or AdLib-effect formats; the
-  General MIDI path is the choice of that name, which needs your own `.sf2`. Effects reach the
+  General MIDI path is the choice of that name. Effects reach the
   speakers about 24 ms after the game asks for them on average (measured in a mission: 24 ms
   queued in the worklet with the adaptive buffer, 47 ms with a pinned 50 ms one; the first
   version kept about 58 ms; the audio device's own latency comes on top; on a slower machine
   the buffer grows by itself). Not changed, and not obviously wrong: effects are interpolated
   linearly from their 11025 Hz samples, which is smoother than the reference's
   sample-and-hold.
+* **The two volumes**: The game's Options window has *Music Volume* and *Sound FX Volume*
+  (0 to 127, kept in `SETUP.INI`), and the page's *Music* and *Sound FX* sliders are those same two,
+  in percent. The page keeps them: it hands the game its levels before the game sets up its sound
+  (they stand in for `SETUP.INI`'s) and again as a slider moves (an open Options window follows),
+  and five times a second it reads them back, to follow the game's sliders (`wasm_volume_set`,
+  `_get`, `_start`, `_moved` in `platform.c`; the calls are patched into `FX.C` and `WINDOWS.C`).
+  The page also scales the module's mix of each part by the same share, so that a slider has the
+  master's taper. One change to the game with it: a song also starts when the music is at 0,
+  silently, so that raising the slider brings it at once and not at the next change of song.
+* **High detail**: the Options window's *High Detail* / *Low Detail* draws, or leaves out, the
+  shadows of the ships (in the air and on the ground) and the engine flames of the enemy ships
+  (`SHADOWS.C`, `FLAME_Up` in `FLAME.C`; the player's own flames stay). The *High detail* switch of
+  the *Game* section is the same setting, linked as the volumes are (`wasm_detail_set` and its
+  kin); until it is changed, in either place, the game goes by `SETUP.INI`. Kept as
+  `raptor.detail`.
 * **Joystick/gamepad**: port 0x201 reports no joystick.
 * **Pointer lock** (Capture mouse) is only partly tested: in a headed Chromium a click on the game and
   the bar's button take the lock and it is given back (the embedded browser pane refuses it, "root

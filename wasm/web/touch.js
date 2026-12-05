@@ -43,8 +43,10 @@ function boardHtml() {
 /**
  * @param {{frame: HTMLElement, canvas: Element, key: (scancode: number, down: boolean) => void, scancodes: Object<string, number>,
  *          stick: (x: number, y: number, on: boolean) => void, running: () => boolean, playing: () => boolean, text: () => boolean,
- *          mode: () => string, board: () => string, relayout: () => void}} io
+ *          mode: () => string, board: () => string, sensitivity: () => number, steer: () => string, changed: () => void, relayout: () => void}} io
  *   `mode` is the Touch controls setting: 'auto' (shown on a touch screen), 'on' or 'off'; `board` the On-screen keyboard setting: 'device' or 'page';
+ *   `sensitivity` the Joystick sensitivity, 1 for 100%; `steer` how a mission is flown by touch ('joystick', 'touch': the finger on the picture, or
+ *   'none': Steer with is Keyboard or Mouse); `changed` is told when the controls come or go;
  *   `relayout` puts the picture's other layers back over it.
  */
 export function createTouch(io) {
@@ -128,7 +130,7 @@ export function createTouch(io) {
   joystick.on('move', ({ data }) => {
     const { x, y } = data.vector, far = Math.hypot(x, y);                 // x to the right, y up; 0 to 1 from the middle to the rim
     if (far <= DEAD) { io.stick(0, 0, true); return; }                    // held in the middle: the ship stays where it is
-    const k = Math.min(1, (far - DEAD) / (1 - DEAD)) / far;
+    const k = Math.min(1, ((far - DEAD) / (1 - DEAD)) * io.sensitivity()) / far;      // (Joystick sensitivity: how soon the top speed comes)
     io.stick(Math.round(x * k * MAX_X), Math.round(-y * k * MAX_Y), true);
   });
   joystick.on('end', () => io.stick(0, 0, false));
@@ -255,6 +257,12 @@ export function createTouch(io) {
       shown = show;
       layer.hidden = !show;
       if (show) place(); else closeKeyboard();
+      io.changed();
+    }
+    const stick = io.steer() === 'joystick';
+    if (stick !== layer.classList.contains('stick')) {
+      layer.classList.toggle('stick', stick);
+      if (!stick) io.stick(0, 0, false);
     }
     if (fly !== mission) {
       mission = fly;
@@ -278,7 +286,9 @@ export function createTouch(io) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 
   return {
-    /** A mission is being flown with the touch controls: a finger on the picture is not the mouse then. */
+    /** The controls are showing. */
+    get shown() { return shown; },
+    /** A mission is being flown with the touch controls: a finger on the picture is not the mouse's button then. */
     get flying() { return mission; },
     /** The game's field takes text, from a finger: a tap on the picture must not take the focus from the hidden box (it would close the keyboard). */
     get typing() { return text; },
