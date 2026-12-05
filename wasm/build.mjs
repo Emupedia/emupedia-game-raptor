@@ -115,8 +115,8 @@ const units = [
   { src: 'wasm/platform/interp.c', group: 'platform' },
   ...(web ? [
     { src: 'wasm/platform/web_host.c', group: 'platform' },
-    { src: 'wasm/platform/scalers/scalers.c', group: 'platform' },
-    { src: 'wasm/platform/scalers/depixel.c', group: 'platform' },
+    { src: 'wasm/shell/native/scalers/scalers.c', group: 'platform' },       // the shell's (a git submodule): the page's CPU scalers
+    { src: 'wasm/shell/native/scalers/depixel.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl2-lite/opl2.c', group: 'platform' },
     { src: 'wasm/platform/audio/nuked-opl3/opl3.c', group: 'platform' },
     { src: 'wasm/platform/audio/own-opl2/own_opl2.c', group: 'platform' },
@@ -125,6 +125,11 @@ const units = [
     { src: 'wasm/platform/audio/audio_exports.c', group: 'platform' },
   ] : []),
 ];
+
+if (web && !fs.existsSync(path.join(root, 'wasm/shell/native/scalers/scalers.c'))) {
+  console.error('wasm/shell is empty: get the submodule with  git submodule update --init');
+  process.exit(2);
+}
 
 const outDir = path.join(root, 'wasm/build', tag);
 const objDir = path.join(outDir, 'obj');
