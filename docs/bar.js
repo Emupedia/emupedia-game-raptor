@@ -903,7 +903,7 @@ function describeSound(d) {
       help: 'How loud everything is, effects and music together, from 0 to 100% (double-click the slider to go back to 80%). At 0 the speaker is crossed out, and a click on the speaker switches the sound off and on (the sound button of the bar does the same). Kept in this browser, and in Export data.',
     });
   }
-  for (const [id, label, dflt] of [['sfxvol', 'Sound FX', 35], ['musicvol', 'Music', 100]]) {        // (host.js keeps them: the game's own two volumes)
+  for (const [id, label, dflt] of [['musicvol', 'Music', 80], ['sfxvol', 'Sound FX', 60]]) {        // (host.js keeps them: the game's own two volumes)
     const part = sel(id);
     if (!part) continue;
     d.push({
@@ -1002,7 +1002,7 @@ function howToHtml() {
   const tag = '<span class="tag">in use</span>';
   const mouseSec = `<section class="how-sec"><h3>Mouse ${steerWithMouse ? tag : ''}</h3>`
     + `<div class="how-mouse">${mouseSvg(mouse.map((m) => m.a))}<ul class="how-list">${mouse.map((m) => `<li><b>${m.name}</b><span class="what">${dot(m.a)}${m.text}</span></li>`).join('')}</ul></div>`
-    + `<p class="how-note">${steerWithMouse ? 'The ship follows the pointer. The keys for the guns, the special weapon and the mega bomb work with the mouse as well.' : 'Used when Steer with is Mouse: the ship then follows the pointer.'}</p></section>`;
+    + `<p class="how-note">${steerWithMouse ? 'The ship follows the pointer, and the movement keys steer it too. The keys for the guns, the special weapon and the mega bomb work with the mouse as well.' : 'Used when Steer with is Mouse: the ship then follows the pointer.'}</p></section>`;
   const [up, dn, lf, rt] = [['MoveUp', 72], ['MoveDn', 80], ['MoveLeft', 75], ['MoveRight', 77]].map(([k, def]) => key(k, def));
   const keyboardSec = `<section class="how-sec"><h3>Keyboard ${steering === '0' ? tag : ''}</h3><ul class="how-keys">`
     + keyRow(`<span class="caps arrows"><span></span>${capScan(up)}<span></span>${capScan(lf)}${capScan(dn)}${capScan(rt)}</span>`, 'Move the ship')
@@ -1074,7 +1074,8 @@ function describe() {
       d.push({ kind: 'note', label: `Click ${want ? textOf(want) : 'it'} again to restart the game and steer that way. Progress in the current mission is lost.` });
     }
     const fonts = sel('soundfont');                       // General MIDI is a list of its own: which SoundFont
-    const restarts = (value) => select.id === 'control' && value !== 'joystick' && (value === 'touch' ? '1' : value) !== select.dataset.game;     // (the game reads it as it starts)
+    // (only a game that started with the DOS joystick restarts to steer another way; keyboard and mouse change as it runs)
+    const restarts = (value) => select.id === 'control' && value !== 'joystick' && !['0', '1'].includes(select.dataset.game);
     const add = (opt) => opt.hidden || d.push(select.id === 'chip' && opt.value === '4' && fonts ? {
       kind: 'opt', sub: true, label: 'General MIDI', value: chosen(fonts), checked: fonts.value !== 'none', disabled: opt.disabled, help: opt.dataset.help || '',
       act: () => { armed = ''; view = { label: 'General MIDI', select: fonts, parent: view }; render(true); },
@@ -1123,7 +1124,7 @@ function describe() {
     }
     if (id === '#sound') {
       const chip = sel('chip');
-      d.push({ kind: 'go', label: 'Sound', value: chip ? chosen(chip) : '', help: 'The volumes (master, Sound FX, music) and what plays the music.', act: () => { view = { label: 'Sound', bind: 'sound' }; render(true); } });
+      d.push({ kind: 'go', label: 'Sound', value: chip ? chosen(chip) : '', help: 'The volumes (master, music, Sound FX) and what plays the music.', act: () => { view = { label: 'Sound', bind: 'sound' }; render(true); } });
       continue;
     }
     const select = sel(id);
