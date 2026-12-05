@@ -1,4 +1,4 @@
-// Touch controls for phones and tablets.  In a mission: a joystick that appears under the left thumb (nipplejs, vendor/) moves the ship, and buttons at the
+// Touch controls for phones and tablets.  In a mission: a joystick that appears under a thumb anywhere on the screen (nipplejs, vendor/) moves the ship, and buttons at the
 // right fire, switch the special weapon and drop the mega bomb; Esc and Pause beside them.  Outside a mission a tap on the picture is a mouse click (host.js),
 // and there are only Esc and Keyboard, for the pilot's name and callsign: the device's own keyboard, or the small one drawn here (On-screen keyboard).
 //
@@ -251,6 +251,7 @@ export function createTouch(io) {
   }
   let kind = io.board();
   function update() {
+    io.frame.classList.toggle('by-finger', finger());                 // (style.css: no Capture mouse button then)
     const show = io.running() && wanted();
     const fly = show && io.playing();
     if (show !== shown) {
