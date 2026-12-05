@@ -64,18 +64,41 @@ export const patches = [
     replace: '      INTERP_Key ( IK_ESHOT, shot );\n$1',
     why: 'frame interpolation: tag each enemy shot.',
   },
+  // a shadow keeps its owner's identity (interp.c: the places in the shadow lists move up when a ship leaves them)
+  {
+    file: 'SOURCE/ENEMY.C',
+    find: /(\n[ \t]*)(if \( curlib->shadow \))/g,
+    replace: '$1INTERP_ShadowOf ( sprite );$1$2',
+    why: 'frame interpolation: the shadow added next is this enemy\'s.',
+  },
+  {
+    file: 'SOURCE/RAP.C',
+    find: /(      if \( draw_player \)[ \t]*\n)((?:[ \t]*\n)*         SHADOW_Add \()/g,
+    replace: '      INTERP_ShadowOf ( -1 );\n$1$2',
+    why: 'frame interpolation: the shadow added next is the player\'s.',
+  },
+  {
+    file: 'SOURCE/SHADOWS.C',
+    find: /(\n[ \t]*)num_shadows\+\+;/g,
+    replace: '$1INTERP_ShadowAdded ( 0, num_shadows );$1num_shadows++;',
+    why: 'frame interpolation: remember whose the new air shadow is.',
+  },
+  {
+    file: 'SOURCE/SHADOWS.C',
+    find: /(\n[ \t]*)num_gshadows\+\+;/g,
+    replace: '$1INTERP_ShadowAdded ( 1, num_gshadows );$1num_gshadows++;',
+    why: 'frame interpolation: remember whose the new ground shadow is.',
+  },
   {
     file: 'SOURCE/SHADOWS.C',
     find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)((?:[ \t]*\n)*      SHADOW_Draw \( pic, cur->x, cur->y \);)/g,
-    // an air shadow has no identity of its own, only its place in the list, which changes when others come and go; the player's (added last,
-    // at the player's place) gets a fixed one, or it would be new for a tick each time and twitch
-    replace: '$1      INTERP_Key ( IK_SHADOW, ( !num_shadows && cur->x == playerx && cur->y == playery ) ? -1 : cur - shads );\n$2',
-    why: 'frame interpolation: tag each air shadow, the player\'s with an identity that stays.',
+    replace: '$1      INTERP_ShadowKey ( 0, cur - shads );\n$2',
+    why: 'frame interpolation: tag each air shadow.',
   },
   {
     file: 'SOURCE/SHADOWS.C',
     find: /(      pic = GLB_GetItem \( cur->item \);[ \t]*\n)((?:[ \t]*\n)*      GFX_ShadeShape \( DARK, pic, cur->x, cur->y \);)/g,
-    replace: '$1      INTERP_Key ( IK_GSHADOW, cur - gshads );\n$2',
+    replace: '$1      INTERP_ShadowKey ( 1, cur - gshads );\n$2',
     why: 'frame interpolation: tag each ground shadow.',
   },
   {
@@ -133,6 +156,46 @@ export const patches = [
     find: /(      if \( end_wave \)[ \t]*\n[ \t]*break;[ \t]*\n[ \t]*\}[ \t]*\n(?:[ \t]*\n)*)(   GFX_FadeOut \( 0, 0, 0, 32 \);)/g,
     replace: '$1   INTERP_Reset();\n$2',
     why: 'frame interpolation: the mission is over (aborted, won, lost, demo ended): its sprites are about to be freed, so the recorded ticks must not be drawn again.',
+  },
+
+  // --- High detail of the Options window is the page's High detail switch (wasm/platform/platform.c) ---
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(\n[ \t]*opt_detail[ \t]*=[ \t]*INI_GetPreferenceLong \( "Setup", "Detail", 1 \);[ \t]*)/g,
+    replace: '$1\n   {\n      int wasm_detail_start ( int from_setup );\n\n      opt_detail = wasm_detail_start ( opt_detail );\n   }',
+    why: 'one detail setting: the page\'s choice stands in for SETUP.INI\'s.',
+  },
+
+  // --- the game's two volumes are the page's Music and Sound FX sliders (wasm/platform/platform.c) ---
+  {
+    file: 'SOURCE/FX.C',
+    find: /(#include "file0000\.inc"[ \t]*\n)/g,
+    replace: '$1int wasm_volume_start ( int which, int from_setup );\n',
+    why: 'one volume setting: the platform\'s function.',
+  },
+  {
+    file: 'SOURCE/FX.C',
+    find: /(\n[ \t]*music_volume = INI_GetPreferenceLong \( "Music", "Volume", 127 \);[ \t]*)/g,
+    replace: '$1\n   music_volume = wasm_volume_start ( 0, music_volume );',
+    why: 'one volume setting: the page\'s music level stands in for SETUP.INI\'s.',
+  },
+  {
+    file: 'SOURCE/FX.C',
+    find: /(\n[ \t]*fx_volume[ \t]*=[ \t]*INI_GetPreferenceLong \( "SoundFX", "Volume", 127 \);[ \t]*)/g,
+    replace: '$1\n   fx_volume = wasm_volume_start ( 1, fx_volume );',
+    why: 'one volume setting: the page\'s effects level stands in for SETUP.INI\'s.',
+  },
+  {
+    file: 'SOURCE/FX.C',
+    find: /   if \( music_volume < 1 \)[ \t]*\n[ \t]*return;[ \t]*\n(?=(?:[ \t]*\n)*   if \( cur_song_item == item \))/g,
+    replace: '',
+    why: 'one volume setting: a song starts also with the music at 0 (silently), so raising the slider brings it at once, not at the next change of song.',
+  },
+  {
+    file: 'SOURCE/WINDOWS.C',
+    find: /(   patchflag = FALSE;[ \t]*\n(?:[ \t]*\n)*   SWD_Dialog \( &dlg \);[ \t]*\n)/g,
+    replace: '$1\n   {\n      int wasm_volume_moved ( int which, int * volume );\n      int wasm_detail_moved ( int * high );\n      int high;\n\n      if ( wasm_detail_moved ( &high ) )\n      {\n         curd = high;\n         opt_detail = high;\n         SWD_SetFieldText ( opt_window, OPTS_DETAIL, detail [ high ] );\n         SWD_ShowAllWindows();\n         GFX_DisplayUpdate();\n      }\n\n      if ( wasm_volume_moved ( 0, &opt_vol [ MUSIC_VOL ] ) + wasm_volume_moved ( 1, &opt_vol [ FX_VOL ] ) )\n      {\n         SWD_ShowAllWindows();\n         GFX_DisplayUpdate();\n      }\n   }\n',
+    why: 'one volume and detail setting: the open Options window follows the page\'s sliders and switch.',
   },
 
   // --- the page's touch joystick (wasm/platform/platform.c, wasm/web/touch.js) -------------

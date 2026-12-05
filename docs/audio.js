@@ -124,7 +124,7 @@ export class Sound {
   setMuted(m) { this.muted = m; this.applyGain(); }
 
   /**
-   * 0 = Nuked OPL2 Lite, 1 = Nuked OPL3, 2 = the port's own OPL2 model, 3 = skynettx's copy of Nuked OPL3,
+   * 0 = Nuked OPL2 Lite, 1 = Nuked OPL3, 2 = OPL2 Extra Lite (the port's own), 3 = skynettx's copy of Nuked OPL3,
    * 4 = SoundFont synth.  Takes effect at once, even mid-song.
    * @returns {boolean} false if the SoundFont synth was asked for before a SoundFont was loaded
    */

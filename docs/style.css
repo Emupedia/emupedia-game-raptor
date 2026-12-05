@@ -108,6 +108,8 @@ code, kbd {
 }
 .frame.smooth .gl-screen { image-rendering: auto; }
 #screen.gpu { opacity: 0; }
+/* Brightness (host.js): the picture, under the scanline mask, which keeps its dark rows */
+.frame.bright #screen, .frame.bright .gl-screen { filter: brightness(var(--bright)); }
 
 /* what a shortcut key just did (or a hint, such as when the sound starts), for a moment over the picture.  It is over the picture like the bar, so it follows the UI Scale (--u, below);
  * a long one at a large size in a narrow window wraps instead of running out of the picture */
@@ -397,6 +399,7 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .pop .prow[aria-checked="true"] .ico { color: var(--accent); }
 .pop .prow[aria-checked="true"]:hover .ico, .pop .prow[aria-checked="true"]:focus-visible .ico { color: inherit; }
 .pop .prange .ico { margin-right: 0; }
+.pop .prange.mix .rl { width: 7em; }                           /* the three volumes: their sliders one under the other */
 .pop .rv { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8d97a5; }
 .pop .prow:hover .rv, .pop .prow:focus-visible .rv { color: inherit; }
 .pop .prow[aria-disabled="true"]:hover .rv { color: #8d97a5; }
@@ -421,9 +424,8 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .pop .listen:hover .rv, .pop .listen:focus-visible .rv { color: inherit; }
 .pop .go::after { content: ""; flex: none; margin-left: calc(2 * var(--u)); border: calc(4 * var(--u)) solid transparent; border-left-color: currentColor; border-right-width: 0; opacity: .7; transition: transform .16s ease; }
 .pop .go:hover::after, .pop .go:focus-visible::after { transform: translateX(calc(3 * var(--u))); }      /* the arrow leans into the section it opens */
-.pop .opt { align-items: flex-start; }
 .pop .opt .rl { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }             /* a long name (the SoundFont's file) goes on to the next line */
-.pop .ck { flex: none; width: calc(14 * var(--u)); margin-top: 1px; font-weight: 700; color: var(--accent); }
+.pop .ck { flex: none; width: calc(14 * var(--u)); font-weight: 700; color: var(--accent); }
 .pop [aria-checked="true"] > .ck { animation: ck-in .24s cubic-bezier(.3, 1.6, .5, 1) backwards; }      /* the tick of a choice pops in when it is made */
 @keyframes ck-in { from { opacity: 0; transform: scale(.3); } }
 .pop .prow:hover .ck, .pop .prow:focus-visible .ck { color: inherit; }
@@ -525,7 +527,7 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 }
 .touch[hidden] { display: none; }
 .tc-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; display: none; pointer-events: auto; touch-action: none; }
-.touch.playing .tc-zone { display: block; }
+.touch.playing.stick .tc-zone { display: block; }                 /* (Steer with: Virtual Joystick) */
 .tc-b {
   display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 2px solid rgba(255, 255, 255, .55); border-radius: 50%;
   background: rgba(0, 0, 0, .45); color: inherit; font: inherit; font-size: 12px; pointer-events: auto; touch-action: none; cursor: pointer;

@@ -13,11 +13,10 @@ chip. `tsf_synth.c` defines the implementation and drives it with the MUS events
 skynettx/raptor's `mputsf.cpp` does (the channel mapping and the controller map are theirs; the
 pitch wheel is scaled to 14 bits, where theirs passes the 8-bit MUS value straight through).
 
-**No SoundFont is included.** skynettx/raptor does not ship one either: its README asks for a
-GM-compatible `.sf2` such as FluidR3_GM. Here the page takes one from the "SoundFont..." button
-(kept in the browser's storage, nothing is uploaded), or, from the local dev server, from a
-`SoundFont.sf2` next to the game data in `wasm/gamedata/` (which git ignores). Until one is
-loaded the SoundFont choice stays greyed out.
+**No SoundFont is built into the module.** The page comes with TimGM6mb beside it
+(`web/soundfonts/`, GPL-2, with its licence there) and takes the player's own with
+*Load SoundFont…* (kept in the browser's storage, nothing is uploaded). skynettx/raptor ships
+none: its README asks for a GM-compatible `.sf2` such as FluidR3_GM.
 
 `tsf_synth.c` renders in fixed blocks of 64 frames, so the samples do not depend on how the host
 chunks its requests, and `tsfs_reset` lets the fade-out TinySoundFont starts on `tsf_reset` run to
