@@ -265,8 +265,11 @@ const SCALERS = {
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
 const C_FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
 // What a new browser gets: ScaleFX at 3x with fake scanlines at 100%.  A renderer that cannot run ScaleFX (it needs float textures) gets xBRZ instead, and
-// the 2D canvas, which has neither, the plain pixels (see applyRenderer); the choices are only kept once made.
-const DEFAULT_SCALING = 'scalefx', DEFAULT_SCALE = 3, DEFAULT_SCAN = 'fake100';
+// the 2D canvas, which has neither, the plain pixels (see applyRenderer); the choices are only kept once made.  A phone or a tablet that was found not to keep up
+// (judgeSpeed, below) gets EPX at 2x and 60 pictures a second from then on instead.
+const mobile = matchMedia('(pointer: coarse)').matches;           // (a finger is its main pointer)
+let lowPower = mobile && prefs.get('lowpower', '') === '1';
+const DEFAULT_SCALING = lowPower ? 'epx' : 'scalefx', DEFAULT_SCALE = lowPower ? 2 : 3, DEFAULT_SCAN = 'fake100';
 const FALLBACK_SCALING = ['xbrz', 'pixel'];
 let defaultScaling = prefs.get('scaling', '') === '';
 let scaling = prefs.get('scaling', DEFAULT_SCALING);
@@ -364,7 +367,7 @@ let maskDrawn = '';                                     // which mode and size t
 // The FPS counter: 'off', 'bar' (in the game bar) or the corner of the picture (tl, tr, bl, br); in the bar until the player chooses.
 let fpsCorner = prefs.get('fpscorner', 'bar');
 if (!['off', 'bar', 'tl', 'tr', 'bl', 'br'].includes(fpsCorner)) fpsCorner = 'bar';
-let smoothFps = Number(prefs.get('smooth', '1000'));
+let smoothFps = Number(prefs.get('smooth', lowPower ? '60' : '1000'));
 if (![0, 60, 120, 1000].includes(smoothFps)) smoothFps = 1000;
 let nextDraw = 0, drawn = 0;               // nextDraw: when the next smooth picture is due (frameLoop); drawn: pictures drawn since the last statistics update (the depixelizer worker's, for the frame rate readout)
 // Sub-pixel scroll: the ground moves a whole game pixel per step, so the playfield is also moved by the fraction in between, which
@@ -1028,6 +1031,32 @@ function noteRefresh(t) {
   const opt = [...el.smooth.options].find((o) => o.value === '1000');
   if (opt) opt.textContent = `Smooth (display rate, ${hz} fps)`;
 }
+// A phone or a tablet that cannot keep the display's rate falls back to lighter settings: EPX at 2x and 60 pictures a second, for whichever of the three the
+// player has not chosen themselves.  Only a mission says how fast the device is (elsewhere there is little to draw): a second counts when the game took steps in
+// it.  The first two of a mission are let pass (loading, shaders), then four in a row under 85% of the screen's rate (60 at least) are enough.  Kept.
+let lastStep = 0, missionSeconds = 0, slowSeconds = 0;
+function judgeSpeed(seconds) {
+  if (!mobile || lowPower || smoothFps !== 1000 || document.hidden || viaWorker()) return;
+  const step = M._wasm_interp_info(0), flying = step !== lastStep;           // (the steps recorded: missions only, and not while a dialog is up)
+  lastStep = step;
+  if (!flying) { missionSeconds = slowSeconds = 0; return; }
+  if (++missionSeconds <= 2) return;
+  slowSeconds = frames / seconds < Math.max(shownHz, 60) * 0.85 ? slowSeconds + 1 : 0;
+  if (slowSeconds >= 4) fallBack();
+}
+function fallBack() {
+  const open = (key) => prefs.get(key, '') === '';        // (not chosen by the player)
+  if (!open('scaling') && !open('scale') && !open('smooth')) return;
+  lowPower = true;
+  prefs.set('lowpower', '1');
+  if (open('scaling')) scaling = 'epx';
+  if (open('scale')) scalePick = 2;
+  if (open('smooth')) smoothFps = 60;
+  el.smooth.value = String(smoothFps);
+  applyScaling();
+  applySubpixel();
+  showToast('This device could not keep up: lighter picture settings are on (Settings, Video)', 6000);
+}
 let paintMs = 0;                                          // how long a smooth picture takes to make and show (smoothed)
 let interpFailed = 0;                                      // redraws that trapped (see frameLoop)
 function frameLoop(t) {
@@ -1076,6 +1105,7 @@ function frameLoop(t) {
     // up, the limit of the Frame rate dropdown when that is lower, and less when the scaler or the renderer takes too long.  The depixelizer's worker
     // makes the pictures itself, a few a second whatever the page's frames are: there it is the pictures that came back.
     if (statT) el.stats.textContent = el.fps.textContent = `${Math.round((viaWorker() ? drawn : frames) / dt)} fps`;
+    if (statT) judgeSpeed(dt);
     frames = 0;
     drawn = 0;
     statT = t;
@@ -1239,7 +1269,7 @@ function attachInput() {
     if (forTouch(e)) { e.preventDefault(); return; }
     if (!(touch?.typing && e.pointerType !== 'mouse')) el.canvas.focus();        // (a tap leaves the phone's keyboard up)
     // (not a finger or a pen, and not the click that only closes the settings: bar.js closes them after this)
-    if (!locked && (captureWanted || (autoCapture && e.pointerType === 'mouse' && e.button === 0 && el.barPanel.hidden))) capturePointer();
+    if (!locked && e.pointerType === 'mouse' && (captureWanted || (autoCapture && e.button === 0 && el.barPanel.hidden))) capturePointer();
     if (flyingFinger(e)) {
       if (steerer !== null) return;                     // another finger already steers
       steerer = e.pointerId;
@@ -1269,6 +1299,8 @@ function attachInput() {
     el.capture.setAttribute('aria-pressed', String(locked));
   });
   document.addEventListener('pointerlockerror', () => captureFailed('the browser refused'));
+  // a finger has no use for a captured mouse, and while the pointer is locked a touch can be reported at the wrong place (the joystick came up in a corner)
+  addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && document.pointerLockElement) document.exitPointerLock(); }, true);
 }
 
 // Pointer lock turns the mouse into relative motion, like the DOS mouse driver

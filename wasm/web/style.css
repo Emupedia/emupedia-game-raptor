@@ -129,6 +129,7 @@ code, kbd {
   mix-blend-mode: multiply; pointer-events: none; image-rendering: pixelated;
 }
 .frame.capture #screen { cursor: none; }
+.frame.by-finger #b-capture { display: none; }                  /* a finger (touch.js): there is no mouse to capture */
 .frame.bar-cursor #screen { cursor: default; }      /* over the bar: the mouse cursor is shown (bar.js) */
 
 /* Widescreen: a 16:9 stage; the picture keeps its own shape in the middle and a blurred copy of it fills the sides. */
@@ -520,13 +521,13 @@ body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }
 .frame:not([data-fps="bar"]) .stats, .bar-tight .stats { display: none; }
 
 /* Touch controls (web/touch.js): a layer over the whole window, whatever the size of the picture; only its parts take touches.  Under the bar and its panel.
- * In a mission (.playing) the joystick's zone is the left half and the weapons are at the right; Esc is always there, Pause in a mission, Keyboard outside one. */
+ * In a mission (.playing) the joystick's zone is the whole window, under the buttons (they come after it), with the weapons at the right; Esc is always there, Pause in a mission, Keyboard outside one. */
 .touch {
   position: fixed; inset: 0; z-index: 12; pointer-events: none; color: #fff; font: 600 14px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .touch[hidden] { display: none; }
-.tc-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; display: none; pointer-events: auto; touch-action: none; }
+.tc-zone { position: absolute; inset: 0; display: none; pointer-events: auto; touch-action: none; }
 .touch.playing.stick .tc-zone { display: block; }                 /* (Steer with: Virtual Joystick) */
 .tc-b {
   display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 2px solid rgba(255, 255, 255, .55); border-radius: 50%;

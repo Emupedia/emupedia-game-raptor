@@ -156,7 +156,8 @@ the pointer so the cursor is driven by relative motion like the DOS mouse driver
 cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). A click
 on the game with the mouse captures it too (**Capture mouse on click**, in *Controls*, on unless
 turned off, kept as `raptor.autocapture`): Esc frees it and the next click captures it again; a finger
-or a pen never does, nor does the click that only closes the settings. The
+or a pen never does, nor does the click that only closes the settings. While a finger is what is used
+(a phone or a tablet) the bar has no Capture mouse button, and a finger lets go of a captured mouse. The
 game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
 hopped 15 times a second however fast the mouse moved (the SDL ports of the game redraw it at every
 refresh instead); `patches.mjs` starts it at 140, the game's own timer rate, and a menu now repaints
@@ -174,7 +175,7 @@ in *Controls*: *Show controls*, *Joystick sensitivity* and *On-screen keyboard*.
 Automatic (shown once the screen is touched, and on a device whose main pointer is a finger; hidden
 again by a mouse), On or Off. While they show, *Steer with* has two more choices, the page's own
 (`raptor.steer`): **Virtual Joystick**, the default there, a joystick that appears under a finger
-anywhere on the left half and flies the ship; and **Touch**, where the finger on the picture is the
+anywhere on the screen (the buttons lie over it) and flies the ship; and **Touch**, where the finger on the picture is the
 pointer, as in the menus, and the ship flies to it (no button pressed: Fire is its own; the game then
 steers by mouse). In a mission at the right are *Fire* (held), *Auto* (keeps firing, remembered as
 `raptor.autofire`), *Weapon* (the next special weapon) and *Bomb* (the mega bomb), with *Esc* and
@@ -894,6 +895,10 @@ they took on a VGA card.
   presents it three ticks later, so interpolating from the old picture to the new one over
   that wait adds no latency: its end is exactly what the game presents. Outside a mission,
   or when the game stops ticking, the page shows the screen as it is.
+  - **A phone or a tablet that cannot keep up** (a finger as its main pointer) falls back to *EPX* at
+    2x and *Smooth 60 fps*: during a mission, after its first two seconds, four seconds in a row under
+    85% of the screen's rate (60 at least) are enough (`judgeSpeed` in `host.js`). Only the settings the player has not chosen
+    change, a message says so, and it is kept for the next visit (`raptor.lowpower`).
   - The hooks (`patches.mjs`, "frame interpolation"): the drawing routines record themselves
     and still draw, so the real picture is unchanged, twelve places tag their objects, and `RAP.C`
     marks a tick's start, its HUD, its end and the present. Nothing in the repository's
