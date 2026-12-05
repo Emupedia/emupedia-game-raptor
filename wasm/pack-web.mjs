@@ -10,9 +10,9 @@
 //   node wasm/build.mjs --version=RAP12S --release --target=web
 //   node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
 //   (and the same with RAP11R, RAP11S, RAP10R and RAP10S)
-//   node wasm/build-depixel.mjs                                       # the depixelizing worker's module
+//   node wasm/shell/tools/build-depixel.mjs --out=wasm/build/depixel  # the depixelizing worker's module
 //
-// Result: index.html, host.js, ..., depixel.js and shareware/ at the top, raptor/<edition>/<version>/jspi/ and
+// Result: index.html, host.js, ... and shareware/ at the top, the shell (wasm/shell/web, a git submodule) and the depixelizer in shell/, raptor/<edition>/<version>/jspi/ and
 // raptor/<edition>/<version>/asyncify/ below, for the registered and the shareware game in each version.  The page
 // picks JSPI when the browser has it and falls back to Asyncify, and the version the player chose (Game, Version).
 // Every address in the page is relative, so it works from the root of a site and from a sub-path such as
@@ -71,7 +71,12 @@ for (const [edition, letter] of Object.entries(EDITIONS)) {
 }
 const depixel = path.join(here, 'build', 'depixel', 'depixel.js');
 if (!fs.existsSync(depixel)) {
-  console.error(`missing ${depixel}: node wasm/build-depixel.mjs`);
+  console.error(`missing ${depixel}: node wasm/shell/tools/build-depixel.mjs --out=wasm/build/depixel`);
+  process.exit(1);
+}
+const shell = path.join(here, 'shell', 'web');
+if (!fs.existsSync(path.join(shell, 'shell.js'))) {
+  console.error(`missing ${shell}: get the submodule with  git submodule update --init`);
   process.exit(1);
 }
 
@@ -81,11 +86,12 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 fs.cpSync(path.join(here, 'web'), out, { recursive: true });
+fs.cpSync(shell, path.join(out, 'shell'), { recursive: true });
 for (const [from, to] of modules) {
   fs.mkdirSync(path.dirname(path.join(out, to)), { recursive: true });
   fs.copyFileSync(from, path.join(out, to));
 }
-fs.copyFileSync(depixel, path.join(out, 'depixel.js'));
+fs.copyFileSync(depixel, path.join(out, 'shell', 'depixel.js'));       // next to depixel-worker.js, which loads it
 
 // 404.html: index.html with the lines that find the site's root put first in its head.  They walk up from the address that was asked for until a folder that holds host.js answers (a
 // synchronous request on purpose: the <base> has to be there before the page's own addresses are read) and make that folder the base of every relative address.
