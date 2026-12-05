@@ -139,6 +139,31 @@ void interp_key(int kind, intptr_t id)
     key_sub = 0;
 }
 
+/* A shadow has nothing of its own to be known by but its place in the list that SHADOWS.C draws, and the places move up
+ * when a ship ahead in that list goes: matched by place, every shadow behind a destroyed ship set out from its neighbour's
+ * spot for a tick, and blinked.  So whoever adds a shadow says first whose it is (INTERP_ShadowOf), the list remembers
+ * that by place, and the shadow is drawn under its owner's identity. */
+#define SHADOW_PLACES 64                        /* SHADOWS.C holds at most 50 shadows in the air and 25 on the ground */
+static intptr_t shadow_owner;
+static intptr_t shadow_owners[2][SHADOW_PLACES];
+
+void interp_shadow_of(intptr_t owner)
+{
+    shadow_owner = owner;
+}
+
+void interp_shadow_added(int ground, int place)
+{
+    if (place >= 0 && place < SHADOW_PLACES)
+        shadow_owners[ground != 0][place] = shadow_owner;
+}
+
+void interp_shadow_key(int ground, int place)
+{
+    if (place >= 0 && place < SHADOW_PLACES)
+        interp_key(ground ? IK_GSHADOW : IK_SHADOW, shadow_owners[ground != 0][place]);
+}
+
 /* The HUD follows: its operations belong to no object. */
 void interp_overlay(int on)
 {
@@ -276,9 +301,13 @@ static int lerp(int from, int to, double alpha, double shift)
 }
 
 /* Does this operation move down the screen as the ground does, `scroll` pixels a tick?  Tiles and ground shadows
- * are the ground; an operation new in this tick has no movement to judge by and goes with it. */
+ * are the ground; an operation new in this tick has no movement to judge by and goes with it.  An air shadow never
+ * does: SHADOW_Draw projects it from its ship's place on the screen, so it goes at its own pace whatever the ship's.
+ * Going by the ship's steps, as other things do, put it now with the ground, now apart, and it blinked. */
 static int rides_ground(const iop_t *old, const iop_t *r, int scroll)
 {
+    if (r->kind == IK_SHADOW)
+        return 0;
     if (r->kind == IK_TILE || r->kind == IK_GSHADOW || r->prev < 0 || !old)
         return 1;
     return r->v[1] - old[r->prev].v[1] == scroll;

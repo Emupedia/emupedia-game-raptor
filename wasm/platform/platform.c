@@ -627,6 +627,91 @@ void wasm_touch_text_frame(void)
     text_asked_us = vclock_us;
 }
 
+/* The two volumes of the game's Options window (music_volume and fx_volume of FX.C, 0 to 127) are also the page's Music
+ * and Sound FX sliders: one setting with two places to move it.  The page keeps it: it hands the game its levels before
+ * the game starts, where they stand in for SETUP.INI's (wasm_volume_start), and again whenever a slider of its own
+ * moves; it reads them back (wasm_volume_get) to follow the game's sliders.  which: 0 music, 1 effects. */
+extern int music_volume, fx_volume;
+void MUS_SetMasterVolume(int volume);
+
+static int page_volume[2] = { -1, -1 };    /* what the page asked for, -1: nothing yet */
+static int volumes_read;                   /* a bit each: the game has read that volume, so its variable holds it */
+static int volumes_moved;                  /* a bit each: moved by the page since the Options window last asked */
+
+EMSCRIPTEN_KEEPALIVE void wasm_volume_set(int which, int volume)
+{
+    which = which != 0;
+    page_volume[which] = clampi(volume, 0, 127);
+    volumes_moved |= 1 << which;
+    if (!(volumes_read & (1 << which)))
+        return;                             /* the game takes it when it sets up its sound */
+    if (which)
+        fx_volume = page_volume[which];
+    else {
+        music_volume = page_volume[which];
+        MUS_SetMasterVolume(music_volume);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_volume_get(int which)    /* -1 until the game has read it */
+{
+    which = which != 0;
+    if (!(volumes_read & (1 << which)))
+        return -1;
+    return which ? fx_volume : music_volume;
+}
+
+int wasm_volume_start(int which, int from_setup)
+{
+    which = which != 0;
+    volumes_read |= 1 << which;
+    return page_volume[which] >= 0 ? page_volume[which] : from_setup;
+}
+
+/* The Options window asks each time round, and takes over what the page has moved, or it would put its own value back. */
+int wasm_volume_moved(int which, int *volume)
+{
+    which = which != 0;
+    if (!(volumes_moved & (1 << which)))
+        return 0;
+    volumes_moved &= ~(1 << which);
+    *volume = page_volume[which];
+    return 1;
+}
+
+/* High detail, likewise: the Options window's HIGH DETAIL / LOW DETAIL (opt_detail: with it the ships' shadows and the
+ * enemy ships' engine flames are drawn) and the page's High detail switch.  Until the page sets it, SETUP.INI's holds. */
+extern int opt_detail;
+static int page_detail = -1, detail_read, detail_moved;
+
+EMSCRIPTEN_KEEPALIVE void wasm_detail_set(int high)
+{
+    page_detail = high != 0;
+    detail_moved = 1;
+    if (detail_read)
+        opt_detail = page_detail;
+}
+
+EMSCRIPTEN_KEEPALIVE int wasm_detail_get(void)         /* -1 until the game has read it */
+{
+    return detail_read ? opt_detail != 0 : -1;
+}
+
+int wasm_detail_start(int from_setup)
+{
+    detail_read = 1;
+    return page_detail >= 0 ? page_detail : from_setup;
+}
+
+int wasm_detail_moved(int *high)
+{
+    if (!detail_moved)
+        return 0;
+    detail_moved = 0;
+    *high = page_detail;
+    return 1;
+}
+
 /* Microseconds until the next unpaused timer service is due (<= 1 s). */
 static long long next_due_us(void)
 {

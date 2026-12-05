@@ -111,8 +111,8 @@ const el = {
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
   stage: $('#stage'), frame: $('#frame'), canvas: $('#screen'),
   overlay: $('#overlay'), overlayTitle: $('#overlay-title'), overlayText: $('#overlay-text'), restart: $('#restart'),
-  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), forget: $('#b-forget'), autocapture: $('#b-autocapture'), barPanel: $('#bar-panel'),
-  sound: $('#b-sound'), volume: $('#volume'), chip: $('#chip'), pickSf: $('#pick-sf'), control: $('#control'), touchMode: $('#touchmode'), osk: $('#osk'),
+  full: $('#b-full'), capture: $('#b-capture'), aspect: $('#b-aspect'), shape: $('#shape'), scaling: $('#scaling'), scale: $('#scale'), smooth: $('#smooth'), wide: $('#b-wide'), scan: $('#scan'), scanmask: $('#scanmask'), subpixel: $('#b-subpixel'), backdrop: $('#backdrop'), quick: $('#b-quick'), detail: $('#b-detail'), forget: $('#b-forget'), autocapture: $('#b-autocapture'), barPanel: $('#bar-panel'),
+  sound: $('#b-sound'), volume: $('#volume'), sfxVol: $('#sfxvol'), brightness: $('#brightness'), musicVol: $('#musicvol'), chip: $('#chip'), soundfont: $('#soundfont'), pickSf: $('#pick-sf'), control: $('#control'), touchMode: $('#touchmode'), osk: $('#osk'), stickSens: $('#sticksens'),
   renderer: $('#renderer'), toast: $('#toast'), stats: $('#stats'), fps: $('#fps'), fpsShow: $('#fpsshow'),
 };
 
@@ -264,9 +264,10 @@ const SCALERS = {
 };
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
 const C_FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
-// What a new browser gets: xBRZ at 2x with the soft CRT scanlines.  A browser whose renderer cannot run xBRZ (the 2D
-// canvas) gets the plain pixels it had before instead (see applyRenderer); the choices are only kept once made.
-const DEFAULT_SCALING = 'xbrz', DEFAULT_SCALE = 2, DEFAULT_SCAN = 'crt';
+// What a new browser gets: ScaleFX at 3x with fake scanlines at 100%.  A renderer that cannot run ScaleFX (it needs float textures) gets xBRZ instead, and
+// the 2D canvas, which has neither, the plain pixels (see applyRenderer); the choices are only kept once made.
+const DEFAULT_SCALING = 'scalefx', DEFAULT_SCALE = 3, DEFAULT_SCAN = 'fake100';
+const FALLBACK_SCALING = ['xbrz', 'pixel'];
 let defaultScaling = prefs.get('scaling', '') === '';
 let scaling = prefs.get('scaling', DEFAULT_SCALING);
 // the Scale dropdown: how many times as large as the picture the scaler makes its result (2x, 3x, 4x, 6x, 8x).  What the choice before it called
@@ -527,7 +528,7 @@ async function boot(files, which = 'registered') {
       try {
         if (ini) await store.put(saveKey('SETUP.INI'), ini);
         for (const { name, bytes } of saves) await store.put(saveKey(name), bytes);
-        if (soundfont) await keepSoundFont(soundfont.bytes, soundfont.name);
+        if (soundfont) { await keepSoundFont(soundfont.bytes, soundfont.name); prefs.set('soundfont', 'own'); }       // (an imported settings file then has its say)
       } catch (e) { storageProblem(e); throw e; }
     },
   });
@@ -546,8 +547,10 @@ async function boot(files, which = 'registered') {
 
   sound = new Sound(M, { volume, muted, log });
   await sound.start(files.get('FILE0000.GLB'));
-  await prepareSoundFont();             // a stored or dev-server SoundFont enables the SoundFont choice
-  applyChip();                          // the remembered choice, before the game starts its sound system
+  applyMix();
+  handDetail();
+  fontLoaded = '';                      // (a new synth has no SoundFont)
+  applyChip();                          // the remembered choice, before the game starts its sound system (General MIDI's font may take a moment more)
   updateSoundUi();
 
   watchSaves(files);
@@ -1128,6 +1131,13 @@ el.touchMode.addEventListener('change', () => {
   touchMode = el.touchMode.value;
   prefs.set('touch', touchMode);
 });
+// Joystick sensitivity (Controls), in percent: 100 is the ship's top speed with the stick at its rim.
+let stickSens = Math.min(250, Math.max(50, Number(prefs.get('stick', '100')) || 100));
+el.stickSens.value = String(stickSens);
+el.stickSens.addEventListener('input', () => {
+  stickSens = Number(el.stickSens.value);
+  prefs.set('stick', String(stickSens));
+});
 // On-screen keyboard (User Interface): the one touch.js draws (the default), or the device's own.
 let oskKind = prefs.get('osk', 'page') === 'device' ? 'device' : 'page';
 el.osk.value = oskKind;
@@ -1148,6 +1158,9 @@ function attachTouch() {
     text: () => M?._wasm_touch_text?.() === 1,
     mode: () => touchMode,
     board: () => oskKind,
+    sensitivity: () => stickSens / 100,
+    steer: () => touchSteering(),
+    changed: () => updateControlUi(),
     relayout: () => { if (wantsBig()) updateScaling(); updateScanMask(); },
   });
 }
@@ -1155,7 +1168,7 @@ function attachTouch() {
 let inputAttached = false;
 const keysDown = new Set();
 let captureWanted = false, locked = false;
-// A click on the game with the mouse captures it (User Interface, Capture mouse on click, raptor.autocapture: on unless turned off), as the Capture mouse button does.
+// A click on the game with the mouse captures it (Controls, Capture mouse on click, raptor.autocapture: on unless turned off), as the Capture mouse button does.
 let autoCapture = prefs.get('autocapture', '1') === '1';
 let remX = 0, remY = 0;
 let buttons = 0;
@@ -1210,10 +1223,15 @@ function attachInput() {
   };
 
   // on the window, not the canvas: a pointer that leaves the picture keeps steering at its edge instead of freezing
-  // (not the touch controls' own fingers, nor, while a mission is flown with them, a finger on the picture: that would be the mouse flying the ship and firing)
-  const forTouch = (e) => !!touch && (touch.owns(e) || (e.pointerType === 'touch' && touch.flying));
+  // (not the touch controls' own fingers, nor, while a mission is flown with them, a finger on the picture: that would be the mouse flying the ship and firing.
+  // With Steer with: Touch, that finger does fly the ship, as it moves the pointer in the menus, but presses no button: Fire is its own.  The first finger steers.)
+  const flyingFinger = (e) => !!touch && touch.flying && e.pointerType !== 'mouse';
+  const forTouch = (e) => !!touch && (touch.owns(e) || (flyingFinger(e) && touchSteering() !== 'touch'));
+  let steerer = null;                                   // the pointer of the finger that flies
+  const otherFinger = (e) => flyingFinger(e) && e.pointerId !== steerer;
   addEventListener('pointermove', (e) => {
-    if (!running || forTouch(e)) return;
+    if (!running || forTouch(e) || otherFinger(e)) return;
+    if (flyingFinger(e)) buttons = 0;
     (locked ? sendRel : sendAbs)(e);
   });
   el.canvas.addEventListener('pointerdown', (e) => {
@@ -1222,7 +1240,11 @@ function attachInput() {
     if (!(touch?.typing && e.pointerType !== 'mouse')) el.canvas.focus();        // (a tap leaves the phone's keyboard up)
     // (not a finger or a pen, and not the click that only closes the settings: bar.js closes them after this)
     if (!locked && (captureWanted || (autoCapture && e.pointerType === 'mouse' && e.button === 0 && el.barPanel.hidden))) capturePointer();
-    buttons = e.buttons & 7;
+    if (flyingFinger(e)) {
+      if (steerer !== null) return;                     // another finger already steers
+      steerer = e.pointerId;
+      buttons = 0;
+    } else buttons = e.buttons & 7;
     (locked ? sendRel : sendAbs)(e);
     // Not while the pointer is locked: then setPointerCapture throws InvalidStateError (pointer lock takes priority), and
     // a handler that threw before here lost every click of a captured mouse.
@@ -1230,8 +1252,10 @@ function attachInput() {
     e.preventDefault();
   });
   const up = (e) => {
-    if (!running || forTouch(e)) return;
-    buttons = e.buttons & 7;
+    const flew = e.pointerId === steerer;
+    if (flew) steerer = null;
+    if (!running || forTouch(e) || (flyingFinger(e) && !flew)) return;
+    buttons = flew ? 0 : e.buttons & 7;
     (locked ? sendRel : sendAbs)(e);
   };
   el.canvas.addEventListener('pointerup', up);
@@ -1357,6 +1381,72 @@ el.volume.addEventListener('input', () => {
   if (sound) { sound.setVolume(volume); sound.unlock(); }
 });
 el.volume.addEventListener('change', () => el.canvas.focus());
+// Music and Sound FX (the Sound section), under the master volume above: the same two volumes as the sliders of the game's Options window.  The page keeps them
+// (percent), hands them to the game and follows its sliders.  The module's mix of each part is scaled by the same share too, so that, with the game's own
+// level as one half of it, the taper is the master's (a square).  (The effects start at 35%, under the music, as the master starts at 80%.)
+const part = (key, dflt) => { const n = Number(prefs.get(key, String(dflt))); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : dflt; };
+const mix = { sfx: part('sfxvol', 35), music: part('musicvol', 100) };
+const MIX = [{ name: 'music', key: 'musicvol', input: el.musicVol }, { name: 'sfx', key: 'sfxvol', input: el.sfxVol }];   // (in the module's order: 0 music, 1 effects)
+const gameLevel = (percent) => Math.round(percent * 127 / 100);
+const gameHas = [-1, -1];                                       // the game's two levels as last handed over or read
+const mixLevels = () => M._wasm_audio_set_levels(mix.music, mix.sfx);
+function handMix(which) {
+  if (!M) return;
+  gameHas[which] = gameLevel(mix[MIX[which].name]);
+  M._wasm_volume_set(which, gameHas[which]);
+  mixLevels();
+}
+function applyMix() { handMix(0); handMix(1); }
+// High detail (the Game section): the same setting as HIGH DETAIL / LOW DETAIL of the game's Options window.  Until it is changed, here or there, the game goes
+// by its SETUP.INI.
+let detail = { 0: false, 1: true }[prefs.get('detail', '')] ?? null;
+let gameDetail = -1;                                            // the game's setting as last handed over or read
+const showDetail = (high) => el.detail.setAttribute('aria-pressed', String(high));
+const keepDetail = (high) => { detail = high; prefs.set('detail', high ? '1' : '0'); };
+function handDetail() {
+  if (!M || detail === null) return;
+  gameDetail = detail ? 1 : 0;
+  M._wasm_detail_set(gameDetail);
+}
+showDetail(detail ?? true);
+el.detail.addEventListener('click', () => {
+  keepDetail(el.detail.getAttribute('aria-pressed') !== 'true');
+  showDetail(detail);
+  handDetail();
+  el.canvas.focus();
+});
+function followDetail() {
+  const v = M._wasm_detail_get();
+  if (v < 0 || v === gameDetail) return;
+  if (gameDetail >= 0) keepDetail(!!v);                         // (the first reading is only what the game starts with)
+  gameDetail = v;
+  showDetail(!!v);
+  el.detail.dispatchEvent(new Event('refresh'));                // (bar.js: an open Game list shows it)
+}
+function followGame() {
+  if (!M || !running) return;
+  followDetail();
+  MIX.forEach(({ name, key, input }, which) => {
+    const v = M._wasm_volume_get(which);
+    if (v < 0 || v === gameHas[which]) return;
+    gameHas[which] = v;
+    mix[name] = Math.round(v * 100 / 127);
+    prefs.set(key, String(mix[name]));
+    input.value = String(mix[name]);
+    mixLevels();
+    input.dispatchEvent(new Event('refresh'));                    // (bar.js: an open Sound list shows it)
+  });
+}
+setInterval(followGame, 200);
+MIX.forEach(({ name, key, input }, which) => {
+  input.value = String(mix[name]);
+  input.addEventListener('input', () => {
+    mix[name] = Number(input.value);
+    prefs.set(key, String(mix[name]));
+    handMix(which);
+    if (sound) sound.unlock();
+  });
+});
 setInterval(updateSoundUi, 500);
 
 // Controls: the game reads `Control=` of SETUP.INI when it starts (0 keyboard, 1 mouse) and has no switch of its own, so
@@ -1388,9 +1478,22 @@ function withControl(text, value) {
   return out.join(eol);
 }
 let shownControl = '0';
+// On a touch screen Steer with has two more choices, Touch (the finger on the picture) and Virtual Joystick (the default there).  They are the page's own
+// (raptor.steer: 'joystick', 'touch', or 'device' once Keyboard or Mouse was picked there); the game's Control= stays Keyboard or Mouse.
+const steerPick = () => { const kept = prefs.get('steer', 'joystick'); return ['joystick', 'touch', 'device'].includes(kept) ? kept : 'joystick'; };
+// how touch flies a mission: 'joystick', 'touch' (which needs the game steering by mouse) or 'none'
+function touchSteering() {
+  const pick = steerPick();
+  return pick === 'touch' ? (shownControl === '1' ? 'touch' : 'none') : pick === 'joystick' ? 'joystick' : 'none';
+}
 function updateControlUi() {
+  if (!M) return;
   shownControl = readControl(setupText());
-  el.control.value = ['0', '1'].includes(shownControl) ? shownControl : '';     // 2 (joystick) is not offered
+  const onTouch = !!touch?.shown;
+  for (const o of el.control.options) if (o.value === 'touch' || o.value === 'joystick') o.hidden = !onTouch;
+  el.control.dataset.game = shownControl;                                       // (bar.js asks before a choice that restarts the game)
+  const how = onTouch ? touchSteering() : 'none';
+  el.control.value = how !== 'none' ? how : ['0', '1'].includes(shownControl) ? shownControl : '';     // 2 (the DOS joystick) is not offered
 }
 el.control.addEventListener('change', async () => {
   const want = el.control.value;
@@ -1398,57 +1501,94 @@ el.control.addEventListener('change', async () => {
     el.control.value = shownControl;
     return;
   }
-  const bytes = new TextEncoder().encode(withControl(setupText(), want));
+  const control = want === 'touch' ? '1' : want;
+  if (want === 'joystick') prefs.set('steer', 'joystick');
+  else if (touch?.shown) prefs.set('steer', want === 'touch' ? 'touch' : 'device');
+  if (want === 'joystick' || control === shownControl) { updateControlUi(); el.canvas.focus(); return; }       // the game need not restart
+  const bytes = new TextEncoder().encode(withControl(setupText(), control));
   M.FS.writeFile('/game/SETUP.INI', bytes);
   try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
   location.reload();
 });
 
-// Music chip: which synthesiser plays the songs (0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 the port's own model, 4 General MIDI: the SoundFont synth, which needs a .sf2, see prepareSoundFont).
-// Remembered per browser; switching while a song plays is how they are compared.  3 was an older copy of Nuked OPL3, since removed: a browser that kept it gets Nuked OPL3.
-let chip = Number(prefs.get('chip', '0'));
+// Music chip: which synthesiser plays the songs (4 General MIDI, the default: the SoundFont synth, with one of the SoundFonts below, TimGM6mb unless another
+// is picked; 0 Nuked OPL2 Lite, 1 Nuked OPL3, 2 OPL2 Extra Lite, the port's own YM3812 model).  Remembered per browser; switching while a song plays is how they are compared.  3 was an older copy of Nuked OPL3, since removed:
+// a browser that kept it gets Nuked OPL3.
+let chip = Number(prefs.get('chip', '4'));
 if (chip === 3) chip = 1;
-if (![0, 1, 2, 4].includes(chip)) chip = 0;
-let soundfontLoaded = false;         // the synth has a SoundFont
-const CHIP_SF_NONE = 'General MIDI: load a SoundFont first';
+if (![0, 1, 2, 4].includes(chip)) chip = 4;
+// The SoundFonts of General MIDI: the ones that come with the page (web/soundfonts/, each with its licence beside it), fetched when first chosen, and 'own',
+// the player's (Load SoundFont…).
+const FONTS = { timgm6mb: { name: 'TimGM6mb', url: 'soundfonts/TimGM6mb.sf2' } };
+let fontLoaded = '';                 // which one the synth has: a key of FONTS, 'own' or '' (none yet)
+const badFonts = new Set();          // the ones that could not be fetched or used: greyed in the list
+// The list also has None: no SoundFont, the music on the FM chip chosen before (raptor.opl).  Its choice is the one that is loaded and playing.
+const lastOpl = () => { const n = Number(prefs.get('opl', '0')); return [0, 1, 2].includes(n) ? n : 0; };
+if (chip !== 4) prefs.set('opl', String(chip));
+const ownFont = () => soundfontBytes;
+const fontChoice = () => {
+  const kept = prefs.get('soundfont', '');
+  if (FONTS[kept] || (kept === 'own' && ownFont())) return kept;
+  return soundfontBytes ? 'own' : Object.keys(FONTS)[0];            // (a SoundFont loaded before there was a choice stays the one)
+};
+const fontName = (id) => (FONTS[id] ? FONTS[id].name : soundfontName || 'your SoundFont');
 function updateChipUi() {
-  const opt = [...el.chip.options].find((o) => o.value === '4');
-  opt.disabled = !soundfontLoaded;
-  opt.textContent = !soundfontLoaded ? CHIP_SF_NONE : soundfontName ? `General MIDI (${soundfontName})` : 'General MIDI';
-  el.chip.value = String(chip === 4 && !soundfontLoaded ? 0 : chip);
-}
-// Starts the chosen chip in the module.  A remembered General MIDI choice waits for a SoundFont.
-function applyChip() {
-  const want = chip === 4 && !soundfontLoaded ? 0 : chip;
-  if (sound) sound.setChip(want);
-  updateChipUi();
-}
-// A SoundFont kept in this browser, or (on a developer's machine) the one the dev server offers.
-async function devSoundFont() {
-  if (!onThisMachine()) return null;
-  try {
-    const r = await fetch('game/SoundFont.sf2', { cache: 'no-store' });
-    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
-  } catch { return null; }
-}
-async function prepareSoundFont() {
-  let bytes = soundfontBytes, from = soundfontName ? `${soundfontName}, kept in this browser` : 'kept in this browser';
-  if (!bytes) { bytes = await devSoundFont(); from = 'SoundFont.sf2'; if (bytes) soundfontName = from; }
-  if (!bytes) return;
-  if (sound.loadSoundFont(bytes)) {
-    soundfontLoaded = true;
-    log(`SoundFont loaded (${(bytes.length / 1048576).toFixed(1)} MB, ${from})`);
-  } else {
-    log('the SoundFont could not be used: not a SoundFont (.sf2) file', true);
+  [...el.chip.options].find((o) => o.value === '4').textContent = `General MIDI (${fontName(fontChoice())})`;
+  el.chip.value = String(chip);
+  for (const o of el.soundfont.options) {
+    if (o.value === 'none') continue;
+    o.hidden = o.value === 'own' && !ownFont();                        // (no row for a SoundFont of your own until one is loaded)
+    o.disabled = (o.value === 'own' && !ownFont()) || badFonts.has(o.value);
+    if (o.value === 'own') o.textContent = ownFont() ? fontName('own') : 'Your SoundFont';
   }
+  el.soundfont.value = chip === 4 && fontLoaded === fontChoice() ? fontLoaded : 'none';
+  el.soundfont.dispatchEvent(new Event('refresh'));                     // (bar.js: an open list shows it)
+}
+async function useFont(id) {
+  let bytes = id === 'own' ? ownFont() : null;
+  if (FONTS[id]) {
+    try {
+      const r = await fetch(FONTS[id].url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      bytes = new Uint8Array(await r.arrayBuffer());
+    } catch (e) { log(`${FONTS[id].name} could not be fetched: ${e.message || e}`, true); badFonts.add(id); return false; }
+  }
+  if (!bytes || !sound.loadSoundFont(bytes)) { log(`${fontName(id)} could not be used: not a SoundFont (.sf2) file`, true); badFonts.add(id); return false; }
+  badFonts.delete(id);
+  fontLoaded = id;
+  log(`SoundFont ${fontName(id)} loaded (${(bytes.length / 1048576).toFixed(1)} MB)`);
+  return true;
+}
+// Starts the chosen chip in the module.  General MIDI first needs its SoundFont in the synth: while one is on its way, what played goes on (at the start of a
+// game, the default chip).
+let chipTurn = 0;
+async function applyChip() {
+  const turn = ++chipTurn;
+  updateChipUi();
+  if (!sound) return;
+  if (chip === 4) {
+    const id = fontChoice();
+    if (fontLoaded !== id && !(await useFont(id))) { showToast(`${fontName(id)} could not be loaded`, 3000); updateChipUi(); return; }
+    if (turn !== chipTurn) return;                                      // chosen again while it came
+  }
+  sound.setChip(chip);
+  updateChipUi();
 }
 updateChipUi();
 el.chip.addEventListener('change', () => {
-  const wanted = Number(el.chip.value);
-  if (sound && !sound.setChip(wanted)) { updateChipUi(); return; }          // refused: keep what plays
-  chip = wanted;
+  chip = Number(el.chip.value);
   prefs.set('chip', String(chip));
-  log(`music chip: ${el.chip.selectedOptions[0].textContent}`);
+  if (chip !== 4) prefs.set('opl', String(chip));
+  applyChip().then(() => log(`music chip: ${el.chip.selectedOptions[0].textContent}`));
+  el.canvas.focus();
+});
+// a SoundFont picked from the General MIDI list: General MIDI, with that one.  None: back to the FM chip.
+el.soundfont.addEventListener('change', () => {
+  const picked = el.soundfont.value;
+  if (picked !== 'none') prefs.set('soundfont', picked);
+  chip = picked === 'none' ? lastOpl() : 4;
+  prefs.set('chip', String(chip));
+  applyChip();
   el.canvas.focus();
 });
 el.pickSf.addEventListener('change', async () => {
@@ -1458,16 +1598,19 @@ el.pickSf.addEventListener('change', async () => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!sound) {                     // no game running yet: keep it for the next start
     await keepSoundFont(bytes, file.name);
+    prefs.set('soundfont', 'own');
+    updateChipUi();
     log(`SoundFont ${file.name} kept; it loads when a game starts`);
     return;
   }
   if (!sound.loadSoundFont(bytes)) { log(`${file.name} is not a usable SoundFont (.sf2) file`, true); return; }
   await keepSoundFont(bytes, file.name);
-  soundfontLoaded = true;
+  badFonts.delete('own');
+  fontLoaded = 'own';
+  prefs.set('soundfont', 'own');
   chip = 4;                         // they picked it to hear it
   prefs.set('chip', '4');
-  sound.setChip(4);
-  updateChipUi();
+  await applyChip();
   log(`SoundFont ${file.name} loaded (${(bytes.length / 1048576).toFixed(1)} MB); music now plays through it`);
   el.canvas.focus();
 });
@@ -1608,6 +1751,20 @@ el.scale.addEventListener('change', () => {
   el.canvas.focus();
 });
 
+// Brightness (the Video section): of the picture alone, whatever draws it, in percent; the scanlines over it are not brightened, so it makes up for the dark they add.
+let brightness = Math.min(200, Math.max(50, Number(prefs.get('brightness', '115')) || 115));
+function applyBrightness() {
+  el.frame.classList.toggle('bright', brightness !== 100);        // (at 100% no filter at all: nothing more for the browser to do)
+  el.frame.style.setProperty('--bright', String(brightness / 100));
+}
+el.brightness.value = String(brightness);
+applyBrightness();
+el.brightness.addEventListener('input', () => {
+  brightness = Number(el.brightness.value);
+  prefs.set('brightness', String(brightness));
+  applyBrightness();
+});
+
 // The FPS counter: off, in the bar (bar) or over the picture in a corner is data-fps of the frame, which the stylesheet turns into where the number shows.
 function applyFpsCorner() {
   el.frame.dataset.fps = fpsCorner;
@@ -1691,7 +1848,7 @@ async function applyRenderer(explicit = false) {
   syncGpuOnly();
   if (defaultScaling) {                                               // nothing chosen yet: the default, unless this renderer cannot do it
     defaultScaling = false;
-    if (scaling === DEFAULT_SCALING && !scalesFor(scaling).length) { scaling = 'pixel'; applyScaling(); }
+    if (scaling === DEFAULT_SCALING && !scalesFor(scaling).length) { scaling = FALLBACK_SCALING.find((s) => s === 'pixel' || scalesFor(s).length); applyScaling(); }
   }
   syncScaleOptions();
   el.canvas.classList.toggle('gpu', !!rend);
@@ -1738,9 +1895,27 @@ function showToast(text, ms = 1600) {
   toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
 }
 // Shortcut keys of the page, taken before the game sees them (the game has these numpad keys too): numpad + and - go to the next and the previous choice
-// of the Scaler dropdown (the ones greyed out are skipped), numpad 0 1 2 3 choose the renderer: Canvas 2D, WebGL, WebGL 2, WebGPU.
+// of the Scaler dropdown (the ones greyed out are skipped), numpad * and / make the Scale larger and smaller, numpad 0 1 2 3 choose the renderer: Canvas 2D,
+// WebGL, WebGL 2, WebGPU.  Num Lock switches Sub-pixel scroll (the keyboard's own Num Lock changes with it: a page cannot stop that).
 const NUMPAD_RENDERER = { Numpad0: 'canvas2d', Numpad1: 'webgl', Numpad2: 'webgl2', Numpad3: 'webgpu' };
-const isShortcutKey = (e) => e.code in NUMPAD_RENDERER || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract';
+const NUMPAD_SCALE = { NumpadMultiply: 1, NumpadDivide: -1 };
+const isShortcutKey = (e) => e.code in NUMPAD_RENDERER || e.code in NUMPAD_SCALE || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract' || e.code === 'NumLock';
+// the next Scale up or down among those the scaler can make; it stops at the ends
+function stepScale(dir) {
+  const have = [...el.scale.options].filter((o) => !o.disabled);
+  if (el.scale.disabled || !have.length) { showToast('Scale: not used by this scaler'); return; }
+  const now = Number(el.scale.value);
+  const next = dir > 0 ? have.find((o) => Number(o.value) > now) : have.filter((o) => Number(o.value) < now).pop();
+  if (!next) { showToast(`Scale: ${now}x, the ${dir > 0 ? 'largest' : 'smallest'}`); return; }
+  el.scale.value = next.value;
+  el.scale.dispatchEvent(new Event('change'));
+  showToast(`Scale: ${effScale()}x`);
+}
+function toggleSubpixel() {
+  if (el.subpixel.disabled) { showToast('Sub-pixel scroll needs a Smooth frame rate'); return; }
+  el.subpixel.click();
+  showToast(`Sub-pixel scroll: ${subpixel ? 'on' : 'off'}`);
+}
 function stepScaling(dir) {
   const opts = [...el.scaling.options].filter((o) => !o.disabled);
   if (!opts.length) return;
@@ -1757,6 +1932,8 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'NumpadAdd') stepScaling(1);
   else if (e.code === 'NumpadSubtract') stepScaling(-1);
+  else if (e.code in NUMPAD_SCALE) stepScale(NUMPAD_SCALE[e.code]);
+  else if (e.code === 'NumLock') toggleSubpixel();
   else chooseRenderer(NUMPAD_RENDERER[e.code]);
 }, true);
 addEventListener('keyup', (e) => {
@@ -1795,6 +1972,7 @@ addEventListener('drop', (e) => e.preventDefault());
   for (const key of [...stored.keys()]) if (key.startsWith(SHAREWARE_SAVE_PREFIX)) stored.delete(key);
   soundfontBytes = stored.get(SOUNDFONT_KEY) || null;     // not a game file either
   soundfontName = new TextDecoder().decode(stored.get(SOUNDFONT_NAME_KEY));      // ('' when there is none)
+  updateChipUi();                                         // (a kept one has its row from the start)
   stored.delete(SOUNDFONT_KEY);
   stored.delete(SOUNDFONT_NAME_KEY);
   deltaStored = stored.get(DELTA_KEY) || null;            // nor is the Delta Sector archive (addDelta)

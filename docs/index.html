@@ -54,7 +54,7 @@
             <button id="b-sound" type="button" class="bb plain" aria-pressed="true" aria-label="Sound: on"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><g class="ic-on"><path d="M16.5 9a4.2 4.2 0 0 1 0 6M19 6.2a8 8 0 0 1 0 11.6"/></g><g class="ic-off"><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></g></svg><span class="tip"><b class="tip-label"><span class="tip-dyn">Sound: on</span></b><span class="tip-help">Mute or unmute the game's music and effects</span></span></button>
             <input id="volume" class="vol" type="range" min="0" max="100" value="80" aria-label="Volume" title="Volume">
           </div>
-          <button id="b-settings" type="button" class="bb" aria-haspopup="menu" aria-expanded="false" aria-controls="bar-panel" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.27 4.50 L10.61 2.10 L13.39 2.10 L13.73 4.50 L16.08 5.47 L18.02 4.01 L19.99 5.98 L18.53 7.92 L19.50 10.27 L21.90 10.61 L21.90 13.39 L19.50 13.73 L18.53 16.08 L19.99 18.02 L18.02 19.99 L16.08 18.53 L13.73 19.50 L13.39 21.90 L10.61 21.90 L10.27 19.50 L7.92 18.53 L5.98 19.99 L4.01 18.02 L5.47 16.08 L4.50 13.73 L2.10 13.39 L2.10 10.61 L4.50 10.27 L5.47 7.92 L4.01 5.98 L5.98 4.01 L7.92 5.47 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.1"/></svg><span class="tip"><b class="tip-label">Settings</b><span class="tip-help">Game, controls, sound, video and interface options, How to play and About.</span></span></button>
+          <button id="b-settings" type="button" class="bb" aria-haspopup="menu" aria-expanded="false" aria-controls="bar-panel" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.27 4.50 L10.61 2.10 L13.39 2.10 L13.73 4.50 L16.08 5.47 L18.02 4.01 L19.99 5.98 L18.53 7.92 L19.50 10.27 L21.90 10.61 L21.90 13.39 L19.50 13.73 L18.53 16.08 L19.99 18.02 L18.02 19.99 L16.08 18.53 L13.73 19.50 L13.39 21.90 L10.61 21.90 L10.27 19.50 L7.92 18.53 L5.98 19.99 L4.01 18.02 L5.47 16.08 L4.50 13.73 L2.10 13.39 L2.10 10.61 L4.50 10.27 L5.47 7.92 L4.01 5.98 L5.98 4.01 L7.92 5.47 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.1"/></svg><span class="tip"><b class="tip-label">Settings</b><span class="tip-help">Game, video, sound, controls and interface options, How to play and About.</span></span></button>
           <button id="b-full" type="button" class="bb" aria-label="Fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g class="ic-enter"><path d="M4 9.5V4h5.5M20 9.5V4h-5.5M4 14.5V20h5.5M20 14.5V20h-5.5"/></g><g class="ic-exit"><path d="M9.5 4v5.5H4M14.5 4v5.5H20M9.5 20v-5.5H4M14.5 20v-5.5H20"/></g></svg><span class="tip"><b class="tip-label">Fullscreen</b><span class="tip-help">Shows the game over the whole screen, with this bar. In Chromium Esc then goes to the game (it asks whether to abort a mission): hold it to leave fullscreen.</span></span></button>
           <div id="bar-panel" class="pop" role="menu" aria-label="Settings" hidden></div>
         </div>
@@ -89,7 +89,7 @@
               <option value="xbrz" data-gpu data-help="xBRZ: xBR with antialiased weighting of the neighbours: smooth diagonals and slopes of other angles. Any Scale. Needs a GPU renderer.">xBRZ (GPU renderers)</option>
               <option value="superxbr" data-gpu data-help="Super-xBR: two passes that find the colour between pixels along the direction of the edges; sharp and smooth together. Needs a GPU renderer.">Super-xBR (GPU renderers)</option>
               <option value="superxbr3" data-gpu data-help="Super-xBR with a third pass that filters its result again: smoother. Needs a GPU renderer.">Super-xBR, smoother (GPU renderers)</option>
-              <option value="scalefx" data-gpu data-help="ScaleFX: finds corners and edges, slopes of up to six pixels included, and fills 3x3 sub-pixels with colours of the picture, so long slopes come out clean. 3x or 6x. Needs a GPU renderer with float textures.">ScaleFX (GPU renderers)</option>
+              <option value="scalefx" data-gpu data-help="ScaleFX: finds corners and edges, slopes of up to six pixels included, and fills 3x3 sub-pixels with colours of the picture, so long slopes come out clean. 3x or 6x. Needs a GPU renderer with float textures. The default.">ScaleFX (GPU renderers)</option>
               <option value="scalefxhybrid" data-gpu data-help="ScaleFX-Hybrid: ScaleFX where it finds an edge, and reverse antialiasing everywhere else: a sub-pixel that ScaleFX leaves alone is interpolated from the neighbouring pixels instead of repeating the pixel, so gradients and curves stay smooth while slopes keep the clean steps of ScaleFX. 3x or 6x. Needs a GPU renderer with float textures.">ScaleFX-Hybrid (GPU renderers)</option>
             </optgroup>
             <optgroup label="Depixelizing (vector curves, slow)">
@@ -98,11 +98,11 @@
             </optgroup>
           </select>
         </label>
-        <label class="pick" title="How many times as large as the 320x200 picture the scaler makes its result (2x is 640x400, 8x is 2560x1600), before the sharp step shows it on the canvas: the larger, the finer the corners and curves the scaler can draw, and the more work for the graphics card. EPX, MMPX, xBR, HQ2x, Eagle, the SaI scalers, bilinear and Super-xBR make 2x and are run again on their own result for 4x and 8x (3x and 6x are greyed out for them). xBRZ, cleanEdge and Depixelizing Pixel Art make any of the sizes at once (the last one only from the graphics card, which needs float textures; on the CPU it makes 2x to 4x). Scale3x, HQ3x, ScaleFX and ScaleFX-Hybrid make 3x, and 6x by doubling every pixel of that. The 2D canvas has the scalers of the game's own wasm, which make 2x (Scale3x and HQ3x 3x and 6x, HQ4x 4x and 8x, Depixelizing 2x to 4x): the other sizes need the WebGL, WebGL 2 or WebGPU renderer. Not used by the browser filters (Pixelated, Smooth, Sharp).">
+        <label class="pick" title="How many times as large as the 320x200 picture the scaler makes its result (2x is 640x400, 8x is 2560x1600; numpad * and / go larger and smaller), before the sharp step shows it on the canvas: the larger, the finer the corners and curves the scaler can draw, and the more work for the graphics card. EPX, MMPX, xBR, HQ2x, Eagle, the SaI scalers, bilinear and Super-xBR make 2x and are run again on their own result for 4x and 8x (3x and 6x are greyed out for them). xBRZ, cleanEdge and Depixelizing Pixel Art make any of the sizes at once (the last one only from the graphics card, which needs float textures; on the CPU it makes 2x to 4x). Scale3x, HQ3x, ScaleFX and ScaleFX-Hybrid make 3x, and 6x by doubling every pixel of that. The 2D canvas has the scalers of the game's own wasm, which make 2x (Scale3x and HQ3x 3x and 6x, HQ4x 4x and 8x, Depixelizing 2x to 4x): the other sizes need the WebGL, WebGL 2 or WebGPU renderer. Not used by the browser filters (Pixelated, Smooth, Sharp).">
           <span>Scale</span>
           <select id="scale" aria-label="Scale">
             <option value="2" data-help="The scaler makes a picture 2 times as large as the game's 320x200 (640x400) before the sharp step shows it. What every scaler made until now.">2x</option>
-            <option value="3" data-help="3 times as large (960x600). Only the scalers that make 3x can: xBRZ, cleanEdge, Depixelizing, HQ3x, ScaleFX. The others are greyed out.">3x</option>
+            <option value="3" data-help="3 times as large (960x600). Only the scalers that make 3x can: xBRZ, cleanEdge, Depixelizing, HQ3x, ScaleFX. The others are greyed out. The default.">3x</option>
             <option value="4" data-help="4 times as large (1280x800). The 2x scalers (but HQ2x) get it by running again on their own 2x result; HQ4x, xBRZ, cleanEdge and Depixelizing make it directly.">4x</option>
             <option value="6" data-help="6 times as large (1920x1200). Only xBRZ, cleanEdge, Depixelizing, HQ3x and ScaleFX (their 3x with every pixel doubled).">6x</option>
             <option value="8" data-help="8 times as large (2560x1600). The 2x scalers (but HQ2x) run three times for it, HQ4x doubles its 4x; Depixelizing at 8x takes a fifth of a second a picture.">8x</option>
@@ -133,7 +133,7 @@
             <optgroup label="Fake scanlines (every other row black)">
               <option value="fake50" data-help="Fake scanlines: every other row of your screen darkened by 50%, as an overlay at the resolution of the screen.">Fake scanlines 50%</option>
               <option value="fake75" data-help="Fake scanlines: every other row of your screen darkened by 75%.">Fake scanlines 75%</option>
-              <option value="fake100" data-help="Fake scanlines: every other row of your screen black.">Fake scanlines 100%</option>
+              <option value="fake100" data-help="Fake scanlines: every other row of your screen black. The default.">Fake scanlines 100%</option>
             </optgroup>
             <optgroup label="Scanlines with aperture grille">
               <option value="grille50" data-help="The fake scanlines with the red, green and blue stripes of an aperture grille CRT, 50% strength.">Aperture grille 50%</option>
@@ -180,40 +180,52 @@
             <option value="tr" data-help="The icon at the top right.">Top right</option>
           </select>
         </label>
-        <label class="pick" title="Which keyboard comes up on a touch screen for the pilot's name and callsign: the phone's or tablet's own, or one drawn by this page. Needs the touch controls. Kept in this browser, and in Export data.">
+        <label class="pick" title="Which keyboard comes up on a touch screen for the pilot's name and callsign: Virtual, drawn by this page, or Native, the phone's or tablet's own. Needs the touch controls. Kept in this browser, and in Export data.">
           <span>On-screen keyboard</span>
           <select id="osk" aria-label="On-screen keyboard">
-            <option value="page" data-help="A small keyboard drawn by this page, along the bottom: letters, digits, delete, Enter. It opens by itself on every device. The default.">This page's</option>
-            <option value="device" data-help="The phone's or tablet's own keyboard. A browser may want a tap on the picture to open it.">The device's</option>
+            <option value="page" data-help="A small keyboard drawn by this page, along the bottom: letters, digits, delete, Enter. It opens by itself on every device. The default.">Virtual</option>
+            <option value="device" data-help="The phone's or tablet's own keyboard. A browser may want a tap on the picture to open it.">Native</option>
           </select>
         </label>
-        <label class="pick" title="How the ship is steered, as in the DOS game's setup program: with the mouse, or with the keyboard. The game reads it when it starts, so changing it restarts the game.">
+        <label class="pick" title="How the ship is steered: with the mouse or the keyboard, as in the DOS game's setup program, and on a touch screen also by your finger (Touch) or the Virtual Joystick. The game reads Keyboard or Mouse when it starts, so changing between those restarts it.">
           <span>Steer with</span>
           <select id="control" aria-label="Steer with">
-            <option value="0" data-help="The keyboard steers: the arrows move the ship (or the keys set under Keyboard keys). Changing this restarts the game.">Keyboard</option>
-            <option value="1" data-help="The mouse steers: the ship follows the pointer, and the mouse buttons fire, as set under Mouse buttons. Changing this restarts the game.">Mouse</option>
+            <option value="0" data-help="The keyboard steers: the arrows move the ship (or the keys set under Redefine keyboard keys). Changing this restarts the game.">Keyboard</option>
+            <option value="1" data-help="The mouse steers: the ship follows the pointer, and the mouse buttons fire, as set under Redefine mouse buttons. Changing this restarts the game.">Mouse</option>
+            <option value="touch" hidden data-help="Your finger on the picture steers, the way it moves the pointer in the menus: the ship flies to it. Fire and the other buttons stay at the side. (The game steers by mouse then: coming from Keyboard restarts it.)">Touch</option>
+            <option value="joystick" hidden data-help="A joystick appears under your left thumb wherever you touch the left half. The default on a touch screen; no restart.">Virtual Joystick</option>
           </select>
         </label>
-        <label class="pick" title="A joystick and buttons on the screen, for phones and tablets. In a mission the joystick appears under your left thumb and moves the ship, whatever Steer with says; Fire, Auto, Weapon and Bomb are at the right. Kept in this browser, and in Export data.">
-          <span>Touch controls</span>
-          <select id="touchmode" aria-label="Touch controls">
+        <label class="pick" title="When the touch controls show: the joystick (or your finger on the picture, as Steer with says), Fire, Auto, Weapon, Bomb, Esc, Pause and the keyboard. Kept in this browser, and in Export data.">
+          <span>Show controls</span>
+          <select id="touchmode" aria-label="Show controls">
             <option value="auto" data-help="Shown when you touch the screen (and on a device whose main pointer is a finger), hidden again when a mouse is used. The default.">Automatic</option>
             <option value="on" data-help="Always shown, also with a mouse.">On</option>
             <option value="off" data-help="Never shown: a finger on the picture is the mouse.">Off</option>
           </select>
         </label>
-        <label class="pick" title="Which OPL (AdLib / Sound Blaster) chip emulation plays the music, or General MIDI with a SoundFont instead. It can be changed while a song plays, to compare them: notes that are sounding at that moment restart from their attack, and everything else carries on.">
-          <span>Music</span>
-          <select id="chip" aria-label="Music: the chip or synthesiser that plays it">
-            <option value="0" data-help="Nuked OPL2 Lite: a model of the Yamaha YM3812 (AdLib, Sound Blaster) chip the game's music was written for, mono, with the chip's lossy output. The default.">Nuked OPL2 Lite (YM3812)</option>
+        <input id="sticksens" type="range" min="50" max="250" step="5" value="100" aria-label="Joystick sensitivity" title="How little you have to drag the joystick for the ship to go fast. At 100% the ship reaches its top speed at the rim; higher, it gets there sooner; lower, it stays slower, for fine moves (at 50%, half speed at the rim). Double-click the slider to go back to 100%. Kept in this browser, and in Export data.">
+        <label class="pick" title="What plays the music: General MIDI with a SoundFont, or an emulation of an OPL (AdLib / Sound Blaster) chip. It can be changed while a song plays, to compare them: notes that are sounding at that moment restart from their attack, and everything else carries on.">
+          <span>Music device</span>
+          <select id="chip" aria-label="Music device: the chip or synthesiser that plays the music">
+            <option value="4" data-help="General MIDI: a SoundFont (.sf2) played by TinySoundFont. Opens the list of SoundFonts: TimGM6mb, which comes with the page, and your own, which you load there. The default, with TimGM6mb.">General MIDI (TimGM6mb)</option>
             <option value="1" data-help="Nuked OPL3: a model of the YMF262 (Sound Blaster 16) chip in its OPL2-compatible mode; upstream's current code.">Nuked OPL3 (YMF262)</option>
-            <option value="2" data-help="This page's own floating-point OPL2 model, its first synthesiser, kept for comparison.">Own model (floating point)</option>
-            <option value="4" disabled data-help="A General MIDI SoundFont (.sf2) played by TinySoundFont. Needs a SoundFont: load one with Load SoundFont… just above, in Sound.">General MIDI: load a SoundFont first</option>
+            <option value="0" data-help="Nuked OPL2 Lite: a model of the Yamaha YM3812 (AdLib, Sound Blaster) chip the game's music was written for, mono, with the chip's lossy output.">Nuked OPL2 Lite (YM3812)</option>
+            <option value="2" data-help="OPL2 Extra Lite: this page's own model of the Yamaha YM3812, the chip Nuked OPL2 Lite models, written from the chip's documentation in floating point. Lighter to run, less faithful; its first synthesiser, kept for comparison.">OPL2 Extra Lite (YM3812)</option>
           </select>
         </label>
+        <input id="brightness" type="range" min="50" max="200" step="5" value="115" aria-label="Brightness" title="How bright the picture is. Raise it to make up for the scanlines, which darken it: they are laid over the picture and stay as they are. Very bright colours cannot go brighter than white. Double-click the slider to go back to 115%. Kept in this browser, and in Export data.">
+        <input id="sfxvol" type="range" min="0" max="100" step="1" value="35" aria-label="Sound FX volume" title="How loud the sound effects are, under the master volume: the same setting as Sound FX Volume in the game's Options. Double-click the slider to go back to 35%. Kept in this browser, and in Export data.">
+        <input id="musicvol" type="range" min="0" max="100" step="1" value="100" aria-label="Music volume" title="How loud the music is, under the master volume: the same setting as Music Volume in the game's Options. Double-click the slider to go back to 100%. Kept in this browser, and in Export data.">
+        <select id="soundfont" aria-label="General MIDI">
+          <option value="none" data-help="No SoundFont: the music plays through the FM chip chosen before (Nuked OPL2 Lite at first).">None</option>
+          <option value="timgm6mb" data-help="TimGM6mb, by Tim Brechbill and David Bolton: a small General MIDI set (5.7 MB, GPL-2) that comes with the page. Fetched when first chosen.">TimGM6mb</option>
+          <option value="own" disabled hidden data-help="The SoundFont you loaded with Load SoundFont… below. It is kept in this browser; nothing is uploaded.">Your SoundFont</option>
+        </select>
         <button id="b-autocapture" class="btn" aria-pressed="true" title="On: a click on the game with the mouse captures it, as the Capture mouse button of the bar does; Esc frees it, and the next click on the game captures it again. Off: only that button captures it. A finger or a pen never does. Kept in this browser, and in Export data.">Capture mouse on click</button>
+        <button id="b-detail" class="btn" aria-pressed="true" title="On: the ships' shadows, in the air and on the ground, and the flames of the enemy ships' engines are drawn. Off: they are left out. The same setting as High / Low Detail in the game's Options. Kept in this browser, and in Export data.">High detail</button>
         <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
-        <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the ground, and what rides on it, is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid); your ship, whatever else moves on its own and the information bar are left on whole pixels. Needs a Smooth frame rate.">Sub-pixel scroll</button>
+        <button id="b-subpixel" class="btn" aria-pressed="true" title="Sub-pixel scroll: the ground moves one game pixel per step, which would show as a jerk even at 60 fps. On: the ground, and what rides on it, is also shifted by the fraction of a pixel between two steps (the picture is drawn on a finer grid); your ship, whatever else moves on its own and the information bar are left on whole pixels. Needs a Smooth frame rate. Num Lock switches it.">Sub-pixel scroll</button>
         <input id="pick-import" type="file" accept=".zip,.fil,.ini,.json,.sf2" multiple hidden>
         <label class="btn" title="A General MIDI SoundFont (.sf2) for the General MIDI choice.It is kept in this browser; nothing is uploaded.">Load SoundFont…<input id="pick-sf" type="file" accept=".sf2" hidden></label>
         <button id="b-own" class="btn" title="Play the full game with your own game files instead" data-only="shareware">Use my own game files</button>
