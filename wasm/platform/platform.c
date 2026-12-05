@@ -712,6 +712,19 @@ int wasm_detail_moved(int *high)
     return 1;
 }
 
+/* Steer with: the game reads Control= of SETUP.INI as it starts and looks at `control` every frame after, so the page
+ * can change it while the game runs (it writes SETUP.INI too, for the next start).  0 keyboard, 1 mouse.  A game that
+ * started with the DOS joystick (2) has its pointer set up for that: 0 comes back, and the page restarts it. */
+extern int control;
+
+EMSCRIPTEN_KEEPALIVE int wasm_control_set(int how)
+{
+    if ((how != 0 && how != 1) || (control != 0 && control != 1))
+        return 0;
+    control = how;
+    return 1;
+}
+
 /* Microseconds until the next unpaused timer service is due (<= 1 s). */
 static long long next_due_us(void)
 {
@@ -729,6 +742,8 @@ static long long next_due_us(void)
     return best;
 }
 
+extern int playerx, playery;
+
 int wasm_stat_core(int which)
 {
     switch (which) {
@@ -740,6 +755,7 @@ int wasm_stat_core(int which)
     case 6: return mouse_handler != 0;
     case 7: return (mouse_y << 16) | mouse_x;
     case 8: return (int)palette_sets;
+    case 9: return (int)(((unsigned)playery << 16) | ((unsigned)playerx & 0xFFFF));    /* where the ship is (tests) */
     default: return 0;
     }
 }

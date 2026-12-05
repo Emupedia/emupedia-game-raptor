@@ -200,13 +200,13 @@
             <option value="device" data-help="The phone's or tablet's own keyboard. A browser may want a tap on the picture to open it.">Native</option>
           </select>
         </label>
-        <label class="pick" title="How the ship is steered: with the mouse or the keyboard, as in the DOS game's setup program, and on a touch screen also by your finger (Touch) or the Virtual Joystick. The game reads Keyboard or Mouse when it starts, so changing between those restarts it.">
+        <label class="pick" title="How the ship is steered: with the mouse or the keyboard, as in the DOS game's setup program, and on a touch screen also by your finger (Touch) or the Virtual Joystick. A change is made at once, also in a mission.">
           <span>Steer with</span>
           <select id="control" aria-label="Steer with">
-            <option value="0" data-help="The keyboard steers: the arrows move the ship (or the keys set under Redefine keyboard keys). Changing this restarts the game.">Keyboard</option>
-            <option value="1" data-help="The mouse steers: the ship follows the pointer, and the mouse buttons fire, as set under Redefine mouse buttons. Changing this restarts the game.">Mouse</option>
-            <option value="touch" hidden data-help="Your finger on the picture steers, the way it moves the pointer in the menus: the ship flies to it. Fire and the other buttons stay at the side. (The game steers by mouse then: coming from Keyboard restarts it.)">Touch</option>
-            <option value="joystick" hidden data-help="A joystick appears under your left thumb wherever you touch the left half. The default on a touch screen; no restart.">Virtual Joystick</option>
+            <option value="0" data-help="The keyboard steers: the arrows move the ship (or the keys set under Redefine keyboard keys).">Keyboard</option>
+            <option value="1" data-help="The mouse steers: the ship follows the pointer, and the mouse buttons fire, as set under Redefine mouse buttons. The movement keys steer too.">Mouse</option>
+            <option value="touch" hidden data-help="Your finger on the picture steers, the way it moves the pointer in the menus: the ship flies to it. Fire and the other buttons stay at the side. (The game steers by mouse then.)">Touch</option>
+            <option value="joystick" hidden data-help="A joystick appears under your left thumb wherever you touch the left half. The default on a touch screen.">Virtual Joystick</option>
           </select>
         </label>
         <label class="pick" title="When the touch controls show: the joystick (or your finger on the picture, as Steer with says), Fire, Auto, Weapon, Bomb, Esc, Pause and the keyboard. Kept in this browser, and in Export data.">
@@ -228,8 +228,8 @@
           </select>
         </label>
         <input id="brightness" type="range" min="50" max="200" step="5" value="115" aria-label="Brightness" title="How bright the picture is. Raise it to make up for the scanlines, which darken it: they are laid over the picture and stay as they are. Very bright colours cannot go brighter than white. Double-click the slider to go back to 115%. Kept in this browser, and in Export data.">
-        <input id="sfxvol" type="range" min="0" max="100" step="1" value="35" aria-label="Sound FX volume" title="How loud the sound effects are, under the master volume: the same setting as Sound FX Volume in the game's Options. Double-click the slider to go back to 35%. Kept in this browser, and in Export data.">
-        <input id="musicvol" type="range" min="0" max="100" step="1" value="100" aria-label="Music volume" title="How loud the music is, under the master volume: the same setting as Music Volume in the game's Options. Double-click the slider to go back to 100%. Kept in this browser, and in Export data.">
+        <input id="sfxvol" type="range" min="0" max="100" step="1" value="60" aria-label="Sound FX volume" title="How loud the sound effects are, under the master volume: the same setting as Sound FX Volume in the game's Options. Double-click the slider to go back to 60%. Kept in this browser, and in Export data.">
+        <input id="musicvol" type="range" min="0" max="100" step="1" value="80" aria-label="Music volume" title="How loud the music is, under the master volume: the same setting as Music Volume in the game's Options. Double-click the slider to go back to 80%. Kept in this browser, and in Export data.">
         <select id="soundfont" aria-label="General MIDI">
           <option value="none" data-help="No SoundFont: the music plays through the FM chip chosen before (Nuked OPL2 Lite at first).">None</option>
           <option value="timgm6mb" data-help="TimGM6mb, by Tim Brechbill and David Bolton: a small General MIDI set (5.7 MB, GPL-2) that comes with the page. Fetched when first chosen.">TimGM6mb</option>
