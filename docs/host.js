@@ -1383,9 +1383,9 @@ el.volume.addEventListener('input', () => {
 el.volume.addEventListener('change', () => el.canvas.focus());
 // Music and Sound FX (the Sound section), under the master volume above: the same two volumes as the sliders of the game's Options window.  The page keeps them
 // (percent), hands them to the game and follows its sliders.  The module's mix of each part is scaled by the same share too, so that, with the game's own
-// level as one half of it, the taper is the master's (a square).  (The effects start at 35%, under the music, as the master starts at 80%.)
+// level as one half of it, the taper is the master's (a square).  (The effects start at 60%, under the music's 80%, as the master starts at 80%.)
 const part = (key, dflt) => { const n = Number(prefs.get(key, String(dflt))); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : dflt; };
-const mix = { sfx: part('sfxvol', 35), music: part('musicvol', 100) };
+const mix = { sfx: part('sfxvol', 60), music: part('musicvol', 80) };
 const MIX = [{ name: 'music', key: 'musicvol', input: el.musicVol }, { name: 'sfx', key: 'sfxvol', input: el.sfxVol }];   // (in the module's order: 0 music, 1 effects)
 const gameLevel = (percent) => Math.round(percent * 127 / 100);
 const gameHas = [-1, -1];                                       // the game's two levels as last handed over or read
@@ -1449,8 +1449,9 @@ MIX.forEach(({ name, key, input }, which) => {
 });
 setInterval(updateSoundUi, 500);
 
-// Controls: the game reads `Control=` of SETUP.INI when it starts (0 keyboard, 1 mouse) and has no switch of its own, so
-// the choice rewrites that line and restarts the game.  The retail files and the installer's default say 1, the mouse.
+// Controls: the game reads `Control=` of SETUP.INI when it starts (0 keyboard, 1 mouse) and has no switch of its own.  The
+// choice rewrites that line and also sets it in the running game (wasm_control_set).  The retail files and the installer's
+// default say 1, the mouse; with it the movement keys steer too (patches.mjs).
 const setupText = () => new TextDecoder().decode(M.FS.readFile('/game/SETUP.INI'));
 function readControl(text) {
   let section = '';
@@ -1504,11 +1505,14 @@ el.control.addEventListener('change', async () => {
   const control = want === 'touch' ? '1' : want;
   if (want === 'joystick') prefs.set('steer', 'joystick');
   else if (touch?.shown) prefs.set('steer', want === 'touch' ? 'touch' : 'device');
-  if (want === 'joystick' || control === shownControl) { updateControlUi(); el.canvas.focus(); return; }       // the game need not restart
+  if (want === 'joystick' || control === shownControl) { updateControlUi(); el.canvas.focus(); return; }       // the game's own choice stays
+  const live = M._wasm_control_set(Number(control));                                                             // at once, also in a mission
   const bytes = new TextEncoder().encode(withControl(setupText(), control));
   M.FS.writeFile('/game/SETUP.INI', bytes);
   try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
-  location.reload();
+  if (!live) { location.reload(); return; }                      // (a game that started with the DOS joystick)
+  updateControlUi();
+  el.canvas.focus();
 });
 
 // Music chip: which synthesiser plays the songs (4 General MIDI, the default: the SoundFont synth, with one of the SoundFonts below, TimGM6mb unless another
