@@ -1,0 +1,7 @@
+/* Raptor's own, over the shell's style sheet (shell/style.css): the loader that offers the shareware game. */
+/* The shareware game that ships with the page is offered above the drop zone. */
+.shareware { text-align: center; padding: 8px var(--gutter) 22px; margin-bottom: var(--gutter); border-bottom: 1px solid var(--line); }
+.shareware .big { margin: 0 0 6px; font-size: 1.15rem; line-height: 1.5; font-weight: 600; }
+.hint a { color: var(--accent); }
+/* Things that only make sense while the shareware game runs. */
+body:not([data-edition="shareware"]) [data-only="shareware"] { display: none; }

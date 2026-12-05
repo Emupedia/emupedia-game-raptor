@@ -3,7 +3,7 @@
 //
 //   node wasm/serve.mjs [--port=8123] [--game=<folder with FILE0000.GLB>]
 //
-// Serves wasm/web/ at / (with the shareware package from web/shareware/ at /shareware/), the
+// Serves wasm/web/ at / (with the shareware package from web/shareware/ at /shareware/), the shell (wasm/shell/web, a git submodule) at /shell/, the
 // wasm builds (build.mjs --release --target=web, with and without --yield=jspi) of the registered and the
 // shareware game, in versions 1.0, 1.1 and 1.2, at /raptor/registered|shareware/1.0|1.1|1.2/jspi|asyncify/
 // (RAP10R, RAP11R, RAP12R and RAP10S, RAP11S, RAP12S under wasm/build/), and, if there is a game
@@ -37,6 +37,7 @@ const localCopy = path.join(here, 'gamedata');
 const gameDir = opt('game', process.env.RAPTOR_GAME_DIR
   || (fs.existsSync(path.join(localCopy, 'FILE0000.GLB')) ? localCopy : ''));
 const webDir = path.join(here, 'web');
+const shellDir = path.join(here, 'shell', 'web');
 
 const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
 const TYPES = {
@@ -70,18 +71,14 @@ http.createServer((req, res) => {
   if ((m = /^\/raptor\/(registered|shareware)\/(1\.[012])\/([\w.-]+)\/(raptor\.js|raptor\.wasm)$/.exec(p))) {
     return sendFile(res, path.join(here, 'build', tagFor(m[1], m[2], m[3]), m[4]));
   }
-  // the module of the depixelizing worker (web/depixel-worker.js loads it; node wasm/build-depixel.mjs makes it)
-  if (p === '/depixel.js') return sendFile(res, path.join(here, 'build', 'depixel', 'depixel.js'));
+  // the module of the depixelizing worker (the shell's depixel-worker.js loads it; node wasm/shell/tools/build-depixel.mjs --out=wasm/build/depixel makes it)
+  if (p === '/shell/depixel.js') return sendFile(res, path.join(here, 'build', 'depixel', 'depixel.js'));
+  // the shell: its modules, style sheet, logo, keys/ and vendor/
+  if ((m = /^\/shell\/((?:keys\/|vendor\/)?[\w-]+(?:\.[\w-]+)+)$/.exec(p)) && fs.existsSync(path.join(shellDir, m[1]))) return sendFile(res, path.join(shellDir, m[1]));
   // the shareware package that ships with the page (web/shareware/, Apogee's files as released)
   if ((m = /^\/shareware\/([\w.-]+)$/.exec(p)) && fs.existsSync(path.join(webDir, 'shareware', m[1]))) {
     return sendFile(res, path.join(webDir, 'shareware', m[1]));
   }
-
-  // the keys that How to play draws (web/keys/, the keyboard set of ssf2hd)
-  if ((m = /^\/keys\/([\w-]+\.svg)$/.exec(p)) && fs.existsSync(path.join(webDir, 'keys', m[1]))) return sendFile(res, path.join(webDir, 'keys', m[1]));
-
-  // the libraries kept with the page (web/vendor/: touch.js's joystick)
-  if ((m = /^\/vendor\/([\w-]+\.(?:js|txt))$/.exec(p)) && fs.existsSync(path.join(webDir, 'vendor', m[1]))) return sendFile(res, path.join(webDir, 'vendor', m[1]));
 
   // the SoundFonts that come with the page (web/soundfonts/)
   if ((m = /^\/soundfonts\/([\w-]+\.(?:sf2|txt))$/.exec(p)) && fs.existsSync(path.join(webDir, 'soundfonts', m[1]))) return sendFile(res, path.join(webDir, 'soundfonts', m[1]));

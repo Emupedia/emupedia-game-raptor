@@ -198,7 +198,7 @@ export const patches = [
     why: 'one volume and detail setting: the open Options window follows the page\'s sliders and switch.',
   },
 
-  // --- the page's touch joystick (wasm/platform/platform.c, wasm/web/touch.js) -------------
+  // --- the page's touch joystick (wasm/platform/platform.c, wasm/shell/web/touch.js) -------------
   {
     file: 'SOURCE/INPUT.C',
     find: /(#define MAX_ADDY 8[ \t]*\n)/g,
