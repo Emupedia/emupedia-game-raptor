@@ -24,15 +24,16 @@ Where this port sits among the other Raptor repositories (skynettx-raptor, rapto
 
 ## Quick start: browser
 
-Requires Node and an Emscripten SDK (`EMSDK`, default `C:\emsdk`).
+Requires Node and an Emscripten SDK (`EMSDK`, default `C:\emsdk`), and the shell's submodule (below).
 
 ```powershell
+git submodule update --init                                                 # wasm/shell, once after cloning
 node wasm/build.mjs --version=RAP12R --release --target=web                # Asyncify build (any browser)
 node wasm/build.mjs --version=RAP12R --release --target=web --yield=jspi    # JSPI build (Chrome/Edge 137+, smaller)
 node wasm/build.mjs --version=RAP12S --release --target=web                # the same two for the shareware game
 node wasm/build.mjs --version=RAP12S --release --target=web --yield=jspi
 # the same four with RAP11R, RAP11S, RAP10R and RAP10S: the page runs 1.0 and 1.1 too (Settings, Game, Version; see "Game versions" below)
-node wasm/build-depixel.mjs                                                 # the module of the Depixelizing scaler's worker (wasm/build/depixel/depixel.js)
+node wasm/shell/tools/build-depixel.mjs --out=wasm/build/depixel            # the module of the Depixelizing scaler's worker
 
 node wasm/serve.mjs                                                         # then open http://127.0.0.1:8123/ (see below for the game files)
 ```
@@ -67,6 +68,14 @@ node wasm/serve.mjs
 The server is a development tool; the registered game's data is not ours to
 distribute, so `wasm/gamedata/` stays out of git and out of the site that `pack-web.mjs`
 writes (`docs/`, below).
+
+### The shell: a git submodule
+
+`wasm/shell/` is the [Emupedia Shell (EmuShell)](https://github.com/Emupedia/emupedia-shell), the page around the game, made to be used by other recompiled games too: the picture with its
+scalers and renderers, the game bar and its settings, keyboard, mouse and touch input, and the C scalers that are built into the game's module. Its README describes what a game gives
+it. Raptor's part is `web/host.js` (loading, files, saves, music, cheats) and `web/shell-config.js` (its menu rows, wording, keys, data and touch buttons). To change the shell, commit
+in `wasm/shell` (or in a checkout of its own), push that, and then commit the new submodule commit here. **The shell's commit has to be on GitHub before this repository is pushed**:
+GitHub Pages fetches the submodules when it builds the site, and fails when it cannot.
 
 ### The site: `docs/` and GitHub Pages
 
@@ -170,7 +179,7 @@ fullscreen` (not in a frame of another page): the frame gets the class `browser-
 in the page's own fullscreen, and the bar's button shows *Exit fullscreen*; a click on it can only say to
 press F11, as a page cannot end that fullscreen.
 
-**Touch controls** (`web/touch.js`, phones and tablets). Their settings are the list *Touch controls*
+**Touch controls** (`shell/web/touch.js`, phones and tablets). Their settings are the list *Touch controls*
 in *Controls*: *Show controls*, *Joystick sensitivity* and *On-screen keyboard*. *Show controls* is
 Automatic (shown once the screen is touched, and on a device whose main pointer is a finger; hidden
 again by a mouse), On or Off. While they show, *Steer with* has two more choices, the page's own
@@ -196,7 +205,7 @@ to show it (the VirtualKeyboard API, once the page has been touched); a browser 
 a tap, as Safari does, opens it on a tap on the picture. While that keyboard is up the whole picture is made to fit above it, with the
 bar put away (its height is what Chromium's VirtualKeyboard API reports, or what the visible part of
 the window lost). While a mission is flown a finger on the picture does nothing, unless Steer with is Touch. The
-joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `web/vendor/`
+joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `shell/web/vendor/`
 with its licence, so the page loads nothing from other servers.
 
 ## Quick start: headless
@@ -228,9 +237,6 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `platform/asm_port.c` | C ports of the four assembly modules (971 lines), quirks preserved. |
 | `platform/platform.c` | Emulated hardware: VGA DAC and a 70 Hz retrace bit, keyboard controller + IRQ1 vector, INT 10h/33h (mouse driver position and callback), DPMI memory, and the timer-service scheduler. |
 | `platform/web_host.c` | Browser glue: real-time clock, the yield, paced input queues, exports the page reads. |
-| `platform/scalers/` | The pixel-art scalers of the Scaler dropdown: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`), and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `wasm/tools/scaler-test.mjs` compares each with its original, `wasm/tools/gen-hq2x.mjs` writes `hq2x_cases.inc`, `wasm/tools/sai-ref.c` is the DOSBox harness of the test. |
-| `web/depixel-shaders.js`, `web/depixel-graph.js` | The rendering stage of Depixelizing Pixel Art as a shader (GLSL ES 1.00 / 3.00, WGSL), and the packing of the C code's graph for it (`sc_depixel_graph` in `depixel.c`). |
-| `web/gl-renderer.js`, `web/gpu-renderer.js`, `web/scaler-shaders.js`, `web/hq2x-table.js`, `web/hqx-table.js` | The WebGL / WebGL 2 and WebGPU renderers, the pixel-art scalers as shaders, and the tables of the cases of hq2x (`tools/gen-hq2x-table.mjs`), hq3x and hq4x (`tools/gen-hqx.mjs`); `tools/scaler-gpu-check.js` compares the shaders with the C scalers in the running page, and `tools/scalefx-hybrid-check.js` ScaleFX-Hybrid's last pass with the original Cg pass. |
 | `platform/interp.c`, `compat/interp.h` | Frame interpolation (see Video): records a mission tick's drawing calls, matches objects with the previous tick and redraws pictures in between. The hooks it needs are put into the mirrored sources by `patches.mjs`. |
 | `platform/dmx_stub.c` | Headless build: silent DMX/Apogee API that reports every card as present and counts calls. |
 | `platform/dmx_audio.c` | Browser build: the DMX API (`SFX_*`, `MUS_*`, `WAV_PlayMode`, card detects) on the audio engine. |
@@ -238,8 +244,9 @@ Options: `--dump=1,30,90` (present numbers), `--every=N`, `--dump-vsec=N`,
 | `web/audio.js`, `web/audio-worklet.js` | AudioContext and AudioWorklet that pull samples from the engine; GENMIDI is read out of the player's own GLB. |
 | `tools/glb.mjs`, `tools/audio-test.mjs` | GLB reader (list/extract items) and the offline audio test bench. |
 | `web/glb.js`, `web/delta.js`, `platform/delta.c`, `tools/delta-check.mjs` | Delta Sector (see below): `glb.js` reads and writes GLB archives in the browser; `delta.js` makes `FILE0005.GLB` (the nine waves, the ending text and the ship computer's window with a fifth row) from the player's own `FILE0001.GLB` to `FILE0004.GLB`; `delta.c` is what the game needs besides the data (is the campaign there, the window and the text to use, and the progress kept after a pilot's data); the places in the game that use it are put in by `patches.mjs`; `delta-check.mjs` compares the result with the add-on's own installer, byte for byte. |
-| `web/` | `index.html`, `host.js` (boot, video, input, saves), `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `setup-ini.js` (reads and writes the keys of `SETUP.INI` for them, and gives Export data and Import data the game's files), `zip.js` (the ZIP of Export data and Import data, writer and reader), `keymap.js`, `store.js` (IndexedDB), `style.css`, `emupedia-logo.png` (the Emupedia logo, copied from `EmuOSv1.git/beta/emuos/assets/images/logos/emupedia/emupeda-2025-logo-v2-optimized.png`, 1024x1024 with transparency), `raptor-icon.png` (the game's icon, copied from `EmuOSv1.git/beta/emuos/assets/images/icons/desktop/raptor.png`), `keys/` (the keyboard key drawings of How to play, from `ssf2hd.git/source/ui/keyboard/SVG`), and `shareware/` (Apogee's package, see above). |
-| `build-depixel.mjs`, `web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
+| `web/` | `index.html` (the loader), `host.js` (loading the game, its files and saves, the music, Delta Sector, the cheats), `shell-config.js` (what Raptor gives the shell), `raptor.css`, `raptor-icon.png` (the game's icon, copied from `EmuOSv1.git/beta/emuos/assets/images/icons/desktop/raptor.png`), `soundfonts/`, and `shareware/` (Apogee's package, see above). |
+| `shell/` | EmuShell, a git submodule (above). `shell/web/`: the stage, `bar.js` (the bar over the picture and its settings panel, with the remapping menus), `video.js`, `input.js`, `touch.js`, `page.js`, the WebGL / WebGL 2 and WebGPU renderers, the scalers as shaders with their tables, `ini.js` (reads and writes the keys of `SETUP.INI`), `zip.js`, `store.js`, `style.css`, `emupedia-logo.png`, `keys/` (the keyboard key drawings of How to play) and `vendor/`. `shell/native/scalers/`: the pixel-art scalers in C that are built into the module: EPX, MMPX, xBR, HQ2x and bilinear (C ports of the JavaScript in quadplay's `tools/scalepix.html`), Eagle, 2xSaI, Super 2xSaI and Super Eagle (from DOSBox's `render_templates_sai.h`) and Depixelizing Pixel Art (`depixel.c`, a port of depixel-js); `NOTICE.md` has the authors and licenses. `shell/tools/`: `scaler-test.mjs` (compares each scaler with its original), `scaler-gpu-check.js` and `scalefx-hybrid-check.js` (the shaders, in the running page), the generators of the hq tables, `hqx-compare.mjs` and `build-depixel.mjs`. |
+| `shell/tools/build-depixel.mjs`, `shell/web/depixel-worker.js` | The Depixelizing scaler's worker: `depixel.c` built alone into `wasm/build/depixel/depixel.js`, and the worker script that loads it. |
 | `serve.mjs`, `pack-web.mjs` | Local dev server; static deploy folder. |
 
 ### Time and yielding
@@ -283,7 +290,7 @@ they took on a VGA card.
   press, and the warning, kept in the settings panel too, that this browser keeps no game files or saves). What the page and the game print
   goes to the browser's console, each line starting with `[raptor]`.
 * **The bar** is one row over the bottom of the picture (*Bar position*, below, can move it to another edge), like the one of EmulatorJS (inside the frame, so it is there in fullscreen too): the
-  Emupedia logo at its left end (22 pixels, a link to the Emupedia site, with a bubble that says *Emupedia Recomp Shell 1.0*; which site, see *About Emupedia* below), then icon
+  Emupedia logo at its left end (22 pixels, a link to the Emupedia site, with a bubble that says *Emupedia Shell (EmuShell) 1.0*; which site, see *About Emupedia* below), then icon
   buttons for *Capture mouse*, *Widescreen filler* and *Shape*, then the frame rate readout (in the bar's own font), *Sound* with a volume slider
   that opens when the pointer is on it (above the button, or, with *Vertical volume slider* off, lying down at its right, growing out of the button inside the bar, which takes room while it is open; the button shows the muted icon at volume 0), the *Settings* gear and *Fullscreen*. A switch that is on is orange with a dot under its icon; a button's
   name and explanation show in a bubble above it when the pointer rests on it (one bubble style for the buttons, the logo and the rows of the settings: `.tip` sets its own font, because inside a `<button>` it
@@ -328,7 +335,7 @@ they took on a VGA card.
   taller than the picture. With the bar at a side the bubble of one of its buttons is beside it, level with it; with the bar at the top it is below it, and a row's bubble that finds no room at the sides
   goes below the panel. The text of a dropdown's own row is the start of its long description (whole sentences until there are 120 characters, 300 at most), as the choices have bubbles of their own.
   How it is made: the dropdowns and the buttons that are not on the bar stay in the page as real controls (`#settings-model`, hidden), which
-  `host.js` reads and sets as before (shortcuts, saved choices and the numpad keys are unchanged), and `web/bar.js` builds the panel from them,
+  the shell's other parts and `host.js` read and set (shortcuts, saved choices and the numpad keys among them), and `shell/web/bar.js` builds the panel from them,
   rebuilding it whenever one of them changes, so it always shows what they say; the icons are drawn in the page (no icon font or file).
 * **UI Scale** (a slider in the *User Interface* section of the settings, before *Keep game bar visible*): how large the game bar, its bubbles and the settings are, 75% to 400% in steps
   of 5; the number shows beside the slider. **Until a size is chosen it follows the window** (`autoUi` in `bar.js`): 100% at 640x400, in proportion to the smaller of the two sides, in steps of a quarter, never under
@@ -354,7 +361,7 @@ they took on a VGA card.
 * **Sliders and switches** follow the UI Scale too. The two range inputs, the UI Scale and the volume of the bar, are drawn by `style.css` (`appearance: none`, one rule for the
   WebKit and Blink pseudo-elements and one for Firefox's): a native range input keeps its own thin track and small thumb whatever the page is scaled to, so at 300% it was a hairline.
   The track is 6 `--u` and the thumb 16 `--u`; the filled part is `--p` of the input (the share of the track), which `bar.js` keeps up to date when the slider is dragged or
-  moved with the keys and when the page sets the value (it wraps the value property of those inputs: `host.js` sets the volume that way). The volume slider is vertical and opens above the sound button, while the pointer or the keyboard is on the button or on it: it is the same horizontal input turned a quarter round about its
+  moved with the keys and when the page sets the value (it wraps the value property of those inputs: the shell sets the volume that way). The volume slider is vertical and opens above the sound button, while the pointer or the keyboard is on the button or on it: it is the same horizontal input turned a quarter round about its
   left end (so a louder volume is higher), on a dark pill so that it can be seen over the picture; an invisible strip above the button bridges the gap, so that it stays open while the pointer
   crosses it, the sound button's own bubble goes above it, and while it is closed it takes no mouse events. (A screen with no hover opens it when the sound button is touched.) The rows that were On or Off in words (*Widescreen filler*, *Quick fades*, *Sub-pixel scroll*, *Keep
   the game bar visible*) are toggle switches (a track and a knob that slides, in the accent colour when on, dark with the accent knob on the row the pointer is on): the state is
@@ -370,7 +377,7 @@ they took on a VGA card.
   a `.sf2`), sorts what is in it (a saved pilot has to read as one; a file that is not one is named as "not used", never kept), lists what it will do in a confirmation (the pilots by name,
   how many settings, SETUP.INI, the SoundFont, and which edition the file came from) and then keeps it: saved games with the same number are replaced and the others stay, SETUP.INI and the
   settings become the ones in the file (a setting the file does not have goes back to its default), and the page reloads to start the game with them. The page makes and reads the ZIP itself
-  (`web/zip.js`: the writer stores the files as they are with a CRC-32 for each, and checked with Python's `zipfile` finds it sound; the reader takes stored and deflated files, with the
+  (`shell/web/zip.js`: the writer stores the files as they are with a CRC-32 for each, and checked with Python's `zipfile` finds it sound; the reader takes stored and deflated files, with the
   browser's `DecompressionStream`, from any folder inside the ZIP, and checks each CRC; checked with a deflated ZIP made by Python, a corrupt file and a file that is not a ZIP). A round trip
   (two real saves, a remapped `SETUP.INI` and eleven settings exported, everything changed, then imported) gives the saves back byte for byte, the INI and the settings as they were. Last is *Forget data* (the old button: it asks first, then deletes the game files, the saved games and the SoundFont kept in this
   browser and reloads). The game saves its pilots as `CHAR0000.FIL` to `CHAR0009.FIL` (`SOURCE/LOADSAVE.C`), each a `PLAYEROBJ` (`SOURCE/PUBLIC.H`) that
@@ -378,7 +385,7 @@ they took on a VGA card.
   `CASTLE` (`gdmodestr` in `RAP.C`) starting at the seed 25 (`SEED`). `bar.js` undoes it for the first 40 bytes only, the name (20 bytes), the callsign (12), the
   picture (4) and the money (4, a DWORD), which is all the list needs; a file that does not read as printable text is listed by its file name as
   "unreadable". Checked on two real saves of a DOS install (names, callsign and money as the game shows them). The page reads the files from the module's file
-  system (`setup-ini.js`: `saveNames`, `saveBytes`), so a pilot shows up as soon as the game has saved it.
+  system (`host.js`: `saveNames`, `saveBytes`), so a pilot shows up as soon as the game has saved it.
 * **Delta Sector** (the *Game* section of the settings, on by default; the registered game's only): the community fourth campaign of nine waves from
   [raptor-reclawed](https://github.com/Alexbeav/raptor-reclawed) (GPL-2.0, by Alexandros Mandravillis), which weaves the terrain of the three sectors into new levels.
   *How the data is made*: nothing is downloaded and nothing of the player's files is changed. When the game starts, `web/delta.js` cuts the nine maps from the player's own
@@ -430,8 +437,8 @@ they took on a VGA card.
 * **How to play** (in the first list, before *About*): not a fixed text but a picture of the controls as the game has them **now**: it reads `SETUP.INI` each time it is drawn, so a key or mouse button
   remapped under *Controls* shows at once. The steering that is in use (*Steer with*) comes first with an *in use* mark. The mouse is drawn with its three buttons coloured by what each does
   (guns orange, special weapon blue, change weapon green, mega bomb red; the same colours are the dots by the keys), with the name of the action beside each button. The keyboard shows the move
-  keys as a cluster, then the keys for the guns, the special weapon, changing it and the mega bomb, each on a key of the keyboard set of `ssf2hd` (`web/keys/*.svg`, copied from
-  `ssf2hd.git/source/ui/keyboard/SVG`): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, Backspace, the keypad, as on a real pad: the set's own `keypad-0.svg` to `keypad-9.svg` with Home, End, PgUp ... under the digit and a double wide 0, `keypad-period`, `-minus`, `-asterix` and `-slash`, and the "+" as the tall key of a real pad, `keypad-plus.svg`, which `style.css` draws two keys high (its own height is 109.2 against 53.5, so it keeps its width); nothing here is drawn or generated by this port. An earlier version of this page wrongly took the set to have no keypad keys and drew its own `NUM_*` ones, then a shortened "+"; they are gone), and the two
+  keys as a cluster, then the keys for the guns, the special weapon, changing it and the mega bomb, each on a drawing of a key (`shell/web/keys/*.svg`, from Kai Noack's [Free Keyboard Graphics and Key Icons for Screencasts](https://github.com/q2apro/keyboard-keys-speedflips) (speedflips, 2014, public domain), cut from
+  [Computer keyboard US.svg](https://commons.wikimedia.org/wiki/File:Computer_keyboard_US.svg) on Wikimedia Commons (Incnis Mrsi, after Oona Räisänen's *Computer keyboard Danish layout*), public domain): any key the game can be given has a drawing (letters, digits, function keys, arrows, Ctrl, Alt, Shift, Space, Backspace, the keypad, as on a real pad: the set's own `keypad-0.svg` to `keypad-9.svg` with Home, End, PgUp ... under the digit and a double wide 0, `keypad-period`, `-minus`, `-asterix` and `-slash`, and the "+" as the tall key of a real pad, `keypad-plus.svg`, which `style.css` draws two keys high (its own height is 109.2 against 53.5, so it keeps its width); nothing here is drawn or generated by this port. An earlier version of this page wrongly took the set to have no keypad keys and drew its own `NUM_*` ones, then a shortened "+"; they are gone), and the two
   that are two keys tall (Enter and the keypad's Enter) are drawn as text on a key of the same look. Then the number keys that choose a special weapon directly (1 to 9, 0 and -: `RAP.C` calls
   `OBJS_MakeSpecial` on them; it only works for a weapon you have), what P (pause), F1 (the game's help) and Esc (abort the mission, with a question) do, and the shortcut keys of the page
   (numpad + and - for the scaler, numpad / and * for the Scale, Num Lock for Sub-pixel scroll, numpad 0 to 3 for the renderer, Esc to let go of a captured mouse, each on the cap of its key). With *Death Ray* on (the registered game) a row for Backspace says what it does. The four buttons (guns, special, change, mega) are read by the game for the keyboard
@@ -439,14 +446,14 @@ they took on a VGA card.
 * **Remapping the keys and the mouse buttons** (the *Redefine keyboard keys* and *Redefine mouse buttons* lists of the settings' *Controls* section): the game has its own bindings, in
   `SETUP.INI` (`IPT_LoadPrefs` in `SOURCE/INPUT.C`: `[Keyboard] MoveUp, MoveDn, MoveLeft, MoveRight, Fire, FireSp, ChangeSp, MegaFire` as set 1 scancodes in
   decimal, defaults 72, 80, 75, 77, 29, 56, 57, 54; `[Mouse] Fire, FireSp, ChangeSp` as the number of the game button that the left, right and middle
-  button press: 0 guns, 1 special weapon, 2 change special weapon, 3 mega bomb), so the menus edit that file (`web/setup-ini.js`, which the page attaches
-  to the file in the module's file system and in the browser's storage). *Redefine keyboard keys* lists the eight actions with their keys; a click on one waits
+  button press: 0 guns, 1 special weapon, 2 change special weapon, 3 mega bomb), so the menus edit that file (through `shell/web/ini.js`, which reads and writes
+  the file that `host.js` keeps in the module's file system and in the browser's storage). *Redefine keyboard keys* lists the eight actions with their keys; a click on one waits
   for a key (Esc leaves it as it is; F11 and F12, which are the browser's, and keys the game has no scancode for are refused; the arrows and the keypad
   keys that share a scancode are one key to the game, as on a real keyboard), and a key that another action has changes places with it, so no key is
   bound twice. *Redefine mouse buttons* lists the three buttons, each opening the list of the four actions. *Reset the keys* and *Reset the buttons* write the game's
   defaults. The game reads the file only when it starts, so a change shows a note and a *Restart the game* row (a first click arms it and says that a mission in
   progress is lost, a second within six seconds restarts; the question is in the panel because a browser may block `confirm()`, and Delta Sector and the Taiwan edition ask the same way). While a key is waited for every key goes to the menu first, the numpad shortcuts included
-  (`bar.js` is loaded before `host.js`).
+  (the shell creates the bar before its other parts).
 * **Menu animations** (the settings panel; `style.css` and `render()` in `bar.js`): the panel grows from the gear and fades out when it closes; the rows of a list come in one after the other (staggered by their number in `--i`,
   at most ten steps), from the right when a section opens, from the left when it is left and from below when the panel opens; a row's highlight fades in, a pressed row gives a little, the arrow of a section leans into it and
   the one of the back row away, a choice's tick pops in, and a switch whose state changed is drawn as it was and then given the new state a frame later so that its knob slides (the panel redraws rows
@@ -498,17 +505,17 @@ they took on a VGA card.
     by its alpha, which DOSBox's code, made for opaque screens, has no rule for.
   - **Depixelizing on the graphics card** (with the WebGL, WebGL 2 or WebGPU renderer, either Depixelizing choice, at any Scale): the rendering stage,
     which is 85% of the time of the C code (every pixel of the result works out which of the four nearest pixels it can see past the splines
-    of its cell and blends the pixels reachable from those with Gaussian weights), is a fragment shader (`web/depixel-shaders.js`, in the same
+    of its cell and blends the pixels reachable from those with Gaussian weights), is a fragment shader (`shell/web/depixel-shaders.js`, in the same
     dialect as the scalers, with integers, arrays and loops added: GLSL ES 1.00, ES 3.00 and WGSL come from the one text). The stages before it
     (similarity graph, removing the crossings, the graph of the cells, moving the nodes) are still the C code, in the worker (or the game's
     module for the page-thread choices): `sc_depixel_graph` leaves the final similarity graph and the nodes with their corrected positions, flags and
-    neighbours in static arrays, and `web/depixel-graph.js` (the worker does the same by itself) packs them into the two float textures
+    neighbours in static arrays, and `shell/web/depixel-graph.js` (the worker does the same by itself) packs them into the two float textures
     and the byte texture the shader reads. The shader is a translation of `gauss_rasterize` and `build_cell_segments` of `depixel.c`, so it has
     depixel-js's behaviour (and not the older rendering of Kreuzer's `GaussRasterizer.frag`, which has no window of reachable pixels and no
     smoothing of the blend). Kreuzer's own graph stages (a geometry shader and transform feedback) are not ported: neither WebGL nor WebGPU has
     geometry shaders, so they would have to be rewritten as compute or fragment passes; the C code's 17 ms (a game picture, packing
     included) is what is left on the CPU.
-    - **Accuracy**: `tools/scaler-gpu-check.js`, `__depixelCheck('webgl2')` in the running page, compares it with the whole C version on game frames, blocks, a
+    - **Accuracy**: `shell/tools/scaler-gpu-check.js`, `__depixelCheck('webgl2')` in the running page, compares it with the whole C version on game frames, blocks, a
       picture with transparent blocks and noise: 0.02% to 0.05% of the pixels differ (about 120 to 260 of 512,000 at 2x on game frames, 650 of
       3 million at 4x), a few of them by a lot (a different decision at an exact tie of a line and a spline, with the card's floats instead of the C code's
       doubles), the same in WebGL, WebGL 2 and WebGPU.
@@ -527,8 +534,8 @@ they took on a VGA card.
     inventing colours. This is the gist's shader for a 2x result (the result pixels at 0.25 and 0.75 of their pixel) with its
     defaults: slopes and cleanup on, white as the colour of the highest priority, a similar colour threshold of 0 (only the same
     colours are similar), a line width of 1 (none of them is a control here). The C port (`scalers.c`, in float arithmetic) is
-    **identical to cleanEdge's own shader** (run unchanged in WebGL2 by `tools/scaler-gpu-check.js` from the copy in
-    `tools/cleanedge-original.glsl`) on 6 game frames, blocks, a picture with transparent blocks, half-transparent noise and noise: 0 pixels
+    **identical to cleanEdge's own shader** (run unchanged in WebGL2 by `shell/tools/scaler-gpu-check.js` from the copy in
+    `shell/tools/cleanedge-original.glsl`) on 6 game frames, blocks, a picture with transparent blocks, half-transparent noise and noise: 0 pixels
     differ in 2,816,000 (11 pictures). It is much the slowest of the CPU scalers: about 52 to 60 ms for a picture in Node, 66 ms in the
     browser's saturating loop, so on Canvas 2D it holds the game back (15 steps a second, 11 pictures a second in a demo mission;
     xBR, the next slowest, does not); with the WebGL, WebGL 2 or WebGPU renderer it is a shader and the game keeps its speed (see the benchmark).
@@ -544,7 +551,7 @@ they took on a VGA card.
     in 2% to 8% of the pixels of a busy game picture (by up to 41 levels); with it a tie is a tie on every card and the two differ in at
     most 8 of 256,000 pixels (by 1). WebGL and WebGL 2 are identical.
   - **Super-xBR** (Hyllian, MIT, 2015; the passes of libretro's `super-xbr`, `Super-xBR` and `Super-xBR, smoother` in the dropdown): a
-    multi-pass scaler (`web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
+    multi-pass scaler (`shell/web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
     weights and the strength of the edge, pass 1 does the same on the diamond around the remaining two pixels of every 2x2, and in
     the smoother form (the preset `super-xbr-3p-smoother`) a third pass filters the 2x result again, which also moves the picture
     half a pixel back (the 2-pass form leaves it half a pixel of the 2x result up and left, as the original preset does). The passes are
@@ -555,21 +562,21 @@ they took on a VGA card.
   - **HQ3x and HQ4x** (Maxim Stepin's hqx, LGPL; the cases come from `js-hqx`, a JavaScript port of hqx's own C code): the same method as HQ2x,
     with a table of 256 patterns for each size: the 8 neighbours that differ from the pixel (by the YUV test of hqx) make the pattern, and the
     pattern says how each of the 9 (or 16) pixels of the result is mixed from the 3x3 pixels around the source pixel (the pixel itself, or a weighted
-    mix of two or three of them; ten weightings in all). `tools/gen-hqx.mjs` reads the cases from `js-hqx` and writes both versions: the switches
-    of the C code (`hq3x_cases.inc`, `hq4x_cases.inc`) and the tables of the shaders (`web/hqx-table.js`, 18 and 32 rows of 256 cases, like
+    mix of two or three of them; ten weightings in all). `shell/tools/gen-hqx.mjs` reads the cases from `js-hqx` and writes both versions: the switches
+    of the C code (`hq3x_cases.inc`, `hq4x_cases.inc`) and the tables of the shaders (`shell/web/hqx-table.js`, 18 and 32 rows of 256 cases, like
     `hq2x-table.js`). The mixes and the colour test are those of the HQ2x port, so a picture with transparency is treated as HQ2x treats it (the alpha
     byte goes through the same signed shifts, and a different alpha counts as a different colour); `js-hqx` itself takes the alpha of one pixel, so
     it is only compared on opaque pictures. Checked (with the red and blue of the pictures exchanged for the JavaScript, which reads them the other way round): the C versions give the same pixels as `js-hqx` on all 55 opaque test pictures (the game's
-    frames, noise, drawn and gradient pictures, odd sizes down to 1x1) and an incremental run equals a full one (`tools/scaler-test.mjs`, 1355 checks
+    frames, noise, drawn and gradient pictures, odd sizes down to 1x1) and an incremental run equals a full one (`shell/tools/scaler-test.mjs`, 1355 checks
     in all); the shaders give the same pixels as the C versions on game frames, blocks, a picture with transparent blocks, random half-transparent
     pixels and noise in WebGL, WebGL 2 and WebGPU, with no differing pixel except next to some grey pixels (see the end of the paragraph on hqx 1.0) (`__gpuCheck`). On the 2D canvas the C versions make the
     picture (about 5 ms for HQ3x and 7 ms for HQ4x under Node, against 5 ms for HQ2x).
-    **Compared with hqx 1.0 itself** (`tools/hqx-compare.mjs` with `tools/hqx-ref.c`; the tool builds the library's `hq2x.c`, `hq3x.c` and `hq4x.c`, which are not in this
+    **Compared with hqx 1.0 itself** (`shell/tools/hqx-compare.mjs` with `shell/tools/hqx-ref.c`; the tool builds the library's `hq2x.c`, `hq3x.c` and `hq4x.c`, which are not in this
     repository: the DotEmu 2010 Edition of Raptor ships them as `hqx-1.0.zip` beside its `hqx.dll`): the library and these ports are the same algorithm, and since 2 December 2026
     **the same pixels**: on 51 pictures the game drew, 0 output pixels differ, for HQ2x, HQ3x and HQ4x. Until then 0.47% (HQ2x), 0.32% (HQ3x) and 0.45% (HQ4x) of them did, along the steps
     of warm gradients (explosions, terrain), where the library blends and the ports kept a hard step. The cause was the colour test: it read the red from bits 16 to 23 of a pixel, as the
     JavaScript it was ported from does (scalepix's hq2x and js-hqx both), while the page's pixels are `0xAABBGGRR`, so the test saw red as blue. `ycolor` in `scalers.c` and `hqyuv` in
-    `scaler-shaders.js` now read the red from bits 0 to 7; `tools/scaler-test.mjs` gives its JavaScript references the pictures with the red and blue exchanged (and exchanges their results back),
+    `scaler-shaders.js` now read the red from bits 0 to 7; `shell/tools/scaler-test.mjs` gives its JavaScript references the pictures with the red and blue exchanged (and exchanges their results back),
     so the C versions are still compared with them on every picture. What the library does differently and which makes no difference to these pictures:
     its table has 0 for pure white (its loop stops one colour short: a random test picture with white and near-white in it differs in 2.5% of its pixels), it truncates u and v before
     adding 128 (207 of the pictures' 242 colours get a value one apart; no output pixel changes) and its sums are made in x87 registers (no difference against double). It needs a table of
@@ -581,7 +588,7 @@ they took on a VGA card.
     exact value (81 gives 80, 162 gives 161, 195 gives 194: the weights 0.299, 0.587 and 0.114 as doubles add up to a hair under 1), while the shaders work in whole numbers, `(299 r + 587 g + 114 b) / 1000`.
     A one is enough to change the test only when the y of two colours is 48 or 49 apart. On the 51 pictures of `hqx-compare.mjs` the two ways, and the library, give exactly the same pixels (`exact` there is the
     whole-number way); the live frames of the check found a few places where they do not. Nothing was changed for it.
-    **Speed** (a one-off benchmark beside `tools/hqx-compare.mjs`; best of seven rounds, one 320x200 game picture, wasm under Node): the library took 2.3, 2.5 and 3.3 ms for HQ2x, HQ3x and HQ4x and these
+    **Speed** (a one-off benchmark beside `shell/tools/hqx-compare.mjs`; best of seven rounds, one 320x200 game picture, wasm under Node): the library took 2.3, 2.5 and 3.3 ms for HQ2x, HQ3x and HQ4x and these
     ports 4.8, 5.2 and 6.1 ms (0.5 ms of that is the call itself: copying the picture into its padded copy and the like, which the library's figures do not have). The time went to two places: the colour test looked the YUV of both
     colours up again every time it was asked (up to ten times for a pixel), and half of the rest was the mixing of colours (four, nine or sixteen mixes a pixel, each with its alpha part pasted in, where the library's have none).
     Now `hq_prepare` works out the YUV of every pixel of the picture once (a run of one colour costs a comparison), the cases use it through the `diff` macro of `hq_run.inc` (which finds the place of a pixel's YUV from the
@@ -595,8 +602,8 @@ they took on a VGA card.
   - **Scale3x (AdvMAME3x)** (Andrea Mazzoleni's Scale2x project; the rules are those of libretro's `scalenx/shaders/scale3x.cg`, "License: GNU-GPL", like this port): each pixel becomes
     3x3: unless the pixels above and below it differ and the ones left and right of it differ (no edge through it), its corners and the middles of its sides take the colour of a neighbour
     where two neighbours make an edge that the pixel does not continue, so diagonals become clean steps and only colours of the picture are used. It makes **3x**, and **6x** by doubling every pixel of that
-    (`double2`, as HQ3x). It is in the C scalers (`run_scale3x`, number 22 of the scaler enum: 17 to 21 belong to the shader-only scalers of `host.js`) and a shader (`SCALERS.scale3x`), so the 2D canvas
-    has it too, at 3x and 6x (on the 2D canvas the 6x is the 3x result drawn twice as large, see the scales below). `tools/scaler-test.mjs` compares the C version with the rules as the Scale2x project publishes them (every condition written out, not factored as the Cg does) on whole 32-bit
+    (`double2`, as HQ3x). It is in the C scalers (`run_scale3x`, number 22 of the scaler enum: 17 to 21 belong to the shader-only scalers of `video.js`) and a shader (`SCALERS.scale3x`), so the 2D canvas
+    has it too, at 3x and 6x (on the 2D canvas the 6x is the 3x result drawn twice as large, see the scales below). `shell/tools/scaler-test.mjs` compares the C version with the rules as the Scale2x project publishes them (every condition written out, not factored as the Cg does) on whole 32-bit
     pixels: 61 of 61 pictures identical, with alpha; `__gpuCheck` finds no differing pixel between the shader and the C version in WebGL, WebGL 2 and WebGPU on game frames, blocks, transparent blocks,
     half-transparent pixels and noise. About 0.8 ms a picture on the CPU under Node.
   - **ScaleFX-Hybrid** (Sp00kyFox, MIT: the preset `scalefx-hybrid.cgp` and the pass `scalefx-pass4-hybrid.cg` of libretro's common-shaders): ScaleFX with the reverse antialiasing of the
@@ -606,7 +613,7 @@ they took on a VGA card.
     ScaleFX's clean slopes, and gradients and curved shading stay smooth instead of turning into blocks, so it makes new colours (ScaleFX does not). 3x, and 6x by doubling, like ScaleFX; it
     needs float render targets too. Two differences from the original: taps outside the picture are the nearest edge pixel (as everywhere in `scaler-passes.js`), and the filter only runs where all nine
     pixels it reads are opaque (beside transparency the sub-pixel shows the pixel itself, as in ScaleFX, so no translucent fringe comes of it; the game's pictures only have alpha 0 or 1).
-    Checked by `tools/scalefx-hybrid-check.js` (load it into the running page, call `__hybridCheck()`): it runs passes 0 to 3, then the last pass of the port and the original Cg pass translated line by
+    Checked by `shell/tools/scalefx-hybrid-check.js` (load it into the running page, call `__hybridCheck()`): it runs passes 0 to 3, then the last pass of the port and the original Cg pass translated line by
     line to GLSL ES 3.00 on the same textures: blocks, a gradient with shapes and the transparent-block picture give **identical pixels**, and game frames and noise differ in a few pixels
     (33 of 1.7 million, 0.002%, on three game frames; 287 of 576000, 0.05%, on random noise), always by one level of 255 in one channel, where the result lies exactly between two levels and the last bit of
     the float decides; the picture with transparency has no translucent pixel in the result. WebGL, WebGL 2 and WebGPU give the same pixels as each other (0 differing, at 3x and 6x, on a game frame and a gradient).
@@ -616,7 +623,7 @@ they took on a VGA card.
     follows long slopes. It makes **3x**, and **6x** by giving every pixel of that result twice the width and height (a sixth pass, nearest: ScaleFX has
     no finer grid than 3x3 sub-pixels, so 6x is the same picture and the same colours on a texture twice as large; the Scale dropdown has 3x and 6x for it).
     Its first two passes draw into float textures (`float: true` in
-    `web/scaler-passes.js`; the metric must not be quantized), so it needs float render targets: WebGL 2 with `EXT_color_buffer_float`, WebGL with
+    `shell/web/scaler-passes.js`; the metric must not be quantized), so it needs float render targets: WebGL 2 with `EXT_color_buffer_float`, WebGL with
     `OES_texture_float` and `WEBGL_color_buffer_float`, WebGPU's `rgba32float`; a renderer that lacks them greys it out (all three have them on the
     test machine; the missing-extension path was not run). The passes are ported line by line (default parameters: SFX_CLR 0.50, SFX_SAA 1.00,
     SFX_SCN 1.0); the dialect has no boolean vectors, so those are floats of 0 or 1. Checked against the five Cg passes of the original translated to
@@ -635,7 +642,7 @@ they took on a VGA card.
     removing the ones that cross by the heuristics of the paper: curves, islands, sparse pixels),
     draws the borders between the regions as splines whose points are moved to make them as
     smooth as possible, and renders the regions with a Gaussian weighting at the size asked for.
-    `platform/scalers/depixel.c` follows Jimb Esser's JavaScript, depixel-js (itself Felix Kreuzer's
+    `shell/native/scalers/depixel.c` follows Jimb Esser's JavaScript, depixel-js (itself Felix Kreuzer's
     GPU version of the paper's algorithm), and gave the same pixels as it on 46 pictures at 2x and 9
     each at 1x, 3x and 4x. A Scale of 4x is the same algorithm drawn four times as large per side:
     smoother curves, for twice the work. **It is slow**: about 90 to 160 ms for a 320x200 picture at 2x
@@ -643,8 +650,8 @@ they took on a VGA card.
     There is no incremental path as for the others, because where it joins pixels depends on curves of any
     length: a changed place cannot be redone alone, so a picture is made as a whole or, when it is the
     same as the last one, not at all.
-  - **The depixelizer runs in a Web Worker** (`web/depixel-worker.js`, with `depixel.c` built on its
-    own into `depixel.js` by `node wasm/build-depixel.mjs`: one file, the wasm inside). On the page's
+  - **The depixelizer runs in a Web Worker** (`shell/web/depixel-worker.js`, with `depixel.c` built on its
+    own into `depixel.js` by `node wasm/shell/tools/build-depixel.mjs --out=wasm/build/depixel`: one file, the wasm inside). On the page's
     own thread a picture would stall the game: in the game's demo mission in Chromium under test
     automation that gave 3 pictures a second at 2x with the game at 7 steps a second instead of 23
     (and 1 to 2, with 2 to 5 steps, at 4x). In the worker the page hands over the newest picture of
@@ -679,9 +686,9 @@ they took on a VGA card.
     game's steps dip for a few seconds once in every two minutes or so (14, 10, 10, 5, 6 a second) in
     any mode, Sharp scaling included: that is the demo itself, not the scaler. Not measured: other
     machines, other browsers (the worker should help the same way anywhere a worker runs), a whole mission.
-  - The scalers are C in the module (`platform/scalers/scalers.c`), not JavaScript, because
+  - The scalers are C in the module (`shell/native/scalers/scalers.c`), not JavaScript, because
     they run for every picture at the display rate. Each is meant to give the very same
-    pixels as the JavaScript it comes from, and `node wasm/tools/scaler-test.mjs` checks
+    pixels as the JavaScript it comes from, and `node wasm/shell/tools/scaler-test.mjs` checks
     that: all of them were identical on 61 pictures (random pictures of few colours at odd
     sizes, drawn ones with transparency and half-transparent pixels, and 14 frames of the
     game's own demo missions). The information bar of the sub-pixel scroll goes through the
@@ -767,17 +774,17 @@ they took on a VGA card.
     (`gl-renderer.js` for WebGL and WebGL 2, `gpu-renderer.js` for WebGPU, loaded when chosen). They are meant to look
     the same as Canvas 2D, and they do: the frame of every renderer for Sharp scaling, EPX, HQ2x and Super 2xSaI, with
     and without CRT scanlines, is pixel for pixel the same as the 2D canvas's (the menu screen, read back and compared).
-  - `host.js` works out what a frame is, as a list of draws (the picture, the playfield again lower by the sub-pixel scroll, the
+  - `video.js` works out what a frame is, as a list of draws (the picture, the playfield again lower by the sub-pixel scroll, the
     CRT scanlines as black with the alpha of the row, the information bar), the same for all three; a renderer
     only carries the list out. The palette is still turned into colours in JavaScript (about 0.2 ms a picture). The
     Frame rate, Sub-pixel scroll, Widescreen filler, Scanlines (all of them) and Shape settings work as before, and so does
     Depixelizing (its worker's, or the page thread's, result goes to the card as a texture).
-  - **The scalers as shaders** (`web/scaler-shaders.js`, and `web/scaler-passes.js` for the ones of several passes): the twelve scalers of the C module except
+  - **The scalers as shaders** (`shell/web/scaler-shaders.js`, and `shell/web/scaler-passes.js` for the ones of several passes): the twelve scalers of the C module except
     Depixelizing, and xBRZ, which has no C version, are written once in a small
     dialect of GLSL (floats, vectors and booleans, braces everywhere, no integers) and turned into GLSL ES 1.00 (WebGL), ES 3.00
     (WebGL 2) and WGSL (WebGPU) by a few rewriting rules; a shader makes one pixel of the 2x result from the neighbours it reads.
-    HQ2x's 256 cases are a table (`hq2x-table.js`, which `tools/gen-hq2x-table.mjs` makes from `hq2x_cases.inc`). The
-    C scalers are the reference: `tools/scaler-gpu-check.js` (load it into the running page, call `__gpuCheck('webgl2')`) runs both on
+    HQ2x's 256 cases are a table (`hq2x-table.js`, which `shell/tools/gen-hq2x-table.mjs` makes from `hq2x_cases.inc`). The
+    C scalers are the reference: `shell/tools/scaler-gpu-check.js` (load it into the running page, call `__gpuCheck('webgl2')`) runs both on
     game frames and on random pictures and counts the pixels that differ (`__scaleCheck('webgl2')` does it for the scales above 2x: a 4x or 8x result must be what
     the 2x shader makes of the result before it, and cleanEdge is compared with its own shader at that factor). Result on this machine (Chrome 158, NVIDIA
     Quadro K5100M; 6 game frames, blocks, a picture with transparent blocks like the information bar, random half-transparent
@@ -897,7 +904,7 @@ they took on a VGA card.
   or when the game stops ticking, the page shows the screen as it is.
   - **A phone or a tablet that cannot keep up** (a finger as its main pointer) falls back to *EPX* at
     2x and *Smooth 60 fps*: during a mission, after its first two seconds, four seconds in a row under
-    85% of the screen's rate (60 at least) are enough (`judgeSpeed` in `host.js`). Only the settings the player has not chosen
+    85% of the screen's rate (60 at least) are enough (`judgeSpeed` in `video.js`). Only the settings the player has not chosen
     change, a message says so, and it is kept for the next visit (`raptor.lowpower`).
   - The hooks (`patches.mjs`, "frame interpolation"): the drawing routines record themselves
     and still draw, so the real picture is unchanged, twelve places tag their objects, and `RAP.C`
