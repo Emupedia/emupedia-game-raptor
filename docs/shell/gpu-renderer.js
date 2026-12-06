@@ -2,7 +2,8 @@
 // 640x400 texture, carry out the list of draws that host.js built for the frame), with WGSL shaders (the scalers are written once in
 // scaler-shaders.js and translated) and the WebGPU API.  Loaded only when the dropdown asks for WebGPU.
 
-import { wgslModule, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
+import { LQ_TABLES } from './lq-table.js';
+import { wgslModule, SCALER_NAMES, ANY_SCALE, HQ_TABLE_OF, OPTION_SCALERS, optionVectors, optionsKey, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
 import { passDefinition, passNameFor, levelName, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
@@ -73,7 +74,8 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
   let srcDirty = true, hudDirty = true, hudPresent = false;
   let scaledAlgo = '', scaledHudAlgo = '';                      // which scaler (at which scale: 'xbr@2') made what scaledSrc / scaledHud hold
   const hqTex = {};                                            // the tables of the cases of hq2x, hq3x and hq4x (HQ_ROWS rows of 256 cases)
-  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE]]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
+  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE], ...LQ_TABLES]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
+  for (const [name, of] of Object.entries(HQ_TABLE_OF)) hqTex[name] = hqTex[of];          // (the Smart ones read the table of the plain ones)
 
   // ---- scaler pipelines ----
   const scalerPipelines = new Map();
@@ -88,7 +90,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
         fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
         primitive: { topology: 'triangle-list' },
       });
-      sp = { pipeline, groups: new WeakMap() };
+      sp = { pipeline, groups: new WeakMap(), opt: OPTION_SCALERS.has(name) ? device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) : null };
       scalerPipelines.set(key, sp);
     }
     return sp;
@@ -98,6 +100,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     if (!bg) {
       const entries = [{ binding: 0, resource: from.t.createView() }];
       if (hqTex[name]) entries.push({ binding: 1, resource: hqTex[name].t.createView() });
+      if (sp.opt) entries.push({ binding: 2, resource: { buffer: sp.opt } });
       bg = device.createBindGroup({ layout: sp.pipeline.getBindGroupLayout(0), entries });
       sp.groups.set(from, bg);
     }
@@ -162,6 +165,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     const sname = levelName(name, level);                              // (the second run of hq3x or hq4x doubles the pixels of the first)
     const to = scaledTex(slot, from.w * K, from.h * K);
     const sp = scalerPipeline(sname, K);
+    if (sp.opt) { const [a, b] = optionVectors(sname); device.queue.writeBuffer(sp.opt, 0, new Float32Array([...a, ...b])); }
     const pass = encoder.beginRenderPass({
       colorAttachments: [{ view: to.t.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
     });
@@ -320,7 +324,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     }
     return p;
   };
-  const effectUbuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const effectUbuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const effectGroups = new WeakMap();                           // the texture of the frame -> its bind group
   let composed = null;
   function ensureComposed(w, h) {
@@ -347,7 +351,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     const tw = eff ? eff.ow : cw, th = eff ? eff.oh : ch;
     if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
     const encoder = device.createCommandEncoder();
-    const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}` : '';
+    const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}${optionsKey(algo)}` : '';
     if (algo) {
       if (srcDirty || scaledAlgo !== akey) { scaledSrc = encodeScaler(encoder, algo, src, 'src', frame.scale); scaledAlgo = akey; srcDirty = false; }
       if (hudPresent && (hudDirty || scaledHudAlgo !== akey)) { scaledHud = encodeScaler(encoder, algo, hud, 'hud', frame.scale); scaledHudAlgo = akey; hudDirty = false; }
@@ -388,7 +392,7 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     });
     pass.end();
     if (eff) {
-      device.queue.writeBuffer(effectUbuf, 0, new Float32Array([eff.ow, eff.oh, eff.lw, eff.lh]));
+      device.queue.writeBuffer(effectUbuf, 0, new Float32Array([eff.ow, eff.oh, eff.lw, eff.lh, eff.avg ? 1 : 0, 0, 0, 0]));
       const second = encoder.beginRenderPass({
         colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       });

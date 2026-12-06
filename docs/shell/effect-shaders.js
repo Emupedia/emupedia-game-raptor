@@ -19,7 +19,7 @@
 
 import { toWGSL } from './scaler-shaders.js';
 
-export const EFFECT_NAMES = ['crt', 'flatcrt', 'lcd', 'monolcd'];
+export const EFFECT_NAMES = ['crt', 'flatcrt', 'lcd', 'monolcd', 'zfast', 'dotmask', 'phosphor', 'tv', 'tvzero', 'bevel', 'retro', 'bead', 'rgbprinter', 'neon', 'emboss', 'kuwahara', 'grayscale', 'gbgreen', 'sgbgreen'];
 /** The effects that need the derivatives of the card (fwidth): WebGL 1 has them only with an extension. */
 export const EFFECT_DERIVATIVES = new Set(['crt']);
 
@@ -266,6 +266,255 @@ vec4 effect(vec2 position) {
 }
 `;
 
+// ---- more effects: the screen looks of libretro's shaders and of PixelFilterJS (https://github.com/daelsepara/PixelFilterJS, MIT) -----------------------------------------------
+// These work in the colours of the screen as they are (the gamma of the picture), the way those shaders do, not in linear light as SameBoy's: fetchG, relG and cellAtG
+// give the cell's colour as it is, 0..1, and gout() turns a colour of the screen into what an effect returns (the page raises it to the power of 1 / 2.2 again).
+const G_HELP = `
+vec4 gout(vec3 g) { return vec4(pow(clamp(g, vec3(0.0), vec3(1.0)), vec3(2.2)), 1.0); }
+float lumInt(vec3 g) { return floor(dot(g * 255.0, vec3(0.299, 0.587, 0.114))); }
+vec3 bilinG(vec2 position) {
+  vec2 pixel = position * uLogical - vec2(0.5);
+  vec2 lo = floor(pixel);
+  vec2 t = pixel - lo;
+  vec3 a = fetchG(lo).rgb;
+  vec3 b = fetchG(lo + vec2(1.0, 0.0)).rgb;
+  vec3 c = fetchG(lo + vec2(0.0, 1.0)).rgb;
+  vec3 d = fetchG(lo + vec2(1.0, 1.0)).rgb;
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+}
+`;
+
+// Dot mask: the VGA-style shadow mask of cgwg's CRT shader and Timothy Lottes' (libretro crt/shaders/dotmask.glsl, "License: GPL", the style it has by default): every
+// screen pixel is red, green or blue (1.5 of it, the other two 0.5), in a pattern that shifts three places on every row.  By the pixels of the screen, not of the picture.
+EFFECTS.dotmask = `
+vec4 effect(vec2 position) {
+  vec2 frag = vec2(position.x * uOut.x, (1.0 - position.y) * uOut.y);
+  vec2 pos = floor(1.000001 * frag + vec2(0.5));
+  vec3 mask = vec3(0.5);
+  float x = fract((pos.x + pos.y * 3.0) / 6.0);
+  if (x < 0.3333) {
+    mask.x = 1.5;
+  } else if (x < 0.6666) {
+    mask.y = 1.5;
+  } else {
+    mask.z = 1.5;
+  }
+  return vec4(cellAt(position).rgb * mask, 1.0);
+}
+`;
+
+// zfast CRT by Greg Hogan (2017; GPL 2 or later; libretro crt/shaders/zfast_crt.glsl), with its own defaults: the picture is enlarged with a sharpened bilinear (after Inigo
+// Quilez), scanlines that are darker for dark pixels and thinner for bright ones, and a mask of every other screen column.
+EFFECTS.zfast = `${G_HELP}
+vec4 effect(vec2 position) {
+  vec2 p = position * uLogical;
+  vec2 i = floor(p) + vec2(0.5);
+  vec2 f = p - i;
+  vec2 q = (i + 4.0 * f * f * f) / uLogical;
+  q.x = mix(q.x, position.x, 0.45);
+  float Y = f.y * f.y;
+  float YY = Y * Y;
+  float whichmask = floor(position.x * uOut.x) * -0.5;
+  float mask = 1.0;
+  if (fract(whichmask) < 0.5) { mask = 1.0 - 0.25; }
+  vec3 colour = bilinG(q);
+  float scanLineWeight = 1.25 - 5.0 * (Y - 2.05 * YY);
+  float scanLineWeightB = 1.0 - 10.0 * (YY - 2.8 * YY * Y);
+  float maskFade = 0.3333 * 0.8;
+  return gout(colour * mix(scanLineWeight * mask, scanLineWeightB, dot(colour, vec3(maskFade))));
+}
+`;
+
+// Bevel by Hyllian (2011-2014; GPL 2 or later; libretro handheld/shaders/bevel.glsl): every pixel of the picture is a cell that is lighter at its top left corner and darker at
+// its bottom right, as a bevelled tile, more for the dark colours.
+EFFECTS.bevel = `
+vec4 effect(vec2 position) {
+  vec2 pos = fract(position * uLogical);
+  vec3 color = pow(cellAtG(position).rgb, vec3(2.4));
+  float r = sqrt(dot(pos, vec2(1.0)));
+  vec3 delta = mix(vec3(0.2), vec3(0.8), color);
+  color = clamp(color + delta * (1.0 - r), vec3(0.0), vec3(1.0));
+  return vec4(color, 1.0);
+}
+`;
+
+// Retro by Hyllian (2013, "a re-implementation from the original made by Hyllian and DOLLS"; GPL 2 or later; libretro handheld/shaders/retro-v2.glsl): the pixels of the picture
+// are bright tiles (brighter to the bottom right) with a dark gap, 0.84 of the cell, to the right and below.
+EFFECTS.retro = `
+vec4 effect(vec2 position) {
+  vec3 E = pow(cellAtG(position).rgb, vec3(2.4));
+  vec2 fp = fract(position * uLogical);
+  vec2 ps = uLogical / uOut;
+  vec2 f = clamp(clamp(fp + 0.5 * ps, vec2(0.0), vec2(1.0)) - vec2(0.84), vec2(0.0), ps) / ps;
+  float maxCoord = max(f.x, f.y);
+  return vec4(mix(E * (1.04 + fp.x * fp.y), E * 0.36, maxCoord), 1.0);
+}
+`;
+
+// Neon by Themaister (public domain; libretro neon/shaders/neon-variation-1.cg): the edges of the picture glow, in the colour of what is on both sides
+EFFECTS.neon = `${G_HELP}
+vec4 effect(vec2 position) {
+  vec2 d = vec2(0.5) / uLogical;
+  vec3 c00 = cellAtG(position + vec2(-d.x, -d.y)).rgb;
+  vec3 c01 = cellAtG(position + vec2(-d.x, 0.0)).rgb;
+  vec3 c02 = cellAtG(position + vec2(-d.x, d.y)).rgb;
+  vec3 c10 = cellAtG(position + vec2(0.0, -d.y)).rgb;
+  vec3 c12 = cellAtG(position + vec2(0.0, d.y)).rgb;
+  vec3 c20 = cellAtG(position + vec2(d.x, -d.y)).rgb;
+  vec3 c21 = cellAtG(position + vec2(d.x, 0.0)).rgb;
+  vec3 c22 = cellAtG(position + vec2(d.x, d.y)).rgb;
+  float fx = fract(position.x * uLogical.x + 0.5);
+  float fy = fract(position.y * uLogical.y + 0.5);
+  vec3 first = mix(c00, c20, fx);
+  vec3 second = mix(c02, c22, fx);
+  vec3 midHoriz = mix(c01, c21, fx);
+  vec3 midVert = mix(c10, c12, fy);
+  vec3 res = mix(first, second, fy);
+  return gout(0.28 * (res + midHoriz + midVert) + 4.7 * abs(res - mix(midHoriz, midVert, 0.5)));
+}
+`;
+
+// Phosphor by Themaister (an "inaccurate" one; public domain; libretro crt/shaders/phosphor.cg): every pixel of the picture is three phosphor stripes, each lit by the pixel and
+// the two to its left (smeared to the right), brighter at the top of the row than the bottom
+EFFECTS.phosphor = `${G_HELP}
+vec3 toFocus(float pixel) {
+  float px = pixel + 3.0;
+  px = px - 3.0 * floor(px / 3.0);
+  if (px >= 2.0) { return vec3(px - 2.0, 0.0, 3.0 - px); }
+  if (px >= 1.0) { return vec3(0.0, 2.0 - px, px - 1.0); }
+  return vec3(1.0 - px, px, 0.0);
+}
+vec4 effect(vec2 position) {
+  vec2 index = position * uLogical;
+  float intensity = exp(-0.2 * fract(index.y));
+  vec2 one = vec2(1.0 / (3.0 * uLogical.x), 0.0);
+  vec3 color = pow(cellAtG(position).rgb, vec3(2.4));
+  vec3 colorPrev = pow(cellAtG(position - one).rgb, vec3(2.4));
+  vec3 colorPrevPrev = pow(cellAtG(position - 2.0 * one).rgb, vec3(2.4));
+  float pixelX = 3.0 * index.x;
+  vec3 result = 0.8 * color * toFocus(pixelX) + 0.6 * colorPrev * toFocus(pixelX - 1.0) + 0.3 * colorPrevPrev * toFocus(pixelX - 2.0);
+  result = 2.3 * pow(result, vec3(1.4)) * vec3(1.45);
+  return vec4(clamp(intensity * result, vec3(0.0), vec3(1.0)), 1.0);
+}
+`;
+
+// Bead by Themaister (libretro retro/shaders/bead.cg), as PixelFilterJS has it: every pixel of the picture is a round bead, full in a ring between 0.2 and 0.35 of the cell from
+// its middle, falling off exponentially inside and outside
+EFFECTS.bead = `${G_HELP}
+vec4 effect(vec2 position) {
+  float delta = distance(fract(position * uLogical), vec2(0.5));
+  float f = 1.0;
+  if (delta >= 0.35) {
+    f = exp(-6.0 * (delta - 0.35));
+  } else if (delta <= 0.2) {
+    f = exp(-6.0 * (0.2 - delta));
+  }
+  return gout(cellAtG(position).rgb * f);
+}
+`;
+
+// TV and TV (interlaced), of PixelFilterJS: the rows of the picture darken in four steps (the colour times 1, 5/8, 5/16, 5/32): TV the four rows inside every pixel of the picture,
+// TV (interlaced) the rows of the picture itself, one in four bright
+const TV_ROWS = `
+vec4 tvRow(float row) {
+  float k = 1.0;
+  if (row > 2.5) { k = 5.0 / 32.0; } else if (row > 1.5) { k = 5.0 / 16.0; } else if (row > 0.5) { k = 5.0 / 8.0; }
+  return vec4(k);
+}
+`;
+EFFECTS.tv = `${G_HELP}${TV_ROWS}
+vec4 effect(vec2 position) {
+  float row = floor(fract(position.y * uLogical.y) * 4.0);
+  vec3 b = floor(cellAtG(position).rgb * 255.0 + vec3(0.5));
+  return gout(floor(b * tvRow(row).rgb) / 255.0);
+}
+`;
+EFFECTS.tvzero = `${G_HELP}${TV_ROWS}
+vec4 effect(vec2 position) {
+  float line = floor(position.y * uLogical.y);
+  float row = line - 4.0 * floor(line / 4.0);
+  vec3 b = floor(cellAtG(position).rgb * 255.0 + vec3(0.5));
+  return gout(floor(b * tvRow(row).rgb) / 255.0);
+}
+`;
+
+// Dot-matrix printer of PixelFilterJS (its RGB): each pixel of the picture is four dots, top left the whole colour, top right only its green, bottom left only its blue, bottom
+// right only its red
+EFFECTS.rgbprinter = `${G_HELP}
+vec4 effect(vec2 position) {
+  vec2 q = floor(fract(position * uLogical) * 2.0);
+  vec3 c = cellAtG(position).rgb;
+  if (q.y < 0.5) {
+    if (q.x > 0.5) { return gout(vec3(0.0, c.y, 0.0)); }
+    return gout(c);
+  }
+  if (q.x < 0.5) { return gout(vec3(0.0, 0.0, c.z)); }
+  return gout(vec3(c.x, 0.0, 0.0));
+}
+`;
+
+// Emboss (PixelFilterJS): the grey of the difference between the picture a screen pixel down and to the right and a screen pixel up and to the left, around the middle grey: lit
+// edges only where two pixels of the picture meet
+EFFECTS.emboss = `${G_HELP}
+vec4 effect(vec2 position) {
+  vec2 d = vec2(1.0) / uOut;
+  vec3 col = vec3(0.5) - 2.0 * cellAtG(position - d).rgb + 2.0 * cellAtG(position + d).rgb;
+  float g = (col.x + col.y + col.z) / 3.0;
+  return gout(vec3(g));
+}
+`;
+
+// Kuwahara (PixelFilterJS, its smallest window, 3): the brightness of a pixel is the mean of that of the 2x2 pixels around it that vary least (of the four 2x2 squares that hold
+// the pixel), the colour is the pixel's own: flat, painted areas with the edges kept.  PixelFilterJS turns brightness and colour back to red with 1.042 for 1.402 of the standard
+// (a slip that dulls the reds); the standard here.
+EFFECTS.kuwahara = `${G_HELP}
+float lumAt(vec2 cell) { return lumInt(fetchG(cell).rgb); }
+vec2 kuwahara(vec2 start) {
+  float a = lumAt(start);
+  float b = lumAt(start + vec2(1.0, 0.0));
+  float c = lumAt(start + vec2(0.0, 1.0));
+  float d = lumAt(start + vec2(1.0, 1.0));
+  float sum = a + b + c + d;
+  float mean = sum / 4.0;
+  return vec2(mean, a * a + b * b + c * c + d * d - sum * mean);
+}
+vec4 effect(vec2 position) {
+  vec2 cell = floor(position * uLogical);
+  vec2 best = kuwahara(cell + vec2(-1.0, -1.0));
+  vec2 w1 = kuwahara(cell + vec2(-1.0, 0.0));
+  vec2 w2 = kuwahara(cell + vec2(0.0, -1.0));
+  vec2 w3 = kuwahara(cell);
+  if (w1.y < best.y) { best = w1; }
+  if (w2.y < best.y) { best = w2; }
+  if (w3.y < best.y) { best = w3; }
+  vec3 pix = fetchG(cell).rgb * 255.0;
+  float lum = best.x + 0.5;
+  float cr = floor(0.5 * pix.x - 0.418688 * pix.y - 0.081312 * pix.z + 127.5) - 127.5;
+  float cb = floor(-0.168736 * pix.x - 0.331264 * pix.y + 0.5 * pix.z + 127.5) - 127.5;
+  vec3 rgb = vec3(lum + 1.402 * cr, lum - 0.344 * cb - 0.714 * cr, lum + 1.772 * cb);
+  return gout(floor(clamp(rgb, vec3(0.0), vec3(255.0))) / 255.0);
+}
+`;
+
+// Grey, and the greens of the Game Boy and the Super Game Boy: the brightness of a pixel (0.299, 0.587, 0.114, whole numbers) on its own, or in four bands of 64 as the four colours of
+// the screen.  PixelFilterJS has the red and blue of both palettes the wrong way round (olive greens come out blue-green); the palettes here are the published ones
+// (#0f380f #306230 #8bac0f #9bbc0f; #5a3921 #6b8c42 #7bc67b #ffffb5).
+EFFECTS.grayscale = `${G_HELP}
+vec4 effect(vec2 position) {
+  return gout(vec3(lumInt(cellAtG(position).rgb) / 255.0));
+}
+`;
+const PALETTE_EFFECT = (c0, c1, c2, c3) => `${G_HELP}
+vec4 effect(vec2 position) {
+  float band = floor(lumInt(cellAtG(position).rgb) / 64.0);
+  vec3 c = vec3(${c0}) / 255.0;
+  if (band > 2.5) { c = vec3(${c3}) / 255.0; } else if (band > 1.5) { c = vec3(${c2}) / 255.0; } else if (band > 0.5) { c = vec3(${c1}) / 255.0; }
+  return gout(c);
+}
+`;
+EFFECTS.gbgreen = PALETTE_EFFECT('15.0, 56.0, 15.0', '48.0, 98.0, 48.0', '139.0, 172.0, 15.0', '155.0, 188.0, 15.0');
+EFFECTS.sgbgreen = PALETTE_EFFECT('90.0, 57.0, 33.0', '107.0, 140.0, 66.0', '123.0, 198.0, 123.0', '255.0, 255.0, 181.0');
+
 /** The dialect source of an effect (EFFECT_NAMES). */
 export function effectSource(name) {
   if (!EFFECTS[name]) throw new Error(`no effect ${name}`);
@@ -282,14 +531,25 @@ export function glslEffect(name, es3) {
   return `${head}uniform sampler2D uTex;
 uniform vec2 uOut;
 uniform vec2 uLogical;
-vec4 fetch(vec2 cell) {
-  vec2 c = clamp(cell, vec2(0.0), uLogical - vec2(1.0));
+uniform float uAvg;
+// The colour of a cell as the frame has it: the texel at its middle, or (uAvg: the frame has the playfield moved by a fraction of a pixel by the sub-pixel scroll, which
+// the cell would not see at its middle) the mean of four rows across it, so that a picture that moves by a quarter of a cell moves a quarter of the way into the next one
+vec4 sampleCell(vec2 c, float gamma) {
   vec2 uv = (c + 0.5) / uLogical;
-  vec4 t = texture2D(uTex, vec2(uv.x, 1.0 - uv.y));
-  return vec4(pow(t.rgb, vec3(2.2)), 1.0);
+  vec3 s = vec3(0.0);
+  for (int j = 0; j < 4; j++) {
+    float dy = uAvg > 0.5 ? ((float(j) + 0.5) / 4.0 - 0.5) / uLogical.y : 0.0;
+    vec3 t = texture2D(uTex, vec2(uv.x, 1.0 - (uv.y + dy))).rgb;
+    s += gamma > 0.5 ? pow(t, vec3(2.2)) : t;
+    if (uAvg < 0.5) { s *= 4.0; break; }
+  }
+  return vec4(s / 4.0, 1.0);
 }
+vec4 fetch(vec2 cell) { return sampleCell(clamp(cell, vec2(0.0), uLogical - vec2(1.0)), 1.0); }
 vec4 rel(vec2 position, float dx, float dy) { return fetch(floor(position * uLogical) + vec2(dx, dy)); }
 vec4 cellAt(vec2 position) { return fetch(floor(position * uLogical)); }
+vec4 fetchG(vec2 cell) { return sampleCell(clamp(cell, vec2(0.0), uLogical - vec2(1.0)), 0.0); }
+vec4 cellAtG(vec2 position) { return fetchG(floor(position * uLogical)); }
 ${effectSource(name)}
 void main() {
   vec4 c = effect(vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y) / uOut);
@@ -302,19 +562,31 @@ void main() {
 /** A complete WGSL module for an effect (vertex and fragment entry points).  Bindings: 0 the uniforms (uOut, then uLogical), 1 the frame (a texture drawn by the
  * renderer, its top row first), 2 a sampler. */
 export function wgslEffect(name) {
-  return `struct U { screen: vec2<f32>, logical: vec2<f32> };
+  return `struct U { screen: vec2<f32>, logical: vec2<f32>, avg: f32 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var smp: sampler;
 var<private> uOut: vec2<f32>;
 var<private> uLogical: vec2<f32>;
-fn fetch(cell: vec2<f32>) -> vec4<f32> {
-  let c = clamp(cell, vec2<f32>(0.0, 0.0), uLogical - vec2<f32>(1.0, 1.0));
-  let t = textureSampleLevel(tex, smp, (c + 0.5) / uLogical, 0.0);
-  return vec4<f32>(pow(t.rgb, vec3<f32>(2.2, 2.2, 2.2)), 1.0);
+var<private> uAvg: f32;
+// (see sampleCell in glslEffect)
+fn sampleCell(c: vec2<f32>, gamma: f32) -> vec4<f32> {
+  let uv = (c + 0.5) / uLogical;
+  var s = vec3<f32>(0.0, 0.0, 0.0);
+  for (var j: i32 = 0; j < 4; j = j + 1) {
+    var dy = 0.0;
+    if (uAvg > 0.5) { dy = ((f32(j) + 0.5) / 4.0 - 0.5) / uLogical.y; }
+    let t = textureSampleLevel(tex, smp, vec2<f32>(uv.x, uv.y + dy), 0.0).rgb;
+    if (gamma > 0.5) { s = s + pow(t, vec3<f32>(2.2, 2.2, 2.2)); } else { s = s + t; }
+    if (uAvg < 0.5) { s = s * 4.0; break; }
+  }
+  return vec4<f32>(s / 4.0, 1.0);
 }
+fn fetch(cell: vec2<f32>) -> vec4<f32> { return sampleCell(clamp(cell, vec2<f32>(0.0, 0.0), uLogical - vec2<f32>(1.0, 1.0)), 1.0); }
 fn rel(position: vec2<f32>, dx: f32, dy: f32) -> vec4<f32> { return fetch(floor(position * uLogical) + vec2<f32>(dx, dy)); }
 fn cellAt(position: vec2<f32>) -> vec4<f32> { return fetch(floor(position * uLogical)); }
+fn fetchG(cell: vec2<f32>) -> vec4<f32> { return sampleCell(clamp(cell, vec2<f32>(0.0, 0.0), uLogical - vec2<f32>(1.0, 1.0)), 0.0); }
+fn cellAtG(position: vec2<f32>) -> vec4<f32> { return fetchG(floor(position * uLogical)); }
 ${toWGSL(effectSource(name))}
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
@@ -323,6 +595,7 @@ ${toWGSL(effectSource(name))}
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   uOut = u.screen;
   uLogical = u.logical;
+  uAvg = u.avg;
   let c = effect(pos.xy / uOut);
   return vec4<f32>(pow(max(c.rgb, vec3<f32>(0.0, 0.0, 0.0)), vec3<f32>(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2)), 1.0);
 }
