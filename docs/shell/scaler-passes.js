@@ -722,6 +722,8 @@ export const passDefinition = (name) => PASS_SCALERS[name] || null;
 export const passNameFor = (name, scale) => (PASS_SCALERS[name] && PASS_SCALERS[name].variants && PASS_SCALERS[name].variants[scale]) || name;
 
 /** How many times as large the result of one run of a scaler is: 2 for those of one pass (scaler-shaders.js; hq3x makes 3 and hq4x 4), what the definition says for the others. */
+/** The scalers that make one scale only, as the run of another scaler's shader (RotSprite: Scale2x three times, Fast RotSprite: Scale3x once). */
+export const FIXED_SCALE = { rotsprite: 8, fastrotsprite: 3 };
 export const outScaleOf = (name) => (PASS_SCALERS[name] ? PASS_SCALERS[name].scale : SCALER_OUT[name] || 2);
 
 /** The choices of the Scale dropdown. */
@@ -730,6 +732,7 @@ export const SCALE_CHOICES = [2, 3, 4, 6, 8];
 /** The scales (times as large as the picture) a shader scaler can make: any of the choices for those of ANY_SCALE (their shader is told the factor);
  * for the others the scale of their own run and its powers (2x: 2, 4, 8), since the scaler is run again on its own result. */
 export function scalesOf(name) {
+  if (name in FIXED_SCALE) return [FIXED_SCALE[name]];
   if (ANY_SCALE.has(name)) return SCALE_CHOICES.slice();
   if (name in SCALER_OUT) {                              // the hq family: hq2x 2x; hq3x 3x and 6x, hq4x 4x and 8x (a run and every pixel of its result doubled)
     const n = SCALER_OUT[name];
@@ -745,6 +748,8 @@ export function scalesOf(name) {
 /** The runs that make a result `scale` times as large as the picture, as the factor of each: [scale] for the scalers of ANY_SCALE, else their own
  * scale as often as it takes (2x to 8x: 2, 2, 2), each run reading what the one before made.  An impossible scale gives the nearest one that works. */
 export function levelsFor(name, scale) {
+  if (name === 'rotsprite') return [2, 2, 2];
+  if (name === 'fastrotsprite') return [3];
   const have = scalesOf(name);
   let t = have[0];
   for (const s of have) if (Math.abs(s - scale) < Math.abs(t - scale)) t = s;

@@ -538,6 +538,19 @@ function sliderRow(input, label, dflt, extra = {}) {
     get: () => Number(input.value), set: (v) => { input.value = String(v); input.dispatchEvent(new Event('input', { bubbles: true })); }, ...extra,
   };
 }
+// The settings of a family of scalers (data-settings of its optgroup): the rows below its choices.  cleanEdge's are those of its own page: Slopes, Line width, Highest colour.
+function settingsRows(name, d) {
+  if (name !== 'cleanedge') return;
+  const slopes = sel('ce-slopes'), width = sel('ce-width'), colour = sel('ce-color');
+  if (!slopes || !width || !colour) return;
+  d.push({ kind: 'grp', label: 'cleanEdge settings' });
+  d.push(toggleRow(slopes, 'Slopes'));
+  d.push(sliderRow(width, 'Line width', 1, { fmt: (v) => Number(v).toFixed(2) }));
+  d.push({
+    kind: 'colour', label: 'Highest colour', help: colour.title,
+    get: () => colour.value, set: (v) => { colour.value = v; colour.dispatchEvent(new Event('input', { bubbles: true })); },
+  });
+}
 // a row that opens a view of the shell or of the game
 const goRow = (label, bind, value, help) => ({ kind: 'go', label, value, help, act: () => { view = { label, bind, parent: view }; render(true); } });
 // The Effects row of the Video section opens a list of two choices: the scanlines and the screen effect.  Its value says what is on: the effect (without the words about
@@ -547,7 +560,7 @@ function effectsRow() {
   const effect = fx && fx.value !== 'off' ? chosen(fx).replace(/\s*\(GPU renderers\)$/, '') : '';
   const lines = !!scan && scan.value !== 'off';
   const value = effect ? (lines ? `${effect} + scanlines` : effect) : lines ? chosen(scan) : 'Off';
-  return goRow('Effects', 'effects', value, 'Scanlines over the picture, and the screen effects of SameBoy: CRT, Flat CRT, LCD and Monochrome LCD.');
+  return goRow('Effects', 'effects', value, 'Scanlines over the picture, and the screen effects: CRT and LCD looks, handheld tiles, the colours of the Game Boy and a few paintings of the picture.');
 }
 function describeEffects(d) {
   for (const name of ['scan', 'effect']) {
@@ -909,7 +922,7 @@ function describe() {
     const family = view.family || null;
     for (const child of family ? [family] : select.children) {
       if (child.tagName !== 'OPTGROUP') { add(child); continue; }
-      if (family) { for (const opt of child.children) add(opt); continue; }
+      if (family) { for (const opt of child.children) add(opt); settingsRows(child.dataset.settings, d); continue; }
       if (child.dataset.family !== undefined) {
         const opts = [...child.children], now = opts.find((o) => o.value === select.value);
         if (child.dataset.heading) d.push({ kind: 'grp', label: child.dataset.heading });
@@ -1050,6 +1063,19 @@ function node(item) {
     return r;
   }
   if (item.kind === 'text') { const t = document.createElement('div'); t.className = 'ptext'; t.innerHTML = item.html; return t; }   // (the page's own markup, from index.html)
+  if (item.kind === 'colour') {                                     // a colour of the settings model: the browser's own picker, in the row
+    const row = document.createElement('div'), label = document.createElement('span'), value = document.createElement('span'), input = document.createElement('input');
+    row.className = 'prange pcolour';
+    row.setAttribute('role', 'group');
+    if (item.help) { row.dataset.help = item.help; row.dataset.tip = item.label; }
+    label.className = 'rl'; label.textContent = item.label;
+    value.className = 'rv'; value.textContent = item.get();
+    input.type = 'color'; input.value = item.get();
+    input.setAttribute('aria-label', item.label);
+    input.addEventListener('input', () => { value.textContent = input.value; item.set(input.value); });
+    row.append(label, input, value);
+    return row;
+  }
   if (item.kind === 'range') {
     const row = document.createElement('div'), label = document.createElement('span'), value = document.createElement('span'), input = document.createElement('input');
     row.className = item.cls ? `prange ${item.cls}` : 'prange';
@@ -1062,7 +1088,8 @@ function node(item) {
     input.min = item.min; input.max = item.max; input.step = item.step;
     watchRange(input);
     input.setAttribute('aria-label', item.aria || item.label);
-    const show = (v) => { input.value = v; value.textContent = `${v}%`; input.setAttribute('aria-valuetext', `${v}%`); };
+    const text = (v) => (item.fmt ? item.fmt(v) : `${v}%`);
+    const show = (v) => { input.value = v; value.textContent = text(v); input.setAttribute('aria-valuetext', text(v)); };
     show(item.get());
     // while the slider is dragged only the number changes: the panel under the pointer would change size with every step and carry the slider away from the pointer;
     // the size is applied when it is let go of, a third of a second later (a double-click then still finds the slider where the first click left it: it goes back to the default, which for the UI Scale is the window's own size)
@@ -1080,7 +1107,7 @@ function node(item) {
     input.addEventListener('blur', () => { byKey = false; });
     input.addEventListener('input', () => {
       if (item.snap && !byKey) input.value = item.snap(Number(input.value));
-      value.textContent = `${input.value}%`;
+      value.textContent = text(input.value);
       hideTip();
       if (item.live) item.set(Number(input.value));     // (live: the volume, which changes nothing about the panel)
     });

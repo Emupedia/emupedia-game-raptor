@@ -412,6 +412,8 @@ code, kbd {
 .pop > :last-child { margin-bottom: 0; }
 .pop .prange:hover { background: rgba(255, 255, 255, .06); }
 .pop .prange input { flex: 1; min-width: 0; height: calc(24 * var(--u)); margin: 0; }
+.pop .prange.pcolour input { flex: none; width: calc(44 * var(--u)); height: calc(24 * var(--u)); padding: 0; border: 1px solid rgba(255, 255, 255, .3); border-radius: calc(5 * var(--u)); background: none; }
+.pop .prange.pcolour .rl { flex: 1; }
 .pop .prange input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pop .prange .rv { flex: none; min-width: 3.4em; margin-left: 0; text-align: right; color: #cfd4da; font-variant-numeric: tabular-nums; }
 .pop .listen .rv { color: var(--accent); font-weight: 600; }

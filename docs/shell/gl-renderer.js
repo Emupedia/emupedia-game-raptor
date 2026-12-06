@@ -8,7 +8,8 @@
 //
 // WebGL2 differs from WebGL in the API it uses (immutable textures, a vertex array object, GLSL ES 3.00 shaders), not in what it draws.
 
-import { glslFragment, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
+import { LQ_TABLES } from './lq-table.js';
+import { glslFragment, SCALER_NAMES, ANY_SCALE, HQ_TABLE_OF, OPTION_SCALERS, optionVectors, optionsKey, PICTURE_W as W, PICTURE_H as H } from './scaler-shaders.js';
 import { passDefinition, passNameFor, levelName, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
@@ -162,7 +163,8 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
   let srcDirty = true, hudDirty = true, hudPresent = false;
   let scaledAlgo = '', scaledHudAlgo = '';                     // which scaler (at which scale: 'xbr@2') made what scaledSrc / scaledHud hold
   const hqTex = {};                                            // the tables of the cases of hq2x, hq3x and hq4x (HQ_ROWS rows of 256 cases)
-  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE]]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
+  for (const [n, rows, table] of [['hq2x', 8, HQ2X_TABLE], ['hq3x', 18, HQ3X_TABLE], ['hq4x', 32, HQ4X_TABLE], ...LQ_TABLES]) { hqTex[n] = makeTex(256, rows); upload(hqTex[n], table); }
+  for (const [name, of] of Object.entries(HQ_TABLE_OF)) hqTex[name] = hqTex[of];          // (the Smart ones read the table of the plain ones)
 
   const fbo = gl.createFramebuffer();
   const finishPixel = new Uint8Array(4);
@@ -227,6 +229,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, from.t);
     gl.uniform1i(sp.u.uTex, 0);
     gl.uniform2f(sp.u.uSize, from.w, from.h);
+    if (OPTION_SCALERS.has(sname)) { const [a, b] = optionVectors(sname); gl.uniform4f(sp.u.uOptA, ...a); gl.uniform4f(sp.u.uOptB, ...b); }
     if (hqTex[sname]) {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, hqTex[sname].t);
@@ -349,6 +352,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     gl.uniform1i(ep.u.uTex, 0);
     gl.uniform2f(ep.u.uOut, e.ow, e.oh);
     gl.uniform2f(ep.u.uLogical, e.lw, e.lh);
+    gl.uniform1f(ep.u.uAvg, e.avg ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -362,7 +366,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     const eff = ep ? frame.effect : null;
     const tw = eff ? eff.ow : cw, th = eff ? eff.oh : ch;
     if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
-    const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}` : '';
+    const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}${optionsKey(algo)}` : '';
     if (algo) {
       if (srcDirty || scaledAlgo !== akey) { scaledSrc = runScaler(algo, src, 'src', frame.scale); scaledAlgo = akey; srcDirty = false; }
       if (hudPresent && (hudDirty || scaledHudAlgo !== akey)) { scaledHud = runScaler(algo, hud, 'hud', frame.scale); scaledHudAlgo = akey; hudDirty = false; }
