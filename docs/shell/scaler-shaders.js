@@ -21,22 +21,37 @@
 //   OmniScale         Lior Halphon, SameBoy's Shaders/OmniScale.fsh (c) 2015-2026 Lior Halphon, MIT (the Expat licence), in linear light as SameBoy's wrapper has it
 //   SameBoy's others  Lior Halphon, the other scaling shaders of SameBoy (Shaders/Bilinear, SmoothBilinear, Pixelated, AAScale2x, AAScale4x, OmniScaleLegacy, AAOmniScaleLegacy
 //                     .fsh), MIT (the Expat licence), in linear light as SameBoy's wrapper has it
+//   PixelFilterJS's  Dael, https://github.com/daelsepara/PixelFilterJS, MIT; its filters came from other authors, see native/scalers/NOTICE.md
 // See native/scalers/NOTICE.md for the authors and licences.
 
 export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22, omniscale: 23,
-  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30 };
+  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30,
+  super2x: 31, ultra2x: 32, des2x: 33, bilinearplus: 34, bilinearplusgamma: 35, bicubic: 36, lanczos: 37,
+  sabr: 38, reverseaa: 39, reverseaanr: 40, scale2xplus: 41, scalehq2x: 42, scalehq4x: 43, sal2x: 44, ddt: 45, rotsprite: 64, fastrotsprite: 65, hq2xsmart: 70, hq3xsmart: 71, hq4xsmart: 72 };
 export const HQ2X = 5;
 /** The scalers of a fixed output that is not 2x: how many times as large the result of one run is.  hq2x makes 2x only; hq3x and scale3x make 3x, and 6x by
  * doubling every pixel of their result (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
-export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3 };
+export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3, scalehq4x: 4, hq2xsmart: 2, hq3xsmart: 3, hq4xsmart: 4 };
 /** The scalers that read the table of their cases from a texture (uHq), and how many rows it has: 256 columns, one case each. */
-export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
+export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32, hq2xsmart: 8, hq3xsmart: 18, hq4xsmart: 32 };
+/** The scalers that read the table of another one (the renderers upload one texture for both). */
+export const HQ_TABLE_OF = { hq2xsmart: 'hq2x', hq3xsmart: 'hq3x', hq4xsmart: 'hq4x' };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
  * run again on their own result for 4x and 8x (scaler-passes.js: scalesOf, levelsFor). */
-export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale', 'sbbilinear', 'sbsmooth', 'sbsharp', 'sbaa2x', 'sbaa4x', 'sblegacy', 'sbaalegacy']);
+export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale', 'sbbilinear', 'sbsmooth', 'sbsharp', 'sbaa2x', 'sbaa4x', 'sblegacy', 'sbaalegacy', 'bicubic', 'lanczos', 'sabr', 'reverseaa', 'reverseaanr', 'scale2xplus', 'ddt']);
+/** The scalers that have settings of their own (cleanEdge's: slopes, line width, highest colour), which the shader reads from two vec4 uniforms, optA and optB (a uniform
+ * buffer of WGSL): the renderers set them for every run (optionVectors) and run the scaler again when they change (optionsKey). */
+export const OPTION_SCALERS = new Set(['cleanedge']);
+export const SCALER_OPTIONS = { cleanedge: { slopes: true, width: 1, color: [1, 1, 1] } };
+export const optionVectors = (name) => {
+  const o = SCALER_OPTIONS[name];
+  return [[o.slopes ? 1 : 0, o.width, 0, 0], [o.color[0], o.color[1], o.color[2], 0]];
+};
+export const optionsKey = (name) => (OPTION_SCALERS.has(name) ? JSON.stringify(SCALER_OPTIONS[name]) : '');
 export const PICTURE_W = 320, PICTURE_H = 200;
 
 import { HQX_TESTS } from './hqx-table.js';
+import { EXTRA } from './scaler-extra.js';
 
 // ---- the scalers in the dialect ------------------------------------------------------------------------------------------------
 
@@ -717,7 +732,68 @@ vec4 hqmix(vec4 c1, vec4 c2, vec4 c3, float w1, float w2, float w3, float div) {
 }
 `;
 
-SCALERS.hq2x = `${HQ_COMMON}vec4 hqexpr(float b0, float b1, vec4 w0, vec4 w1, vec4 w2, vec4 w3, vec4 w4, vec4 w5, vec4 w6, vec4 w7, vec4 w8) {
+
+// how the case (0..255) of hq2x, hq3x and hq4x is made from the eight neighbours; HQ_SMART_PATTERN is the way of the "Smart" filter (below)
+const HQ_PATTERN = `  float pattern = 0.0;
+  if (ne(w0, w4) && hqdiff(w4, w0)) { pattern += 1.0; }
+  if (ne(w1, w4) && hqdiff(w4, w1)) { pattern += 2.0; }
+  if (ne(w2, w4) && hqdiff(w4, w2)) { pattern += 4.0; }
+  if (ne(w3, w4) && hqdiff(w4, w3)) { pattern += 8.0; }
+  if (ne(w5, w4) && hqdiff(w4, w5)) { pattern += 16.0; }
+  if (ne(w6, w4) && hqdiff(w4, w6)) { pattern += 32.0; }
+  if (ne(w7, w4) && hqdiff(w4, w7)) { pattern += 64.0; }
+  if (ne(w8, w4) && hqdiff(w4, w8)) { pattern += 128.0; }
+`;
+const HQ_SMART_PATTERN = `  bool n0 = ne(w0, w4) && hqdiff(w4, w0);
+  bool n1 = ne(w1, w4) && hqdiff(w4, w1);
+  bool n2 = ne(w2, w4) && hqdiff(w4, w2);
+  bool n3 = ne(w3, w4) && hqdiff(w4, w3);
+  bool n5 = ne(w5, w4) && hqdiff(w4, w5);
+  bool n6 = ne(w6, w4) && hqdiff(w4, w6);
+  bool n7 = ne(w7, w4) && hqdiff(w4, w7);
+  bool n8 = ne(w8, w4) && hqdiff(w4, w8);
+  float pattern = 0.0;
+  if (!n0 || !n2 || !n6 || !n8) {
+    if (n0) { pattern += 1.0; }
+    if (n1) { pattern += 2.0; }
+    if (n2) { pattern += 4.0; }
+    if (n3) { pattern += 8.0; }
+    if (n5) { pattern += 16.0; }
+    if (n6) { pattern += 32.0; }
+    if (n7) { pattern += 64.0; }
+    if (n8) { pattern += 128.0; }
+  } else {
+    float b0 = floor((w0.r * 3.0 + w0.g * 3.0 + w0.b * 2.0) / 8.0);
+    float b1 = floor((w1.r * 3.0 + w1.g * 3.0 + w1.b * 2.0) / 8.0);
+    float b2 = floor((w2.r * 3.0 + w2.g * 3.0 + w2.b * 2.0) / 8.0);
+    float b3 = floor((w3.r * 3.0 + w3.g * 3.0 + w3.b * 2.0) / 8.0);
+    float b4 = floor((w4.r * 3.0 + w4.g * 3.0 + w4.b * 2.0) / 8.0);
+    float b5 = floor((w5.r * 3.0 + w5.g * 3.0 + w5.b * 2.0) / 8.0);
+    float b6 = floor((w6.r * 3.0 + w6.g * 3.0 + w6.b * 2.0) / 8.0);
+    float b7 = floor((w7.r * 3.0 + w7.g * 3.0 + w7.b * 2.0) / 8.0);
+    float b8 = floor((w8.r * 3.0 + w8.g * 3.0 + w8.b * 2.0) / 8.0);
+    float bs = b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8;
+    bool dc4 = b4 * 9.0 > bs;
+    bool h0 = b0 * 9.0 > bs;
+    bool h1 = b1 * 9.0 > bs;
+    bool h2 = b2 * 9.0 > bs;
+    bool h3 = b3 * 9.0 > bs;
+    bool h5 = b5 * 9.0 > bs;
+    bool h6 = b6 * 9.0 > bs;
+    bool h7 = b7 * 9.0 > bs;
+    bool h8 = b8 * 9.0 > bs;
+    if (n0 && ((h0 && !dc4) || (!h0 && dc4))) { pattern += 1.0; }
+    if (n1 && ((h1 && !dc4) || (!h1 && dc4))) { pattern += 2.0; }
+    if (n2 && ((h2 && !dc4) || (!h2 && dc4))) { pattern += 4.0; }
+    if (n3 && ((h3 && !dc4) || (!h3 && dc4))) { pattern += 8.0; }
+    if (n5 && ((h5 && !dc4) || (!h5 && dc4))) { pattern += 16.0; }
+    if (n6 && ((h6 && !dc4) || (!h6 && dc4))) { pattern += 32.0; }
+    if (n7 && ((h7 && !dc4) || (!h7 && dc4))) { pattern += 64.0; }
+    if (n8 && ((h8 && !dc4) || (!h8 && dc4))) { pattern += 128.0; }
+  }
+`;
+
+const hq2xSource = (pattern) => `${HQ_COMMON}vec4 hqexpr(float b0, float b1, vec4 w0, vec4 w1, vec4 w2, vec4 w3, vec4 w4, vec4 w5, vec4 w6, vec4 w7, vec4 w8) {
   float kind = b0 - 16.0 * floor(b0 / 16.0);
   float ia = floor(b0 / 16.0);
   float ib = b1 - 16.0 * floor(b1 / 16.0);
@@ -743,16 +819,7 @@ vec4 scale(float sx, float sy) {
   vec4 w6 = P(-1.0, 1.0);
   vec4 w7 = P(0.0, 1.0);
   vec4 w8 = P(1.0, 1.0);
-  float pattern = 0.0;
-  if (ne(w0, w4) && hqdiff(w4, w0)) { pattern += 1.0; }
-  if (ne(w1, w4) && hqdiff(w4, w1)) { pattern += 2.0; }
-  if (ne(w2, w4) && hqdiff(w4, w2)) { pattern += 4.0; }
-  if (ne(w3, w4) && hqdiff(w4, w3)) { pattern += 8.0; }
-  if (ne(w5, w4) && hqdiff(w4, w5)) { pattern += 16.0; }
-  if (ne(w6, w4) && hqdiff(w4, w6)) { pattern += 32.0; }
-  if (ne(w7, w4) && hqdiff(w4, w7)) { pattern += 64.0; }
-  if (ne(w8, w4) && hqdiff(w4, w8)) { pattern += 128.0; }
-  float o = sx + 2.0 * sy;
+${pattern}  float o = sx + 2.0 * sy;
   vec4 t = HQ(pattern, o);
   float test = HQ(pattern, 4.0 + o).x;
   bool d = false;
@@ -768,7 +835,7 @@ vec4 scale(float sx, float sy) {
 // hq3x and hq4x: the same as hq2x for the n x n pixels of a source pixel (n = 3, 4).  The table (hqx-table.js) has 2 n^2 rows: the expression of each
 // pixel (A0 A1 B0 B1: the one for a true test and the one for a false one), then the test of each (one of the pairs of HQX_TESTS).  There are eleven
 // kinds of expression: the pixel as it is, and the ten mixes of hqx (Interp1 .. Interp10).
-function hqx(n) {
+function hqx(n, pattern = HQ_PATTERN) {
   const w = (i) => `w${i}`;
   const tests = HQX_TESTS[n].map(([a, b], i, all) => (i === all.length - 1
     ? `{ d = hqdiff(${w(a)}, ${w(b)}); }`
@@ -803,16 +870,7 @@ vec4 scale(float sx, float sy) {
   vec4 w6 = P(-1.0, 1.0);
   vec4 w7 = P(0.0, 1.0);
   vec4 w8 = P(1.0, 1.0);
-  float pattern = 0.0;
-  if (ne(w0, w4) && hqdiff(w4, w0)) { pattern += 1.0; }
-  if (ne(w1, w4) && hqdiff(w4, w1)) { pattern += 2.0; }
-  if (ne(w2, w4) && hqdiff(w4, w2)) { pattern += 4.0; }
-  if (ne(w3, w4) && hqdiff(w4, w3)) { pattern += 8.0; }
-  if (ne(w5, w4) && hqdiff(w4, w5)) { pattern += 16.0; }
-  if (ne(w6, w4) && hqdiff(w4, w6)) { pattern += 32.0; }
-  if (ne(w7, w4) && hqdiff(w4, w7)) { pattern += 64.0; }
-  if (ne(w8, w4) && hqdiff(w4, w8)) { pattern += 128.0; }
-  float o = sx + ${n}.0 * sy;
+${pattern}  float o = sx + ${n}.0 * sy;
   vec4 t = HQ(pattern, o);
   float test = HQ(pattern, ${n * n}.0 + o).x;
   bool d = false;
@@ -824,6 +882,16 @@ vec4 scale(float sx, float sy) {
 }
 SCALERS.hq3x = hqx(3);
 SCALERS.hq4x = hqx(4);
+SCALERS.hq2x = hq2xSource(HQ_PATTERN);
+
+// HQnX Smart: the same cases and mixes as hq2x, hq3x and hq4x (the tables are those of the plain ones), a different way to make the case.  When one of the four corner
+// neighbours is like the centre pixel (by the colour test of hqx), the case is what hqx makes of it; when none is, a neighbour counts as different only if it differs by
+// that test AND is on the other side of the mean brightness of the nine pixels than the centre is (brightness = (3 R + 3 G + 2 B) >> 3), so a pixel that is unlike all
+// its corners does not turn its whole neighbourhood into edges.  After PixelFilterJS (Dael, 2019, MIT; js/filters/hqnxsmart.js, "Maxim Stepin's High Quality nX
+// Magnification (Smart Filter)"), whose cases are those of its hqnx.
+SCALERS.hq2xsmart = hq2xSource(HQ_SMART_PATTERN);
+SCALERS.hq3xsmart = hqx(3, HQ_SMART_PATTERN);
+SCALERS.hq4xsmart = hqx(4, HQ_SMART_PATTERN);
 
 
 // cleanEdge by torcado (https://torcado.com/cleanEdge/, MIT, Copyright (c) 2022 torcado), the gist's shader for a result of K times the picture (the
@@ -836,7 +904,7 @@ bool similar3(vec4 c1, vec4 c2, vec4 c3) { return similar(c1, c2) && similar(c2,
 bool similar4(vec4 c1, vec4 c2, vec4 c3, vec4 c4) { return similar(c1, c2) && similar(c2, c3) && similar(c3, c4); }
 bool higher(vec4 thisCol, vec4 otherCol) {
   if (similar(thisCol, otherCol)) { return false; }
-  if (thisCol.a == otherCol.a) { return distance(thisCol.rgb, vec3(1.0)) < distance(otherCol.rgb, vec3(1.0)); }
+  if (thisCol.a == otherCol.a) { return distance(thisCol.rgb, optB.xyz) < distance(otherCol.rgb, optB.xyz); }
   return thisCol.a > otherCol.a;
 }
 float cd(vec4 c1, vec4 c2) { return distance(c1, c2); }
@@ -851,7 +919,9 @@ float distToLine(vec2 testPt, vec2 pt1, vec2 pt2, vec2 dir) {
 vec4 CN(float dx, float dy, vec2 pd) { return P(dx * pd.x, dy * pd.y) / 255.0; }
 
 vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 uf, vec4 uff, vec4 b, vec4 c, vec4 f, vec4 ff, vec4 db, vec4 d, vec4 df, vec4 dff, vec4 ddb, vec4 dd, vec4 ddf) {
-  float lw = 1.0;
+  bool slopes = optA.x > 0.5;
+  float lw = max(0.0, min(1.4, optA.y));
+  if (slopes) { lw = max(0.45, min(1.142, optA.y)); }
   vec2 point = mainDir * (point0 - 0.5) + 0.5;
   float distAgainst = 4.0 * cd(f, d) + cd(uf, c) + cd(c, db) + cd(ff, df) + cd(df, dd);
   float distTowards = 4.0 * cd(c, df) + cd(u, f) + cd(f, dff) + cd(b, d) + cd(d, ddf);
@@ -861,7 +931,7 @@ vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 u
   float dist = 1.0;
   bool flip = false;
   vec2 center = vec2(0.5, 0.5);
-  if (similar3(f, d, db) && !similar3(f, d, b) && !similar(uf, db)) {
+  if (slopes && similar3(f, d, db) && !similar3(f, d, b) && !similar(uf, db)) {
     if (!(similar(c, df) && higher(c, f))) {
       if (higher(c, f)) { flip = true; }
       if (similar(u, f) && !similar(c, df) && !higher(c, u)) { flip = true; }
@@ -881,7 +951,7 @@ vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 u
       return d;
     }
     return vec4(-1.0);
-  } else if (similar3(uf, f, d) && !similar3(u, f, d) && !similar(uf, db)) {
+  } else if (slopes && similar3(uf, f, d) && !similar3(u, f, d) && !similar(uf, db)) {
     if (!(similar(c, df) && higher(c, d))) {
       if (higher(c, d)) { flip = true; }
       if (similar(b, d) && !similar(c, df) && !higher(c, d)) { flip = true; }
@@ -914,11 +984,11 @@ vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 u
     } else {
       dist = distToLine(point, center + vec2(1.0, 0.0) * pointDir, center + vec2(0.0, 1.0) * pointDir, pointDir);
     }
-    if (!flip && similar3(c, uf, uff) && !similar3(c, uf, ff) && !similar(d, uff)) {
+    if (slopes && !flip && similar3(c, uf, uff) && !similar3(c, uf, ff) && !similar(d, uff)) {
       float dist2 = distToLine(point, center + vec2(1.5, 0.0) * pointDir, center + vec2(-0.5, 1.0) * pointDir, pointDir);
       dist = max(dist, dist2);
     }
-    if (!flip && similar3(ddb, db, c) && !similar3(dd, db, c) && !similar(ddb, f)) {
+    if (slopes && !flip && similar3(ddb, db, c) && !similar3(dd, db, c) && !similar(ddb, f)) {
       float dist3 = distToLine(point, center + vec2(1.0, -0.5) * pointDir, center + vec2(0.0, 1.5) * pointDir, pointDir);
       dist = max(dist, dist3);
     }
@@ -928,7 +998,7 @@ vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 u
       return d;
     }
     return vec4(-1.0);
-  } else if (similar3(ff, df, d) && !similar3(ff, df, c) && !similar(uff, d)) {
+  } else if (slopes && similar3(ff, df, d) && !similar3(ff, df, c) && !similar(uff, d)) {
     if (!(similar(f, dff) && higher(f, ff))) {
       if (higher(f, ff)) { flip = true; }
       if (similar(uf, ff) && !similar(f, dff) && !higher(f, uf)) { flip = true; }
@@ -944,7 +1014,7 @@ vec4 sliceDist(vec2 point0, vec2 mainDir, vec2 pointDir, vec4 ub, vec4 u, vec4 u
       return df;
     }
     return vec4(-1.0);
-  } else if (similar3(f, df, dd) && !similar3(c, df, dd) && !similar(f, ddb)) {
+  } else if (slopes && similar3(f, df, dd) && !similar3(c, df, dd) && !similar(f, ddb)) {
     if (!(similar(d, ddf) && higher(d, dd))) {
       if (higher(d, dd)) { flip = true; }
       if (similar(db, dd) && !similar(d, ddf) && !higher(d, dd)) { flip = true; }
@@ -1522,6 +1592,554 @@ vec4 scale(float sx, float sy) {
 // ---- the two languages --------------------------------------------------------------------------------------------------------
 
 /** The dialect source of a scaler, by name (a key of SCALER_IDS). */
+// ---- the filters of PixelFilterJS (https://github.com/daelsepara/PixelFilterJS, Copyright (c) 2019 Dael, MIT) that EmuShell did not have, as shaders ----------
+// PixelFilterJS runs its filters on the colours as whole numbers 0..255 and mixes them with integer arithmetic, truncating (Interpolate in its Common.js): the
+// helpers below are those mixes, on the floats 0..255 of this dialect (a division that is exact for the whole numbers there, and a floor).  Alpha is mixed like
+// any other channel there; so it is here.
+const PF_MIX = `
+vec4 ip2(vec4 a, vec4 b) { return floor((a + b) / 2.0); }
+vec4 ip3(vec4 a, vec4 b, vec4 c) { return floor((a + b + c) / 3.0); }
+vec4 ip4(vec4 a, vec4 b, vec4 c, vec4 d) { return floor((a + b + c + d) / 4.0); }
+vec4 ipq(vec4 a, vec4 b, float qa, float qb) { return floor((a * qa + b * qb) / (qa + qb)); }
+vec4 unmix(vec4 a, vec4 b) { return floor((clamp(a * 2.0 - b, vec4(0.0), vec4(255.0)) + b) / 2.0); }
+`;
+
+// The three scalers that follow came to PixelFilterJS from FNES: EPX's rule on the four neighbours N, W, E, S (a corner takes the colour of the neighbour beside it when
+// the two neighbours at that corner agree and the two on the other sides differ from them: with exact equality it is EPX, Scale2x), and where the rule does not
+// fire, a mix of the pixel with the neighbour on its side (Super 2x), that mix sharpened with an unsharp mask without the blur (Ultra 2x).
+SCALERS.super2x = `${PF_MIX}
+vec4 scale(float sx, float sy) {
+  vec4 n = P(0.0, -1.0);
+  vec4 w = P(-1.0, 0.0);
+  vec4 c = P(0.0, 0.0);
+  vec4 e = P(1.0, 0.0);
+  vec4 s = P(0.0, 1.0);
+  vec4 cw = ipq(c, w, 3.0, 1.0);
+  vec4 ce = ipq(c, e, 3.0, 1.0);
+  if (sy < 0.5) {
+    if (sx < 0.5) {
+      if (eq(w, n) && ne(n, e) && ne(w, s)) { return w; }
+      return cw;
+    }
+    if (eq(n, e) && ne(n, w) && ne(e, s)) { return e; }
+    return ce;
+  }
+  if (sx < 0.5) {
+    if (eq(w, s) && ne(w, n) && ne(s, e)) { return w; }
+    return cw;
+  }
+  if (eq(s, e) && ne(w, s) && ne(n, e)) { return e; }
+  return ce;
+}
+`;
+SCALERS.ultra2x = `${PF_MIX}
+vec4 scale(float sx, float sy) {
+  vec4 n = P(0.0, -1.0);
+  vec4 w = P(-1.0, 0.0);
+  vec4 c = P(0.0, 0.0);
+  vec4 e = P(1.0, 0.0);
+  vec4 s = P(0.0, 1.0);
+  vec4 cw = ipq(c, w, 3.0, 1.0);
+  vec4 ce = ipq(c, e, 3.0, 1.0);
+  vec4 r = cw;
+  if (sy < 0.5) {
+    if (sx < 0.5) {
+      if (eq(w, n) && ne(n, e) && ne(w, s)) { r = w; }
+    } else {
+      r = ce;
+      if (eq(n, e) && ne(n, w) && ne(e, s)) { r = e; }
+    }
+  } else {
+    if (sx < 0.5) {
+      if (eq(w, s) && ne(w, n) && ne(s, e)) { r = w; }
+    } else {
+      r = ce;
+      if (eq(s, e) && ne(w, s) && ne(n, e)) { r = e; }
+    }
+  }
+  return unmix(r, c);
+}
+`;
+// DES: the same four corners (the neighbour or the pixel itself), then each is mixed 3:1 with the pixel and with the pixel's own mix with the neighbours E, S, SE
+SCALERS.des2x = `${PF_MIX}
+vec4 scale(float sx, float sy) {
+  vec4 n = P(0.0, -1.0);
+  vec4 w = P(-1.0, 0.0);
+  vec4 c = P(0.0, 0.0);
+  vec4 e = P(1.0, 0.0);
+  vec4 s = P(0.0, 1.0);
+  vec4 se = P(1.0, 1.0);
+  if (sy < 0.5) {
+    if (sx < 0.5) {
+      vec4 d1 = c;
+      if (eq(w, n) && ne(n, e) && ne(w, s)) { d1 = w; }
+      return ipq(d1, c, 3.0, 1.0);
+    }
+    vec4 d2 = c;
+    if (eq(n, e) && ne(n, w) && ne(e, s)) { d2 = e; }
+    return ipq(d2, ipq(c, e, 3.0, 1.0), 3.0, 1.0);
+  }
+  if (sx < 0.5) {
+    vec4 d3 = c;
+    if (eq(w, s) && ne(w, n) && ne(s, e)) { d3 = w; }
+    return ipq(d3, ipq(c, s, 3.0, 1.0), 3.0, 1.0);
+  }
+  vec4 d4 = c;
+  if (eq(s, e) && ne(w, s) && ne(n, e)) { d4 = e; }
+  return ipq(d4, ipq(c, se, 3.0, 1.0), 3.0, 1.0);
+}
+`;
+
+// Bilinear+ and Bilinear+ with gamma: the four pixels of a result from the pixel and its neighbours to the right and below (no shift of half a pixel back, so the
+// picture drifts a little to the top left, as the C bilinear's does the other way).  The first pixel is a 5:2:1 mix of the pixel and the two neighbours; the
+// second, third and fourth are the plain means with the right, the lower and both neighbours.  The gamma variant makes the first darker (10:2:2, times 14/16);
+// PixelFilterJS applies the 14/16 to the alpha too, which turns every opaque pixel at the top left of its four semi-transparent: not copied here.
+SCALERS.bilinearplus = `${PF_MIX}
+vec4 scale(float sx, float sy) {
+  vec4 c00 = P(0.0, 0.0);
+  vec4 c01 = P(1.0, 0.0);
+  vec4 c10 = P(0.0, 1.0);
+  vec4 c11 = P(1.0, 1.0);
+  if (sy < 0.5) {
+    if (sx < 0.5) { return floor((c00 * 5.0 + c01 * 2.0 + c10) / 8.0); }
+    return ip2(c00, c01);
+  }
+  if (sx < 0.5) { return ip2(c00, c10); }
+  return ip4(c00, c01, c10, c11);
+}
+`;
+SCALERS.bilinearplusgamma = `${PF_MIX}
+vec4 scale(float sx, float sy) {
+  vec4 c00 = P(0.0, 0.0);
+  vec4 c01 = P(1.0, 0.0);
+  vec4 c10 = P(0.0, 1.0);
+  vec4 c11 = P(1.0, 1.0);
+  if (sy < 0.5) {
+    if (sx < 0.5) {
+      vec4 g = floor((c00 * 10.0 + c01 * 2.0 + c10 * 2.0) / 14.0);
+      return vec4(floor(g.rgb * 14.0 / 16.0), g.a);
+    }
+    return ip2(c00, c01);
+  }
+  if (sx < 0.5) { return ip2(c00, c10); }
+  return ip4(c00, c01, c10, c11);
+}
+`;
+
+// (PixelFilterJS truncates the result of Lanczos, and its parseInt turns a value that should be 0 but is 1e-15 into 1: it makes up to 9 of it.  Rounded here.)
+// Bicubic (the Catmull-Rom spline of PixelFilterJS's bicubic: CubicHermite, from blog.demofox.org) and Lanczos 3 for any scale.  PixelFilterJS puts the first and
+// last pixel of the result on the first and last of the picture (bicubic) and the pixel r of the result at r / K of the picture (Lanczos), which shifts the picture
+// by up to half a pixel; here, as for every scaler of EmuShell, the middle of a result pixel is at (r + 0.5) / K of a picture pixel, so the pixels of the picture stay
+// where the game draws them.
+const PF_CUBIC = `
+vec4 cubic(vec4 A, vec4 B, vec4 C, vec4 D, float t) {
+  vec4 a = -A / 2.0 + (3.0 * B) / 2.0 - (3.0 * C) / 2.0 + D / 2.0;
+  vec4 b = A - (5.0 * B) / 2.0 + 2.0 * C - D / 2.0;
+  vec4 c = -A / 2.0 + C / 2.0;
+  return ((a * t + b) * t + c) * t + B;
+}
+`;
+SCALERS.bicubic = `${PF_CUBIC}
+vec4 scale(float sx, float sy) {
+  vec2 pos = vec2((sx + 0.5) / K - 0.5, (sy + 0.5) / K - 0.5);
+  vec2 base = floor(pos);
+  vec2 t = pos - base;
+  vec4 r0 = cubic(P(base.x - 1.0, base.y - 1.0), P(base.x, base.y - 1.0), P(base.x + 1.0, base.y - 1.0), P(base.x + 2.0, base.y - 1.0), t.x);
+  vec4 r1 = cubic(P(base.x - 1.0, base.y), P(base.x, base.y), P(base.x + 1.0, base.y), P(base.x + 2.0, base.y), t.x);
+  vec4 r2 = cubic(P(base.x - 1.0, base.y + 1.0), P(base.x, base.y + 1.0), P(base.x + 1.0, base.y + 1.0), P(base.x + 2.0, base.y + 1.0), t.x);
+  vec4 r3 = cubic(P(base.x - 1.0, base.y + 2.0), P(base.x, base.y + 2.0), P(base.x + 1.0, base.y + 2.0), P(base.x + 2.0, base.y + 2.0), t.x);
+  return floor(clamp(cubic(r0, r1, r2, r3, t.y), vec4(0.0), vec4(255.0)) + 0.5);
+}
+`;
+const PF_LANCZOS = `
+float sinc(float x) {
+  float a = x * 3.14159265358979;
+  if (abs(a) < 0.01) { return 1.0 + a * a * (-1.0 / 6.0 + a * a / 120.0); }
+  return sin(a) / a;
+}
+float lanczos3(float x) {
+  if (abs(x) < 3.0) { return sinc(x) * sinc(x / 3.0); }
+  return 0.0;
+}
+`;
+function lanczosSource() {
+  const ks = [-2, -1, 0, 1, 2, 3];
+  let s = `${PF_LANCZOS}
+vec4 scale(float sx, float sy) {
+  vec2 pos = vec2((sx + 0.5) / K - 0.5, (sy + 0.5) / K - 0.5);
+  vec2 base = floor(pos);
+  vec2 f = pos - base;
+`;
+  ks.forEach((k, i) => { s += `  float wx${i} = lanczos3(f.x - (${k}.0));\n  float wy${i} = lanczos3(f.y - (${k}.0));\n`; });
+  ks.forEach((j, r) => {
+    s += `  vec4 r${r} = ${ks.map((k, i) => `wx${i} * P(base.x + (${k}.0), base.y + (${j}.0))`).join(' + ')};\n`;
+  });
+  s += `  vec4 sum = ${ks.map((k, i) => `wy${i} * r${i}`).join(' + ')};
+  float total = (${ks.map((k, i) => `wx${i}`).join(' + ')}) * (${ks.map((k, i) => `wy${i}`).join(' + ')});
+  return floor(clamp(sum / total, vec4(0.0), vec4(255.0)) + 0.5);
+}
+`;
+  return s;
+}
+SCALERS.lanczos = lanczosSource();
+
+// SABR v3.0 by Joshua Street (GPL 2 or later; "portions of this algorithm were taken from Hyllian's 5xBR v3.7c"), from libretro's glsl-shaders (sabr/shaders/sabr-v3.0.glsl),
+// for any scale: the result pixel (sx, sy) is the place (sx + 0.5) / K, (sy + 0.5) / K in its picture pixel (fp of the original).  The original works on the four
+// corners of a pixel at once in 4-vectors; so does this (0.0 and 1.0 for the bvec4 of the original: and is a product, or a maximum, not a negation of one minus).  It
+// leaves out the original's `tc * vec2(1.0004, 1.0)`, a stretch that moves its picture up to 0.13 of a pixel to the right across the screen, and copies the
+// alpha of the pixel (the original makes opaque pixels).  The luminance weights are the original's (0.21, 0.72, 0.07); PixelFilterJS's port has 0.299, 0.587, 0.114,
+// and three slips (the top row of its mask reads its y from x, its offsets are 1 / scale of a pixel, and p17 is p11's).
+const SABR = `
+float bf(bool b) {
+  if (b) { return 1.0; }
+  return 0.0;
+}
+vec4 lt4(vec4 a, vec4 b) { return vec4(bf(a.x < b.x), bf(a.y < b.y), bf(a.z < b.z), bf(a.w < b.w)); }
+vec4 le4(vec4 a, vec4 b) { return vec4(bf(a.x <= b.x), bf(a.y <= b.y), bf(a.z <= b.z), bf(a.w <= b.w)); }
+vec4 ne4(vec4 a, vec4 b) { return vec4(bf(a.x != b.x), bf(a.y != b.y), bf(a.z != b.z), bf(a.w != b.w)); }
+vec4 not4(vec4 a) { return vec4(1.0) - a; }
+vec4 lumTo(vec3 v0, vec3 v1, vec3 v2, vec3 v3) {
+  vec3 l = vec3(0.21, 0.72, 0.07);
+  return vec4(dot(l, v0), dot(l, v1), dot(l, v2), dot(l, v3));
+}
+vec4 lumDf(vec4 a, vec4 b) { return abs(a - b); }
+vec4 lumEq(vec4 a, vec4 b) { return lt4(lumDf(a, b), vec4(0.32)); }
+vec4 lumWd(vec4 a, vec4 b, vec4 c, vec4 d, vec4 e, vec4 f, vec4 g, vec4 h) {
+  return lumDf(a, b) + lumDf(a, c) + lumDf(d, e) + lumDf(d, f) + 4.0 * lumDf(g, h);
+}
+float cDf(vec3 c1, vec3 c2) {
+  vec3 df = abs(c1 - c2);
+  return df.x + df.y + df.z;
+}
+vec4 scale(float sx, float sy) {
+  vec3 P1 = P(-1.0, -2.0).rgb / 255.0;
+  vec3 P2 = P(0.0, -2.0).rgb / 255.0;
+  vec3 P3 = P(1.0, -2.0).rgb / 255.0;
+  vec3 P5 = P(-2.0, -1.0).rgb / 255.0;
+  vec3 P6 = P(-1.0, -1.0).rgb / 255.0;
+  vec3 P7 = P(0.0, -1.0).rgb / 255.0;
+  vec3 P8 = P(1.0, -1.0).rgb / 255.0;
+  vec3 P9 = P(2.0, -1.0).rgb / 255.0;
+  vec3 P10 = P(-2.0, 0.0).rgb / 255.0;
+  vec3 P11 = P(-1.0, 0.0).rgb / 255.0;
+  vec4 c12 = P(0.0, 0.0);
+  vec3 P12 = c12.rgb / 255.0;
+  vec3 P13 = P(1.0, 0.0).rgb / 255.0;
+  vec3 P14 = P(2.0, 0.0).rgb / 255.0;
+  vec3 P15 = P(-2.0, 1.0).rgb / 255.0;
+  vec3 P16 = P(-1.0, 1.0).rgb / 255.0;
+  vec3 P17 = P(0.0, 1.0).rgb / 255.0;
+  vec3 P18 = P(1.0, 1.0).rgb / 255.0;
+  vec3 P19 = P(2.0, 1.0).rgb / 255.0;
+  vec3 P21 = P(-1.0, 2.0).rgb / 255.0;
+  vec3 P22 = P(0.0, 2.0).rgb / 255.0;
+  vec3 P23 = P(1.0, 2.0).rgb / 255.0;
+  vec4 p7 = lumTo(P7, P11, P17, P13);
+  vec4 p8 = lumTo(P8, P6, P16, P18);
+  vec4 p11 = p7.yzwx;
+  vec4 p12 = lumTo(P12, P12, P12, P12);
+  vec4 p13 = p7.wxyz;
+  vec4 p14 = lumTo(P14, P2, P10, P22);
+  vec4 p16 = p8.zwxy;
+  vec4 p17 = p7.zwxy;
+  vec4 p18 = p8.wxyz;
+  vec4 p19 = lumTo(P19, P3, P5, P21);
+  vec4 p22 = p14.wxyz;
+  vec4 p23 = lumTo(P23, P9, P1, P15);
+  vec2 fp = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec4 Ai = vec4(1.0, -1.0, -1.0, 1.0);
+  vec4 B45 = vec4(1.0, 1.0, -1.0, -1.0);
+  vec4 C45 = vec4(1.5, 0.5, -0.5, 0.5);
+  vec4 B30 = vec4(0.5, 2.0, -0.5, -2.0);
+  vec4 C30 = vec4(1.0, 1.0, -0.5, 0.0);
+  vec4 B60 = vec4(2.0, 0.5, -2.0, -0.5);
+  vec4 C60 = vec4(2.0, 0.0, -1.0, 0.5);
+  vec4 M45 = vec4(0.4, 0.4, 0.4, 0.4);
+  vec4 M30 = vec4(0.2, 0.4, 0.2, 0.4);
+  vec4 M60 = M30.yxwz;
+  vec4 Mshift = vec4(0.2);
+  vec4 ma45 = smoothstep(C45 - M45, C45 + M45, Ai * fp.y + B45 * fp.x);
+  vec4 ma30 = smoothstep(C30 - M30, C30 + M30, Ai * fp.y + B30 * fp.x);
+  vec4 ma60 = smoothstep(C60 - M60, C60 + M60, Ai * fp.y + B60 * fp.x);
+  vec4 marn = smoothstep(C45 - M45 + Mshift, C45 + M45 + Mshift, Ai * fp.y + B45 * fp.x);
+  vec4 e45 = lumWd(p12, p8, p16, p18, p22, p14, p17, p13);
+  vec4 econt = lumWd(p17, p11, p23, p13, p7, p19, p12, p18);
+  vec4 e30 = lumDf(p13, p16);
+  vec4 e60 = lumDf(p8, p17);
+  vec4 r45_1 = ne4(p12, p13) * ne4(p12, p17);
+  vec4 r45_2 = not4(lumEq(p13, p7)) * not4(lumEq(p13, p8));
+  vec4 r45_3 = not4(lumEq(p17, p11)) * not4(lumEq(p17, p16));
+  vec4 r45_4_1 = not4(lumEq(p13, p14)) * not4(lumEq(p13, p19));
+  vec4 r45_4_2 = not4(lumEq(p17, p22)) * not4(lumEq(p17, p23));
+  vec4 r45_4 = lumEq(p12, p18) * max(r45_4_1, r45_4_2);
+  vec4 r45_5 = max(lumEq(p12, p16), lumEq(p12, p8));
+  vec4 r45 = r45_1 * max(max(max(r45_2, r45_3), r45_4), r45_5);
+  vec4 r30 = ne4(p12, p16) * ne4(p11, p16);
+  vec4 r60 = ne4(p12, p8) * ne4(p7, p8);
+  vec4 edr45 = lt4(e45, econt) * r45;
+  vec4 edrrn = le4(e45, econt);
+  vec4 edr30 = le4(2.0 * e30, e60) * r30;
+  vec4 edr60 = le4(2.0 * e60, e30) * r60;
+  vec4 final45 = not4(edr30) * not4(edr60) * edr45;
+  vec4 final30 = edr45 * not4(edr60) * edr30;
+  vec4 final60 = edr45 * not4(edr30) * edr60;
+  vec4 final36 = edr60 * edr30 * edr45;
+  vec4 finalrn = not4(edr45) * edrrn;
+  vec4 px = step(lumDf(p12, p17), lumDf(p12, p13));
+  vec4 mac = final36 * max(ma30, ma60) + final30 * ma30 + final60 * ma60 + final45 * ma45 + finalrn * marn;
+  vec3 res1 = P12;
+  res1 = mix(res1, mix(P13, P17, px.x), mac.x);
+  res1 = mix(res1, mix(P7, P13, px.y), mac.y);
+  res1 = mix(res1, mix(P11, P7, px.z), mac.z);
+  res1 = mix(res1, mix(P17, P11, px.w), mac.w);
+  vec3 res2 = P12;
+  res2 = mix(res2, mix(P17, P11, px.w), mac.w);
+  res2 = mix(res2, mix(P11, P7, px.z), mac.z);
+  res2 = mix(res2, mix(P7, P13, px.y), mac.y);
+  res2 = mix(res2, mix(P13, P17, px.x), mac.x);
+  vec3 res = mix(res1, res2, step(cDf(P12, res1), cDf(P12, res2)));
+  return vec4(floor(res * 255.0 + 0.5), c12.a);
+}
+`;
+SCALERS.sabr = SABR;
+
+// Reverse anti-aliasing by Christoph Feck (2012, BSD 2-clause), as Hyllian made it a shader (libretro: anti-aliasing/shaders/reverse-aa.glsl; "works best at 2x"): along each row
+// and column through the pixel it finds the slope the neighbours make (a tilt, limited so that no value passes the middle or the neighbour), and moves the colour
+// of the result pixel along it by the place in the pixel: the opposite of what an anti-aliased edge did.  The second form (reverse-aa-noring.cg) keeps the result between the
+// smallest and the largest of the pixel and its four neighbours, which stops the rings next to a hard edge.
+const REVERSE_AA = `
+vec3 res2x(vec3 pre2, vec3 pre1, vec3 px, vec3 pos1, vec3 pos2) {
+  vec3 df0 = pre1 - pre2;
+  vec3 df1 = px - pre1;
+  vec3 df2 = pos1 - px;
+  vec3 df3 = pos2 - pos1;
+  vec3 m = 0.5 - abs(px - 0.5);
+  m = 2.0 * min(m, min(abs(df1), abs(df2)));
+  vec3 t = (7.0 * (df1 + df2) - 3.0 * (df0 + df3)) / 16.0;
+  return clamp(t, -m, m);
+}
+`;
+SCALERS.reverseaa = `${REVERSE_AA}
+vec4 scale(float sx, float sy) {
+  vec2 pos = vec2((sx + 0.5) / K - 0.5, (sy + 0.5) / K - 0.5);
+  vec4 c = P(0.0, 0.0);
+  vec3 E = c.rgb / 255.0;
+  vec3 tx = res2x(P(-2.0, 0.0).rgb / 255.0, P(-1.0, 0.0).rgb / 255.0, E, P(1.0, 0.0).rgb / 255.0, P(2.0, 0.0).rgb / 255.0) * pos.x;
+  vec3 ty = res2x(P(0.0, -2.0).rgb / 255.0, P(0.0, -1.0).rgb / 255.0, E, P(0.0, 1.0).rgb / 255.0, P(0.0, 2.0).rgb / 255.0) * pos.y;
+  vec3 res = clamp(E + 2.0 * (tx + ty), vec3(0.0), vec3(1.0));
+  return vec4(floor(res * 255.0 + 0.5), c.a);
+}
+`;
+SCALERS.reverseaanr = `${REVERSE_AA}
+vec4 scale(float sx, float sy) {
+  vec2 pos = vec2((sx + 0.5) / K - 0.5, (sy + 0.5) / K - 0.5);
+  vec4 c = P(0.0, 0.0);
+  vec3 E = c.rgb / 255.0;
+  vec3 B = P(0.0, -1.0).rgb / 255.0;
+  vec3 D = P(-1.0, 0.0).rgb / 255.0;
+  vec3 F = P(1.0, 0.0).rgb / 255.0;
+  vec3 H = P(0.0, 1.0).rgb / 255.0;
+  vec3 tx = res2x(P(-2.0, 0.0).rgb / 255.0, D, E, F, P(2.0, 0.0).rgb / 255.0) * pos.x;
+  vec3 ty = res2x(P(0.0, -2.0).rgb / 255.0, B, E, H, P(0.0, 2.0).rgb / 255.0) * pos.y;
+  vec3 res = E + 2.0 * (tx + ty);
+  vec3 lo = min(min(min(min(B, D), E), F), H);
+  vec3 hi = max(max(max(max(B, D), E), F), H);
+  return vec4(floor(clamp(res, lo, hi) * 255.0 + 0.5), c.a);
+}
+`;
+
+// ---- guest(r)'s and Hyllian's shaders from libretro's glsl-shaders: Scale2xPlus, 2xScaleHQ, 4xScaleHQ, 2xSaL, DDT ----------------------------------------------------------------
+// They sample the picture with nearest pixels at fractions of a pixel around the middle of the result pixel (p, its place in its picture pixel: (sx + 0.5) / K), so a tap
+// of offset o is the picture pixel floor(p + o) of the pixel's neighbourhood: tp().  The colours are 0..1 as in the originals; the alpha of the pixel is kept (they make
+// opaque pixels).
+const GR = `
+vec3 tp(vec2 p, float ox, float oy) { return P(floor(p.x + ox), floor(p.y + oy)).rgb / 255.0; }
+vec4 grOut(vec3 c) { return vec4(floor(clamp(c, vec3(0.0), vec3(1.0)) * 255.0 + 0.5), P(0.0, 0.0).a); }
+`;
+// Scale2xPlus (guest(r), 2007, after Scale2x of Andrea Mazzoleni; GPL): the four Scale2x corners of a pixel, with the parent test of Scale2x's own
+// (B != H and D != F), mixed bilinearly by the place in the pixel, which smooths the steps Scale2x makes
+SCALERS.scale2xplus = `${GR}
+vec4 scale(float sx, float sy) {
+  vec2 fp = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec3 B = P(0.0, -1.0).rgb;
+  vec3 D = P(-1.0, 0.0).rgb;
+  vec3 E = P(0.0, 0.0).rgb;
+  vec3 F = P(1.0, 0.0).rgb;
+  vec3 H = P(0.0, 1.0).rgb;
+  bool par = !eq(vec4(B, 0.0), vec4(H, 0.0)) && !eq(vec4(D, 0.0), vec4(F, 0.0));
+  vec3 E0 = E;
+  vec3 E1 = E;
+  vec3 E2 = E;
+  vec3 E3 = E;
+  if (par && eq(vec4(D, 0.0), vec4(B, 0.0))) { E0 = D; }
+  if (par && eq(vec4(B, 0.0), vec4(F, 0.0))) { E1 = F; }
+  if (par && eq(vec4(D, 0.0), vec4(H, 0.0))) { E2 = D; }
+  if (par && eq(vec4(H, 0.0), vec4(F, 0.0))) { E3 = F; }
+  vec3 c = (E3 * fp.x + E2 * (1.0 - fp.x)) * fp.y + (E1 * fp.x + E0 * (1.0 - fp.x)) * (1.0 - fp.y);
+  return vec4(floor(c + 0.5), P(0.0, 0.0).a);
+}
+`;
+// 2xScaleHQ (guest(r), 2005, GPL 2 or later): the pixel is first mixed with the four neighbours along the diagonals by how little the two across differ, then softened
+// with the four beside it by weights that fall with their contrast
+SCALERS.scalehq2x = `${GR}
+vec4 scale(float sx, float sy) {
+  vec2 p = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec3 dt = vec3(1.0);
+  vec3 c00 = tp(p, -0.5, -0.5);
+  vec3 c10 = tp(p, 0.0, -0.5);
+  vec3 c20 = tp(p, 0.5, -0.5);
+  vec3 c01 = tp(p, -0.5, 0.0);
+  vec3 c11 = tp(p, 0.0, 0.0);
+  vec3 c21 = tp(p, 0.5, 0.0);
+  vec3 c02 = tp(p, -0.5, 0.5);
+  vec3 c12 = tp(p, 0.0, 0.5);
+  vec3 c22 = tp(p, 0.5, 0.5);
+  float mx = 0.325;
+  float k = -0.250;
+  float max_w = 0.25;
+  float min_w = -0.05;
+  float lum_add = 0.25;
+  float md1 = dot(abs(c00 - c22), dt);
+  float md2 = dot(abs(c02 - c20), dt);
+  float w1 = dot(abs(c22 - c11), dt) * md2;
+  float w2 = dot(abs(c02 - c11), dt) * md1;
+  float w3 = dot(abs(c00 - c11), dt) * md2;
+  float w4 = dot(abs(c20 - c11), dt) * md1;
+  float t1 = w1 + w3;
+  float t2 = w2 + w4;
+  float ww = max(t1, t2) + 0.0001;
+  c11 = (w1 * c00 + w2 * c20 + w3 * c22 + w4 * c02 + ww * c11) / (t1 + t2 + ww);
+  float lc1 = k / (0.12 * dot(c10 + c12 + c11, dt) + lum_add);
+  float lc2 = k / (0.12 * dot(c01 + c21 + c11, dt) + lum_add);
+  w1 = clamp(lc1 * dot(abs(c11 - c10), dt) + mx, min_w, max_w);
+  w2 = clamp(lc2 * dot(abs(c11 - c21), dt) + mx, min_w, max_w);
+  w3 = clamp(lc1 * dot(abs(c11 - c12), dt) + mx, min_w, max_w);
+  w4 = clamp(lc2 * dot(abs(c11 - c01), dt) + mx, min_w, max_w);
+  return grOut(w1 * c10 + w2 * c21 + w3 * c12 + w4 * c01 + (1.0 - w1 - w2 - w3 - w4) * c11);
+}
+`;
+// 4xScaleHQ (guest(r), 2005, GPL 2 or later): the same idea at quarter pixels, with the diagonals at a distance of a half and a quarter
+SCALERS.scalehq4x = `${GR}
+vec4 scale(float sx, float sy) {
+  vec2 p = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec3 dt = vec3(1.0);
+  float mx = 1.0;
+  float k = -1.10;
+  float max_w = 0.75;
+  float min_w = 0.03;
+  float lum_add = 0.33;
+  vec3 c = tp(p, 0.0, 0.0);
+  vec3 i1 = tp(p, -0.25, -0.25);
+  vec3 i2 = tp(p, 0.25, -0.25);
+  vec3 i3 = tp(p, 0.25, 0.25);
+  vec3 i4 = tp(p, -0.25, 0.25);
+  vec3 o1 = tp(p, -0.5, -0.5);
+  vec3 o2 = tp(p, 0.5, -0.5);
+  vec3 o3 = tp(p, 0.5, 0.5);
+  vec3 o4 = tp(p, -0.5, 0.5);
+  vec3 s1 = tp(p, 0.0, -0.5);
+  vec3 s2 = tp(p, 0.5, 0.0);
+  vec3 s3 = tp(p, 0.0, 0.5);
+  vec3 s4 = tp(p, -0.5, 0.0);
+  float ko1 = dot(abs(o1 - c), dt);
+  float ko2 = dot(abs(o2 - c), dt);
+  float ko3 = dot(abs(o3 - c), dt);
+  float ko4 = dot(abs(o4 - c), dt);
+  float k1 = min(dot(abs(i1 - i3), dt), max(ko1, ko3));
+  float k2 = min(dot(abs(i2 - i4), dt), max(ko2, ko4));
+  float w1 = k2;
+  if (ko3 < ko1) { w1 = w1 * ko3 / ko1; }
+  float w2 = k1;
+  if (ko4 < ko2) { w2 = w2 * ko4 / ko2; }
+  float w3 = k2;
+  if (ko1 < ko3) { w3 = w3 * ko1 / ko3; }
+  float w4 = k1;
+  if (ko2 < ko4) { w4 = w4 * ko2 / ko4; }
+  c = (w1 * o1 + w2 * o2 + w3 * o3 + w4 * o4 + 0.001 * c) / (w1 + w2 + w3 + w4 + 0.001);
+  w1 = k * dot(abs(i1 - c) + abs(i3 - c), dt) / (0.125 * dot(i1 + i3, dt) + lum_add);
+  w2 = k * dot(abs(i2 - c) + abs(i4 - c), dt) / (0.125 * dot(i2 + i4, dt) + lum_add);
+  w3 = k * dot(abs(s1 - c) + abs(s3 - c), dt) / (0.125 * dot(s1 + s3, dt) + lum_add);
+  w4 = k * dot(abs(s2 - c) + abs(s4 - c), dt) / (0.125 * dot(s2 + s4, dt) + lum_add);
+  w1 = clamp(w1 + mx, min_w, max_w);
+  w2 = clamp(w2 + mx, min_w, max_w);
+  w3 = clamp(w3 + mx, min_w, max_w);
+  w4 = clamp(w4 + mx, min_w, max_w);
+  return grOut((w1 * (i1 + i3) + w2 * (i2 + i4) + w3 * (s1 + s3) + w4 * (s2 + s4) + c) / (2.0 * (w1 + w2 + w3 + w4) + 1.0));
+}
+`;
+// 2xSaL (guest(r), 2007, GPL 2 or later): the four pixels a quarter of a pixel away on the diagonals, mixed along the diagonal that differs less (the original's
+// 1.00001 on the coordinates puts an exact tie on the next pixel: here +1e-4)
+SCALERS.sal2x = `${GR}
+vec3 tq(vec2 p, float ox, float oy) { return P(floor(p.x + ox + 0.0001), floor(p.y + oy + 0.0001)).rgb / 255.0; }
+vec4 scale(float sx, float sy) {
+  vec2 p = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec3 dt = vec3(1.0);
+  vec3 c00 = tq(p, -0.25, -0.25);
+  vec3 c20 = tq(p, 0.25, -0.25);
+  vec3 c02 = tq(p, -0.25, 0.25);
+  vec3 c22 = tq(p, 0.25, 0.25);
+  float m1 = dot(abs(c00 - c22), dt) + 0.001;
+  float m2 = dot(abs(c02 - c20), dt) + 0.001;
+  return grOut((m1 * (c02 + c20) + m2 * (c22 + c00)) / (2.0 * (m1 + m2)));
+}
+`;
+// DDT, data-dependent triangulation (Hyllian, 2011-2016, MIT): the pixel, its neighbour along the side of the pixel the result pixel is on, and the diagonal one, are four corners;
+// the square is cut into triangles along the diagonal where the brightness differs less, the fourth corner is made to fit the plane of the other three, and the result is
+// the bilinear mix.  (The original compares distances in two units, a place in a pixel against a fraction of the picture: kept, with the size of the picture it reads.)
+SCALERS.ddt = `${GR}
+vec3 ddtBilinear(float p, float q, vec3 A, vec3 B, vec3 C, vec3 D) {
+  return (1.0 - p) * (1.0 - q) * A + p * (1.0 - q) * B + (1.0 - p) * q * C + p * q * D;
+}
+vec4 scale(float sx, float sy) {
+  vec2 sz = srcSize();
+  vec2 loc = ip + vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec2 pos = fract(loc * 1.00001) - vec2(0.4999, 0.4999);
+  vec2 dir = sign(pos);
+  vec2 g1 = vec2(dir.x / sz.x, 0.0);
+  vec2 g2 = vec2(0.0, dir.y / sz.y);
+  vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+  vec3 A = P(0.0, 0.0).rgb / 255.0;
+  vec3 B = P(dir.x, 0.0).rgb / 255.0;
+  vec3 C = P(0.0, dir.y).rgb / 255.0;
+  vec3 D = P(dir.x, dir.y).rgb / 255.0;
+  float a = dot(A, Y);
+  float b = dot(B, Y);
+  float c = dot(C, Y);
+  float d = dot(D, Y);
+  float p = abs(pos.x);
+  float q = abs(pos.y);
+  float k = distance(pos, g1);
+  float l = distance(pos, g2);
+  float wd1 = abs(a - d);
+  float wd2 = abs(b - c);
+  if (wd1 < wd2) {
+    if (k < l) {
+      C = A + D - B;
+    } else {
+      B = A + D - C;
+    }
+  } else if (wd1 > wd2) {
+    D = B + C - A;
+  }
+  return grOut(ddtBilinear(p, q, A, B, C, D));
+}
+`;
+
+// RotSprite (Xenowhirl, 2007) enlarges a sprite 8 times with Scale2x run three times (Lospec's own RotSprite does just that; the original looks for similar colours instead of equal
+// ones, a threshold that was never published), then rotates it with nearest pixels and shrinks it back; Fast RotSprite (Oleg Mekekechko, Pixel Studio) does the enlargement
+// with Scale3x, once.  As scalers they are those enlargements: 8x and 3x only (FIXED_SCALE in scaler-passes.js).
+SCALERS.rotsprite = SCALERS.epx;
+SCALERS.fastrotsprite = SCALERS.scale3x;
+
+// the scalers of files of their own (scaler-extra.js)
+for (const x of EXTRA) {
+  Object.assign(SCALERS, x.scalers);
+  Object.assign(SCALER_IDS, x.ids);
+  for (const n of x.anyScale || []) ANY_SCALE.add(n);
+  Object.assign(SCALER_OUT, x.out || {});
+  Object.assign(HQ_ROWS, x.hqRows || {});                   // (the scalers that read a table of cases from a texture: the renderers upload it)
+}
+
 export function dialectSource(name) {
   if (!SCALERS[name]) throw new Error(`no scaler ${name}`);
   return BASE + SCALERS[name];
@@ -1537,14 +2155,15 @@ export function glslFragment(name, es3, K = 2) {
   return `${head}uniform sampler2D uTex;
 uniform sampler2D uHq;
 uniform vec2 uSize;
-const float K = ${K.toFixed(1)};
+${OPTION_SCALERS.has(name) ? 'uniform vec4 uOptA;\nuniform vec4 uOptB;\nvec4 optA;\nvec4 optB;\n' : ''}const float K = ${K.toFixed(1)};
 vec2 ip;
+vec2 srcSize() { return uSize; }
 vec4 P(float dx, float dy) { return floor(texture2D(uTex, (ip + vec2(dx, dy) + 0.5) / uSize) * 255.0 + 0.5); }
 vec4 HQ(float pattern, float row) { return floor(texture2D(uHq, vec2((pattern + 0.5) / 256.0, (row + 0.5) / ${(HQ_ROWS[name] || 8).toFixed(1)})) * 255.0 + 0.5); }
 bool eq(vec4 a, vec4 b) { return all(equal(a, b)); }
 ${dialectSource(name)}
 void main() {
-  vec2 o = floor(gl_FragCoord.xy);
+  ${OPTION_SCALERS.has(name) ? 'optA = uOptA;\n  optB = uOptB;\n  ' : ''}vec2 o = floor(gl_FragCoord.xy);
   ip = floor((o + 0.5) / K);
   vec4 c = scale(o.x - K * ip.x, o.y - K * ip.y) / 255.0;
   ${es3 ? 'fragColor = c;' : 'gl_FragColor = c;'}
@@ -1579,8 +2198,9 @@ export function wgslModule(name, K = 2) {
   const usesHq = name in HQ_ROWS;
   return `@group(0) @binding(0) var tex: texture_2d<f32>;
 ${usesHq ? '@group(0) @binding(1) var hqtab: texture_2d<f32>;' : ''}
-const K: f32 = ${K.toFixed(1)};
+${OPTION_SCALERS.has(name) ? 'struct Opt { a: vec4<f32>, b: vec4<f32> };\n@group(0) @binding(2) var<uniform> uOpt: Opt;\nvar<private> optA: vec4<f32>;\nvar<private> optB: vec4<f32>;\n' : ''}const K: f32 = ${K.toFixed(1)};
 var<private> ip: vec2<f32>;
+fn srcSize() -> vec2<f32> { return vec2<f32>(textureDimensions(tex)); }
 fn P(dx: f32, dy: f32) -> vec4<f32> {
   let c = clamp(vec2<i32>(ip) + vec2<i32>(i32(dx), i32(dy)), vec2<i32>(0, 0), vec2<i32>(textureDimensions(tex)) - vec2<i32>(1, 1));
   return floor(textureLoad(tex, c, 0) * 255.0 + 0.5);
@@ -1595,7 +2215,7 @@ ${toWGSL(dialectSource(name))}
   return vec4<f32>(p[i], 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  let o = floor(pos.xy);
+  ${OPTION_SCALERS.has(name) ? 'optA = uOpt.a;\n  optB = uOpt.b;\n  ' : ''}let o = floor(pos.xy);
   ip = floor((o + 0.5) / K);
   return scale(o.x - K * ip.x, o.y - K * ip.y) / 255.0;
 }

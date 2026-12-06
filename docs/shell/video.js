@@ -6,7 +6,8 @@
 // wasm_interp_* (optional: pictures between the game's own steps, and the sub-pixel scroll).
 
 import { createGLRenderer } from './gl-renderer.js';
-import { SCALER_IDS, SCALER_OUT, PICTURE_W, PICTURE_H } from './scaler-shaders.js';
+import { SCALER_IDS, SCALER_OUT, SCALER_OPTIONS, PICTURE_W, PICTURE_H } from './scaler-shaders.js';
+import { EXTRA } from './scaler-extra.js';
 import { packDepixelGraph } from './depixel-graph.js';
 import { passDefinition, scalesOf, SCALE_CHOICES } from './scaler-passes.js';
 
@@ -36,9 +37,12 @@ const SCALERS = {
   depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
   cleanedge: 14, hq3x: 15, hq4x: 16,
   superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20, scalefxhybrid: 21, omniscale: 23,
-  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30,
+  super2x: 31, ultra2x: 32, des2x: 33, bilinearplus: 34, bilinearplusgamma: 35, bicubic: 36, lanczos: 37,
+  sabr: 38, reverseaa: 39, reverseaanr: 40, scale2xplus: 41, scalehq2x: 42, scalehq4x: 43, sal2x: 44, ddt: 45, rotsprite: 64, fastrotsprite: 65, hq2xsmart: 70, hq3xsmart: 71, hq4xsmart: 72,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
   scale3x: 22,                                                    // in the module and as a shader
 };
+for (const x of EXTRA) Object.assign(SCALERS, x.ids);                // (the scalers of files of their own)
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
 const C_FACTOR = { hq3x: 3, hq4x: 4, scale3x: 3 };                            // how many times as large the result of a scaler of the module is (2 for the others, but the depixelizer)
 // What a new browser gets: ScaleFX at 3x with fake scanlines at 100%.  A renderer that cannot run ScaleFX (it needs float textures) gets xBRZ instead, and
@@ -140,7 +144,7 @@ if (!SCAN_MODES.includes(scanMode)) scanMode = DEFAULT_SCAN;
 // the GPU renderers.  'off', or 'crt', 'flatcrt', 'lcd', 'monolcd': drawn on top of the scaler and the scanlines (the effect sees what the scaler made, and the scanlines
 // are still drawn over it; with a browser filter for the scaler it sees the plain 320x200 picture, as SameBoy's own effects do).  (An early version also had them instead of
 // the scaler, and kept 'over-crt' and so on for these: such a choice is read as the plain name.)
-const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd'];
+const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd', 'zfast', 'dotmask', 'phosphor', 'tv', 'tvzero', 'bevel', 'retro', 'bead', 'rgbprinter', 'neon', 'emboss', 'kuwahara', 'grayscale', 'gbgreen', 'sgbgreen'];
 let effectChoice = (prefs.get('effect', 'off') || 'off').replace(/^over-/, '');
 if (!EFFECT_VALUES.includes(effectChoice)) effectChoice = 'off';
 const effectUsable = () => effectChoice !== 'off' && !!rend && rend.effects.includes(effectChoice);     // (a renderer that cannot run it draws without it)
@@ -395,7 +399,8 @@ function paintGpu(big, layer, gpuScaler, remote, extAlgo, scale) {
   let effect = null;
   if (effectUsable()) {
     const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, k = top === 'ext' || gpuScaler ? scale : 1;
-    effect = { name: effectChoice, lw: W * k, lh: H * k, ow: Math.max(1, Math.round(r.width * dpr)), oh: Math.max(1, Math.round(r.height * dpr)) };
+    // avg: with the sub-pixel scroll the playfield is a fraction of a pixel lower, which a cell sees only as the mean of the rows across it (not with CRT scanlines in the frame: they would be averaged away)
+    effect = { name: effectChoice, lw: W * k, lh: H * k, ow: Math.max(1, Math.round(r.width * dpr)), oh: Math.max(1, Math.round(r.height * dpr)), avg: !!(big && layer && scanMode !== 'crt') };
   }
   lastGpuFrame = { cw, ch, algo: gpuScaler, scale, top, smooth: scaling === 'smooth', draws, effect };
   rend.draw(lastGpuFrame);
@@ -836,6 +841,29 @@ el.brightness.addEventListener('input', () => {
   prefs.set('brightness', String(brightness));
   applyBrightness();
 });
+
+// cleanEdge's settings, the ones of its page (torcado.com/cleanEdge): slopes (2:1 grade lines as well as 45 degree ones), line width (1; about 0.71 lines slopes up along the
+// diagonal) and the highest colour (white; the colour of the outlines of the art often works better).  The shader of the GPU renderers reads them as uniforms (SCALER_OPTIONS in
+// scaler-shaders.js); the C version of the 2D canvas has the defaults.
+let ceSlopes = prefs.get('ce-slopes', '1') === '1';
+let ceWidth = Number(prefs.get('ce-width', '1'));
+ceWidth = Number.isFinite(ceWidth) ? Math.min(2, Math.max(0, ceWidth)) : 1;
+let ceColor = String(prefs.get('ce-color', '')).toLowerCase();
+if (!/^#[0-9a-f]{6}$/.test(ceColor)) ceColor = '#ffffff';
+function applyCleanEdge() {
+  const o = SCALER_OPTIONS.cleanedge;
+  o.slopes = ceSlopes;
+  o.width = ceWidth;
+  o.color = [1, 3, 5].map((i) => parseInt(ceColor.slice(i, i + 2), 16) / 255);
+  core.toggle(el.ceSlopes, ceSlopes);
+  el.ceWidth.value = String(ceWidth);
+  el.ceColor.value = ceColor;
+  if (scaling === 'cleanedge' && M && fbPtr) { lastHash = -1; drawFrame(true); }
+}
+applyCleanEdge();
+el.ceSlopes.addEventListener('click', () => { ceSlopes = !ceSlopes; prefs.set('ce-slopes', ceSlopes ? '1' : '0'); applyCleanEdge(); });
+el.ceWidth.addEventListener('input', () => { ceWidth = Number(el.ceWidth.value); prefs.set('ce-width', String(ceWidth)); applyCleanEdge(); });
+el.ceColor.addEventListener('input', () => { ceColor = el.ceColor.value.toLowerCase(); prefs.set('ce-color', ceColor); applyCleanEdge(); });
 
 // The FPS counter: off, in the bar (bar) or over the picture in a corner is data-fps of the frame, which the stylesheet turns into where the number shows.
 function applyFpsCorner() {
