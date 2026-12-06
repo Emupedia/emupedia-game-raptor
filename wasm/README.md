@@ -559,11 +559,25 @@ they took on a VGA card.
     is why its mixes are brighter at the edges than those of the other scalers. It exists only as a shader (greyed out on Canvas 2D). The
     alpha channel (which SameBoy has not) is premultiplied and counts as a difference, which makes none for an opaque picture. Checked
     against SameBoy's shader run unchanged in WebGL 2 (`shell/tools/scaler-gpu-check.js`, `__scaleCheck` with `originalOmniscale`, from the
-    copy in `shell/tools/omniscale-original.glsl`) on 2 game frames, blocks and noise (5 pictures): at 2x, 4x, 6x and 8x at most 696 pixels of
+    copy in `shell/tools/sameboy/OmniScale.fsh`) on 2 game frames, blocks and noise (5 pictures): at 2x, 4x, 6x and 8x at most 696 pixels of
     1,280,000 to 20,480,000 differ, all by one level in a channel (the card's rounding of the power); at 3x the same off the middle lines of the
     pixels, and on them (where the original goes by the rounding of the card which side of the middle it is on, and this port always takes the
     first) up to 0.7% of the pixels differ, some by a lot at an edge. All three renderers differ from the original in about the same few hundred
     pixels, by one level.
+  - **SameBoy's other scalers** (Lior Halphon, MIT; the other scaling shaders of SameBoy's `Shaders/`, kept unchanged in `shell/tools/sameboy/`; the
+    menu group *SameBoy's other scalers*): *Bilinear, linear light*, *Smooth bilinear*, *Sharp bilinear* (SameBoy's `Pixelated`, September 2026),
+    *Anti-aliased Scale2x* and *Scale4x*, *OmniScale Legacy* and *Anti-aliased OmniScale Legacy*, and *HQ2x, SameBoy's version*. Like OmniScale they
+    are functions of the place of the result pixel in its source pixel, so they make **any** size, run in linear light and exist only as shaders (greyed
+    out on Canvas 2D). SameBoy's `NearestNeighbor` is the Pixelated filter of the page, and its `Scale2x` and `Scale4x` are EPX (2x and 4x), which gives
+    the same pixels (0 of 1.3 and of 5.1 million differ). Checked with `__sameboyCheck` (`shell/tools/scaler-gpu-check.js`) against SameBoy's shaders run
+    unchanged in WebGL 2, on all three renderers: on all 6,561 arrangements of three colours around a pixel, at 2x and 4x, none of the eight differs; on
+    game frames, blocks and noise at 2x to 8x, the Anti-aliased Scale2x, the Anti-aliased Scale4x and the HQ2x make the same pixels at 2x, 4x, 6x and 8x (at 3x off the middle
+    lines of the pixels), the bilinears differ by at most one level of a colour, the Legacy ones by at most 160 pixels of 16 million, and Sharp bilinear by up to 6 levels
+    in a dark channel next to a bright pixel (linear light makes a float error near black into levels: SameBoy's own shader moves by up to 7 when its
+    position is moved by 0.00002 of a pixel). At the exact middle of a pixel (an odd factor) or on the line a shader decides by, SameBoy's result goes by
+    the rounding of the card and this one always takes the first side, the same on every card. Not the same as EmuShell's *HQ2x*: SameBoy's HQ2x is a short rewrite of the idea (after Clement Boesch's
+    article "Butchering hqx scaling filters"), and the table-driven one of the page gives the pixels of hqx on all 6,561 arrangements while SameBoy's differs
+    from it on 1,312 of them (3,454 as SameBoy has it, in linear light).
   - **Super-xBR** (Hyllian, MIT, 2015; the passes of libretro's `super-xbr`, `Super-xBR` and `Super-xBR, smoother` in the dropdown): a
     multi-pass scaler (`shell/web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
     weights and the strength of the edge, pass 1 does the same on the diamond around the remaining two pixels of every 2x2, and in
