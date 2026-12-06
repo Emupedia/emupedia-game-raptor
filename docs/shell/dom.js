@@ -136,8 +136,8 @@ const MODEL = `<label class="pick" title="How the 320x200 picture is enlarged (n
   </select>
 </label>
 <label class="pick" title="Screen effects of SameBoy, which draw the screen one pixel of it at a time: CRT (curved), Flat CRT, LCD and Monochrome LCD. They are drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. With Pixelated as the Scaler and no Scanlines it sees the plain 320x200 picture, which is how SameBoy has them. They need the WebGL, WebGL 2 or WebGPU renderer; the Brightness setting still applies.">
-  <span>Effects</span>
-  <select id="effect" aria-label="Effects">
+  <span>Screen effect</span>
+  <select id="effect" aria-label="Screen effect">
     <option value="off" data-help="No effect.">Off</option>
     <option value="crt" data-gpu data-help="CRT: a curved tube with rounded corners, a shadow mask with the red, green and blue sub-pixels of every pixel, scanlines and a soft vertical blur. Drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. With Pixelated as the Scaler it sees the plain 320x200 picture, as in SameBoy. Needs a GPU renderer.">CRT (GPU renderers)</option>
     <option value="flatcrt" data-gpu data-help="Flat CRT: the CRT on a flat screen, with no curve and no rounded corners. Drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. With Pixelated as the Scaler it sees the plain 320x200 picture, as in SameBoy. Needs a GPU renderer.">Flat CRT (GPU renderers)</option>
