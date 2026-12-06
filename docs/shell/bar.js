@@ -540,12 +540,29 @@ function sliderRow(input, label, dflt, extra = {}) {
 }
 // a row that opens a view of the shell or of the game
 const goRow = (label, bind, value, help) => ({ kind: 'go', label, value, help, act: () => { view = { label, bind, parent: view }; render(true); } });
-// the Video section: the scaler and its scale, the renderer, the scanlines, the effects, the frame rate, the game's own switches and the sub-pixel scroll
-function describeVideo(d) {
-  for (const name of ['renderer', 'smooth', 'shape', 'scale', 'scaling', 'scan', 'effect']) {
+// The Effects row of the Video section opens a list of two choices: the scanlines and the screen effect.  Its value says what is on: the effect (without the words about
+// the renderers), with "+ scanlines" when they are on as well, or the scanlines alone, or Off.
+function effectsRow() {
+  const scan = sel('scan'), fx = sel('effect');
+  const effect = fx && fx.value !== 'off' ? chosen(fx).replace(/\s*\(GPU renderers\)$/, '') : '';
+  const lines = !!scan && scan.value !== 'off';
+  const value = effect ? (lines ? `${effect} + scanlines` : effect) : lines ? chosen(scan) : 'Off';
+  return goRow('Effects', 'effects', value, 'Scanlines over the picture, and the screen effects of SameBoy: CRT, Flat CRT, LCD and Monochrome LCD.');
+}
+function describeEffects(d) {
+  for (const name of ['scan', 'effect']) {
     const select = sel(name);
     if (select) d.push(selectRow(select));
   }
+  return d;
+}
+// the Video section: the scaler and its scale, the renderer, the effects (with the scanlines), the frame rate, the game's own switches and the sub-pixel scroll
+function describeVideo(d) {
+  for (const name of ['renderer', 'smooth', 'shape', 'scale', 'scaling']) {
+    const select = sel(name);
+    if (select) d.push(selectRow(select));
+  }
+  if (sel('scan') || sel('effect')) d.push(effectsRow());
   const bright = sel('brightness');                    // (video.js keeps it)
   if (bright) d.push(sliderRow(bright, 'Brightness', 115));
   d.push({ kind: 'sep' });
@@ -859,6 +876,7 @@ function describe() {
     d.push({ kind: 'back', label: view.label, act: () => { stopCapture(); view = view.parent || null; render(true); } });
     if (view.html !== undefined) { d.push({ kind: 'text', html: view.html }); return d; }
     if (view.bind === 'video') return describeVideo(d);
+    if (view.bind === 'effects') return describeEffects(d);
     if (view.bind === 'about') return describeAbout(d);
     if (view.bind === 'aboutblock') { d.push({ kind: 'text', html: aboutHtml(view.block) }); return d; }
     if (view.bind === 'howto') { d.push({ kind: 'text', html: howToHtml() }); return d; }
@@ -998,7 +1016,7 @@ const ICON = {
 // (a tick), the lists of pilots and the texts have none
 const ICON_OF = {
   'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'jet', 'User Interface': 'sliders', 'About': 'info',
-  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Effects': 'effects', 'Brightness': 'sun', 'Sub-pixel scroll': 'vmove',
+  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Effects': 'effects', 'Screen effect': 'effects', 'Brightness': 'sun', 'Sub-pixel scroll': 'vmove',
   'Master': 'volume', 'Vertical volume slider': 'vmove',
   'Steer with': 'steer', 'Touch controls': 'joystick', 'Show controls': 'eye', 'Joystick sensitivity': 'gauge', 'Redefine keyboard keys': 'keyboard', 'Redefine mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
