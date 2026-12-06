@@ -5,6 +5,21 @@
 export function createPage(core, video, { forget } = {}) {
   const { el, prefs, log, toast, setLabel } = core;
 
+  // One wrong key must not end a mission.  While the game runs and Ask before closing the page is on (core.askLeave):
+  //  * leaving the page (Ctrl+W, the cross of the tab or of the window, F5, a link in the same tab) makes the browser ask first: "Leave site?";
+  //  * Ctrl+W (Cmd+W on a Mac) is cancelled, so that it does not close the page at all.  A page can only do that where the browser hands it the key: in fullscreen
+  //    (Chrome and Edge keep every shortcut but F11 for the page there) and in an installed app's window.  In an ordinary tab the browser keeps Ctrl+W for itself
+  //    and the question above is all there is.
+  const guarded = () => core.running && core.askLeave && !core.leaving;
+  addEventListener('beforeunload', (e) => {
+    if (!guarded()) return;
+    e.preventDefault();
+    e.returnValue = '';              // (older browsers ask only for this; the text is theirs)
+  });
+  addEventListener('keydown', (e) => {
+    if (guarded() && e.code === 'KeyW' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) e.preventDefault();
+  }, true);
+
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); });
   el.full.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -49,9 +64,9 @@ export function createPage(core, video, { forget } = {}) {
   el.forget.addEventListener('click', async () => {
     if (!forget || !confirm(forget.confirm)) return;
     await forget.clear();
-    location.reload();
+    core.reload();
   });
-  el.restart.addEventListener('click', () => location.reload());
+  el.restart.addEventListener('click', () => core.reload());
 
   return {
     sound: {
