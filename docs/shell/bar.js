@@ -886,11 +886,23 @@ function describe() {
         select.value = opt.value; select.dispatchEvent(new Event('change', { bubbles: true })); render();
       },
     });
-    for (const child of select.children) {
-      if (child.tagName === 'OPTGROUP') {
+    // An <optgroup data-family> is a family of choices: one row that shows the chosen one when it is in it and opens a list of its own choices (view.family), with the
+    // family's name for the way back.  A data-heading is a heading over it.  The other groups are headings over their choices, as ever.
+    const family = view.family || null;
+    for (const child of family ? [family] : select.children) {
+      if (child.tagName !== 'OPTGROUP') { add(child); continue; }
+      if (family) { for (const opt of child.children) add(opt); continue; }
+      if (child.dataset.family !== undefined) {
+        const opts = [...child.children], now = opts.find((o) => o.value === select.value);
+        if (child.dataset.heading) d.push({ kind: 'grp', label: child.dataset.heading });
+        d.push({
+          kind: 'go', label: child.label, value: now ? textOf(now) : '', current: !!now, help: child.dataset.help || '', disabled: opts.every((o) => o.disabled || o.hidden),
+          act: () => { view = { label: child.label, select, family: child, parent: view }; render(true); },
+        });
+      } else {
         d.push({ kind: 'grp', label: child.label });
         for (const opt of child.children) add(opt);
-      } else add(child);
+      }
     }
     menu.after?.(select, d, ui);
     return d;
@@ -1077,6 +1089,7 @@ function node(item) {
   b.type = 'button';
   b.className = 'prow' + (item.kind === 'go' || item.sub ? ' go' : '') + (item.kind === 'back' ? ' back' : '') + (item.kind === 'opt' ? ' opt' : '') + (item.danger ? ' danger' : '') + (item.listening ? ' listen' : '');
   b.setAttribute('role', item.kind === 'opt' ? 'menuitemradio' : item.kind === 'toggle' ? 'menuitemcheckbox' : 'menuitem');
+  if (item.current) b.setAttribute('aria-current', 'true');            // (the family that has the chosen scaler in it)
   if (item.help) { b.dataset.help = item.help; b.dataset.tip = item.label; }       // the bubble of showTip, not the browser's tooltip
   if (item.kind === 'opt') {
     b.setAttribute('aria-checked', String(!!item.checked));
@@ -1142,7 +1155,7 @@ function render(force) {
   }
   panel.scrollTop = force ? 0 : top;
   if (view && view.select && force) {                   // a list of choices: show the chosen one
-    const on = panel.querySelector('[aria-checked="true"]');
+    const on = panel.querySelector('[aria-checked="true"], [aria-current="true"]');
     if (on) on.scrollIntoView({ block: 'nearest' });
   }
   if (focused >= 0) {                                   // the keyboard was in the panel: keep it on the same row (the first of a new list)

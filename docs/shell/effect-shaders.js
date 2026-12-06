@@ -8,8 +8,8 @@
 // filters: the picture read in linear light (to the power of 2.2), the result written with the power of 1 / 2.2.
 //
 // What they look at is the frame as the renderer has drawn it into a texture of its own (the picture, the playfield moved by the sub-pixel scroll, the information
-// bar, the CRT scanlines of the Scanlines choice when they are on): `uLogical` says how many of its pixels make a pixel of the picture to the effect: 320x200 when
-// the effect is instead of the scaler, and the scaler's result (320x200 times the Scale) when it is on top of it.  A cell of it is read at its middle, so a texture that
+// bar, the CRT scanlines of the Scanlines choice when they are on): `uLogical` says how many of its pixels make a pixel of the picture to the effect: 320x200 for
+// a browser filter as the Scaler (what SameBoy's own effects see), and the scaler's result (320x200 times the Scale) for a pixel-art scaler.  A cell of it is read at its middle, so a texture that
 // is a whole multiple of it, drawn with nearest pixels, gives the colour of the cell.
 //
 //   rel(position, dx, dy)  the colour of the cell (floor(position * uLogical) + (dx, dy)), the edge cell for what is outside: SameBoy's texture_relative
