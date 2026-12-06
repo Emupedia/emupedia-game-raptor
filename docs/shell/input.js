@@ -4,6 +4,7 @@
 // wasm_touch_text().
 
 import { SCANCODES, browserKeepsKey, browserOnlyKey } from './keymap.js';
+import { requestRawPointerLock } from './pointer.js';
 import { createTouch } from './touch.js';
 
 /**
@@ -88,7 +89,7 @@ export function createInput(core, video, game, onGesture) {
     if (want === 'joystick') prefs.set('steer', 'joystick');
     else if (touch?.shown) prefs.set('steer', want === 'touch' ? 'touch' : 'device');
     if (want === 'joystick' || control === shownControl) { updateControlUi(); el.canvas.focus(); return; }       // the game's own choice stays
-    if (!(await game.steering.set(control))) { location.reload(); return; }          // (not at once, also in a mission: the game reads it when it starts)
+    if (!(await game.steering.set(control))) { core.reload(); return; }          // (not at once, also in a mission: the game reads it when it starts)
     updateControlUi();
     el.canvas.focus();
   });
@@ -206,9 +207,9 @@ export function createInput(core, video, game, onGesture) {
   // cursor simply follows the pointer over the canvas.
   async function capturePointer() {
     try {
-      await el.canvas.requestPointerLock();      // older browsers return nothing and report via pointerlockerror
+      await requestRawPointerLock(el.canvas);    // the raw mouse where the browser has it (pointer.js); older browsers return nothing and report via pointerlockerror
     } catch (e) {
-      captureFailed(e.message);
+      captureFailed(e?.message ?? String(e));
     }
   }
   function captureFailed(why) {
