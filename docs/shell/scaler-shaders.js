@@ -1341,9 +1341,10 @@ vec4 scale(float sx, float sy) {
 //   AAScale2x, AAScale4x                  Scale2x (Scale4x) mixed half and half with the plain pixel (with the Scale2x result at 2x)
 //   OmniScaleLegacy, AAOmniScaleLegacy    the first OmniScale (2016): the nearest of the four pixels around, with diagonals; the second takes four samples of it in the
 //                                         result pixel
-//   HQ2x                                  SameBoy's own HQ2x, after Clement Boesch's "Butchering hqx scaling filters": hqx's idea in a handful of tests with weights
-//                                         of its own (4:1:1, 5:2:1, ...), which is not hqx's table: the 6561 arrangements of three colours around a pixel give
-//                                         a different result for 1312 of them (432 of 6561 for every pixel of the 2x2), so hq2x of EmuShell and this are different scalers
+//   HQ2x                                  SameBoy's own HQ2x: Clement Boesch's extraction of hqx for FFmpeg ("Butchering hqx scaling filters", 21 June 2014) in a handful of
+//                                         tests, with one weight changed: for the pattern 0x2F SameBoy mixes 4:1:1 (1.04:1:1 in its first version of 2016) where hqx and the
+//                                         article mix 14:1:1.  With that weight put back it gives the pixels of hqx (EmuShell's hq2x) on all 6561 arrangements of three colours
+//                                         around a pixel, and as it is it differs from them on 1312 of the 6561; its colour test and its linear light are SameBoy's own too
 
 // Bilinear (mode 0), SmoothBilinear (1) and Pixelated (2): the four pixels at floor and ceil of the place minus half a pixel, mixed
 const SB_LINEAR = `

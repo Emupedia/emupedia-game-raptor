@@ -12,6 +12,7 @@ import { glslFragment, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H }
 import { passDefinition, passNameFor, levelName, glslPass, levelsFor, scalesOf } from './scaler-passes.js';
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
+import { glslEffect, EFFECT_NAMES, EFFECT_DERIVATIVES } from './effect-shaders.js';
 import { glslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 const VERT_ES1 = 'attribute vec2 aPos;\nvoid main() { gl_Position = vec4(aPos, 0.0, 1.0); }\n';
@@ -315,12 +316,52 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     return true;
   }
 
+  // ---- the effects (effect-shaders.js): SameBoy's CRT, Flat CRT, LCD and Monochrome LCD.  The frame is drawn into a texture of its own (the draws below, as
+  // ever), and an effect shader draws that texture on the canvas, which then has one pixel for each pixel of the screen (frame.effect: ow x oh pixels, the frame
+  // seen as lw x lh cells) ----
+  const derivatives = es3 || !!gl.getExtension('OES_standard_derivatives');           // fwidth, which the CRT needs
+  const effectList = EFFECT_NAMES.filter((n) => derivatives || !EFFECT_DERIVATIVES.has(n));
+  const effectPrograms = new Map();                                                  // name -> program (null: it did not compile here)
+  function effectProgram(name) {
+    if (!effectPrograms.has(name)) {
+      let p = null;
+      try { p = program(glslEffect(name, es3)); } catch (e) { console.warn(`the effect ${name} did not compile: ${e.message}`); }
+      effectPrograms.set(name, p);
+    }
+    return effectPrograms.get(name);
+  }
+  let composed = null;
+  function ensureComposed(w, h) {
+    if (!composed || composed.w !== w || composed.h !== h) {
+      if (composed) gl.deleteTexture(composed.t);
+      composed = makeTex(w, h, true);                                                // (read at the middle of a cell: linear or nearest, the same)
+    }
+    return composed;
+  }
+  function runEffect(ep, tex, e) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, e.ow, e.oh);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.useProgram(ep.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex.t);
+    gl.uniform1i(ep.u.uTex, 0);
+    gl.uniform2f(ep.u.uOut, e.ow, e.oh);
+    gl.uniform2f(ep.u.uLogical, e.lw, e.lh);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   // ---- the frame ----
   const topLayer = { pic: null, bar: null };
   function draw(frame) {
     if (lost) return;
     const { cw, ch } = frame;
-    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    let ep = null;                                                                   // the effect program, when the frame has an effect this renderer can run
+    if (frame.effect && effectList.includes(frame.effect.name)) ep = effectProgram(frame.effect.name);
+    const eff = ep ? frame.effect : null;
+    const tw = eff ? eff.ow : cw, th = eff ? eff.oh : ch;
+    if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
     const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}` : '';
     if (algo) {
       if (srcDirty || scaledAlgo !== akey) { scaledSrc = runScaler(algo, src, 'src', frame.scale); scaledAlgo = akey; srcDirty = false; }
@@ -336,7 +377,13 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     topLayer.pic = pic;
     topLayer.bar = bar;
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (eff) {
+      const c = ensureComposed(cw, ch);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.t, 0);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     gl.viewport(0, 0, cw, ch);
     gl.useProgram(present.p);
     gl.uniform2f(present.u.uCanvas, cw, ch);
@@ -369,6 +416,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.SCISSOR_TEST);
+    if (eff) runEffect(ep, composed, eff);
   }
 
   return {
@@ -383,6 +431,8 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     setHud(px) { upload(hud, bytesOf(px)); hudDirty = true; hudPresent = true; },
     setExternal(bytes, k) { setExt('ext', bytes, k); },
     setExternalHud(bytes, k) { setExt('extHud', bytes, k); },
+    /** The screen effects (effect-shaders.js) this renderer can run. */
+    get effects() { return effectList; },
     /** Can this renderer run the scaler (scalers with float passes need float render targets)? */
     supports(name) {
       const d = passDefinition(name);

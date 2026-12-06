@@ -76,7 +76,7 @@ const MODEL = `<label class="pick" title="How the 320x200 picture is enlarged (n
       <option value="sbaa4x" data-gpu data-help="AAScale4x from SameBoy: Scale2x run twice (Scale4x), mixed half and half with the result of the first run. Any Scale. Needs a GPU renderer.">Anti-aliased Scale4x (GPU renderers)</option>
       <option value="sblegacy" data-gpu data-help="OmniScale Legacy from SameBoy, the first OmniScale (2016): every pixel of the result takes the colour of the nearest of the four pixels around it, and diagonals are cut straight. Only the colours of the picture. Any Scale. Needs a GPU renderer.">OmniScale Legacy (GPU renderers)</option>
       <option value="sbaalegacy" data-gpu data-help="AAOmniScaleLegacy from SameBoy: OmniScale Legacy with four samples in every pixel of the result, which smooths its edges. Any Scale. Needs a GPU renderer.">Anti-aliased OmniScale Legacy (GPU renderers)</option>
-      <option value="sbhq2x" data-gpu data-help="HQ2x as SameBoy has it: the idea of HQ2x in a handful of tests, in linear light and with weights of its own, so it is not the same picture as the HQ2x above. Any Scale (every quarter of a pixel is flat). Needs a GPU renderer.">HQ2x, SameBoy's version (GPU renderers)</option>
+      <option value="sbhq2x" data-gpu data-help="HQ2x as SameBoy has it: Clément Bœsch's rewrite of hqx in a handful of tests, drawn in linear light and with one of its weights changed, so it is close to the HQ2x above but not the same picture. Any Scale (every quarter of a pixel is flat). Needs a GPU renderer.">HQ2x, SameBoy's version (GPU renderers)</option>
     </optgroup>
     <optgroup label="Depixelizing (vector curves, slow)">
       <option value="depixel" data-help="Depixelizing Pixel Art: turns the pixels into smooth curves and fills the shapes with colour. Any Scale. A few pictures a second, made in a worker beside the game, which keeps its speed.">Depixelizing Pixel Art (worker)</option>
@@ -125,6 +125,24 @@ const MODEL = `<label class="pick" title="How the 320x200 picture is enlarged (n
       <option value="grille50" data-help="The fake scanlines with the red, green and blue stripes of an aperture grille CRT, 50% strength.">Aperture grille 50%</option>
       <option value="grille75" data-help="The fake scanlines with the stripes of an aperture grille, 75% strength.">Aperture grille 75%</option>
       <option value="grille100" data-help="The fake scanlines with the stripes of an aperture grille, 100% strength.">Aperture grille 100%</option>
+    </optgroup>
+  </select>
+</label>
+<label class="pick" title="Screen effects of SameBoy, which draw the screen one pixel of it at a time: CRT (curved), Flat CRT, LCD and Monochrome LCD. Each can be instead of the Scaler and the Scanlines (as SameBoy has them: the effect draws the picture itself) or on top of them (it looks at what the scaler made, and the scanlines are still drawn). They need the WebGL, WebGL 2 or WebGPU renderer; the Brightness setting still applies.">
+  <span>Effects</span>
+  <select id="effect" aria-label="Effects">
+    <option value="off" data-help="No effect.">Off</option>
+    <optgroup label="Instead of the Scaler and the Scanlines (GPU renderers)">
+      <option value="crt" data-gpu data-help="CRT: the picture drawn by the effect itself, as SameBoy does it. The effect draws the 320x200 picture at the size of your screen, with its own scanlines or sub-pixels, so the Scaler and the Scanlines are not used while it is on (they keep their choices, and are greyed out). A curved tube with rounded corners, a shadow mask with the red, green and blue sub-pixels of every pixel, scanlines and soft vertical blur. Needs a GPU renderer.">CRT (instead of the scaler)</option>
+      <option value="flatcrt" data-gpu data-help="Flat CRT: the picture drawn by the effect itself, as SameBoy does it. The effect draws the 320x200 picture at the size of your screen, with its own scanlines or sub-pixels, so the Scaler and the Scanlines are not used while it is on (they keep their choices, and are greyed out). The CRT on a flat screen: no curve, no rounded corners. Needs a GPU renderer.">Flat CRT (instead of the scaler)</option>
+      <option value="lcd" data-gpu data-help="LCD: the picture drawn by the effect itself, as SameBoy does it. The effect draws the 320x200 picture at the size of your screen, with its own scanlines or sub-pixels, so the Scaler and the Scanlines are not used while it is on (they keep their choices, and are greyed out). The red, green and blue sub-pixels of an LCD and the dark gaps between its rows. Needs a GPU renderer.">LCD (instead of the scaler)</option>
+      <option value="monolcd" data-gpu data-help="Monochrome LCD: the picture drawn by the effect itself, as SameBoy does it. The effect draws the 320x200 picture at the size of your screen, with its own scanlines or sub-pixels, so the Scaler and the Scanlines are not used while it is on (they keep their choices, and are greyed out). Smooth between pixels, with a dark border to every cell and a faint shadow, like the screen of an old handheld. Needs a GPU renderer.">Monochrome LCD (instead of the scaler)</option>
+    </optgroup>
+    <optgroup label="On top of the Scaler and the Scanlines (GPU renderers)">
+      <option value="over-crt" data-gpu data-help="CRT: drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. See the one above. Needs a GPU renderer.">CRT (on top of the scaler)</option>
+      <option value="over-flatcrt" data-gpu data-help="Flat CRT: drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. See the one above. Needs a GPU renderer.">Flat CRT (on top of the scaler)</option>
+      <option value="over-lcd" data-gpu data-help="LCD: drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. See the one above. Needs a GPU renderer.">LCD (on top of the scaler)</option>
+      <option value="over-monolcd" data-gpu data-help="Monochrome LCD: drawn on top of the Scaler and the Scanlines: the effect looks at what the scaler made (every pixel of it is a cell of the effect), and the scanlines you chose are still drawn over it. See the one above. Needs a GPU renderer.">Monochrome LCD (on top of the scaler)</option>
     </optgroup>
   </select>
 </label>

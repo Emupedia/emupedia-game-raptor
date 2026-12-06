@@ -540,9 +540,9 @@ function sliderRow(input, label, dflt, extra = {}) {
 }
 // a row that opens a view of the shell or of the game
 const goRow = (label, bind, value, help) => ({ kind: 'go', label, value, help, act: () => { view = { label, bind, parent: view }; render(true); } });
-// the Video section: the scaler and its scale, the renderer, the scanlines, the frame rate, the game's own switches and the sub-pixel scroll
+// the Video section: the scaler and its scale, the renderer, the scanlines, the effects, the frame rate, the game's own switches and the sub-pixel scroll
 function describeVideo(d) {
-  for (const name of ['renderer', 'smooth', 'shape', 'scale', 'scaling', 'scan']) {
+  for (const name of ['renderer', 'smooth', 'shape', 'scale', 'scaling', 'scan', 'effect']) {
     const select = sel(name);
     if (select) d.push(selectRow(select));
   }
@@ -958,6 +958,7 @@ const ICON = {
   zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5M11 8v6M8 11h6"/>',
   grid: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/>',
   lines: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/>',
+  effects: '<rect x="3" y="5" width="18" height="13" rx="3"/><path d="M9 21.5h6M12 18v3.5M9 9.5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/><path d="M15.5 8.5v2M14.5 9.5h2"/>',
   ffwd: '<path d="M4 6l8 6-8 6V6zM12 6l8 6-8 6V6z"/>',
   vmove: '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
   book: '<path d="M4 5.5C6.5 4 9.5 4 12 5.5c2.5-1.5 5.5-1.5 8 0V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0V5.5z"/><path d="M12 5.5V19"/>',
@@ -985,7 +986,7 @@ const ICON = {
 // (a tick), the lists of pilots and the texts have none
 const ICON_OF = {
   'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'jet', 'User Interface': 'sliders', 'About': 'info',
-  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Brightness': 'sun', 'Sub-pixel scroll': 'vmove',
+  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Effects': 'effects', 'Brightness': 'sun', 'Sub-pixel scroll': 'vmove',
   'Master': 'volume', 'Vertical volume slider': 'vmove',
   'Steer with': 'steer', 'Touch controls': 'joystick', 'Show controls': 'eye', 'Joystick sensitivity': 'gauge', 'Redefine keyboard keys': 'keyboard', 'Redefine mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
