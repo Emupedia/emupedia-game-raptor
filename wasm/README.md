@@ -550,6 +550,20 @@ they took on a VGA card.
     places (dithering, mirrored neighbours), and the cards round such a sum differently, so without the rounding WebGL and WebGPU differed
     in 2% to 8% of the pixels of a busy game picture (by up to 41 levels); with it a tie is a tie on every card and the two differ in at
     most 8 of 256,000 pixels (by 1). WebGL and WebGL 2 are identical.
+  - **OmniScale** (Lior Halphon, MIT; the shader of SameBoy, `Shaders/OmniScale.fsh`, from June 2016): derived from hqx's pattern design, but the
+    result is drawn as a resolution-independent picture, so it makes **any** size (like xBRZ it is told the factor `K` and takes the place of
+    the result pixel inside its source pixel from it); the colours of the 8 neighbours that differ from the pixel make a pattern (in hqx's colour
+    space), 55 tests of that pattern (the original has the same 55) say which line, slope or corner to draw, mixed with the neighbours at the
+    edge (anti-aliased as wide as one result pixel), and when the pattern does not settle a diagonal it looks at 7 more pixels, two away. SameBoy's own wrapper reads the
+    picture in linear light (colours to the power of 2.2) and writes the result back with the power of 1 / 2.2, and so does this port, which
+    is why its mixes are brighter at the edges than those of the other scalers. It exists only as a shader (greyed out on Canvas 2D). The
+    alpha channel (which SameBoy has not) is premultiplied and counts as a difference, which makes none for an opaque picture. Checked
+    against SameBoy's shader run unchanged in WebGL 2 (`shell/tools/scaler-gpu-check.js`, `__scaleCheck` with `originalOmniscale`, from the
+    copy in `shell/tools/omniscale-original.glsl`) on 2 game frames, blocks and noise (5 pictures): at 2x, 4x, 6x and 8x at most 696 pixels of
+    1,280,000 to 20,480,000 differ, all by one level in a channel (the card's rounding of the power); at 3x the same off the middle lines of the
+    pixels, and on them (where the original goes by the rounding of the card which side of the middle it is on, and this port always takes the
+    first) up to 0.7% of the pixels differ, some by a lot at an edge. All three renderers differ from the original in about the same few hundred
+    pixels, by one level.
   - **Super-xBR** (Hyllian, MIT, 2015; the passes of libretro's `super-xbr`, `Super-xBR` and `Super-xBR, smoother` in the dropdown): a
     multi-pass scaler (`shell/web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
     weights and the strength of the edge, pass 1 does the same on the diamond around the remaining two pixels of every 2x2, and in
