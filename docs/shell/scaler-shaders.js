@@ -19,9 +19,12 @@
 //   xBRZ              Zenju; the "xbrz-freescale" shader of libretro's common-shaders (DeSmuME team, GPL 2 or later; Hyllian, MIT), for 2x
 //   cleanEdge         torcado, the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
 //   OmniScale         Lior Halphon, SameBoy's Shaders/OmniScale.fsh (c) 2015-2026 Lior Halphon, MIT (the Expat licence), in linear light as SameBoy's wrapper has it
+//   SameBoy's others  Lior Halphon, the other scaling shaders of SameBoy (Shaders/Bilinear, SmoothBilinear, Pixelated, AAScale2x, AAScale4x, OmniScaleLegacy, AAOmniScaleLegacy,
+//                     HQ2x .fsh; the last after Clement Boesch's article "Butchering hqx scaling filters"), MIT (the Expat licence), in linear light as SameBoy's wrapper has it
 // See native/scalers/NOTICE.md for the authors and licences.
 
-export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22, omniscale: 23 };
+export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22, omniscale: 23,
+  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30, sbhq2x: 31 };
 export const HQ2X = 5;
 /** The scalers of a fixed output that is not 2x: how many times as large the result of one run is.  hq2x makes 2x only; hq3x and scale3x make 3x, and 6x by
  * doubling every pixel of their result (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
@@ -30,7 +33,7 @@ export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3 };
 export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
  * run again on their own result for 4x and 8x (scaler-passes.js: scalesOf, levelsFor). */
-export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale']);
+export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale', 'sbbilinear', 'sbsmooth', 'sbsharp', 'sbaa2x', 'sbaa4x', 'sblegacy', 'sbaalegacy', 'sbhq2x']);
 export const PICTURE_W = 320, PICTURE_H = 200;
 
 import { HQX_TESTS } from './hqx-table.js';
@@ -1159,17 +1162,10 @@ vec4 scale(float sx, float sy) {
 }
 `;
 
-// OmniScale by Lior Halphon, from SameBoy (https://github.com/LIJI32/SameBoy, Shaders/OmniScale.fsh, 2016 on; the Expat licence, which is MIT, Copyright (c)
-// 2015-2026 Lior Halphon), for a result of K times the picture.  SameBoy's shader is a function of the place of the pixel it makes in its picture pixel, which
-// is why it can make any size: (sx + 0.5) / K here.  Its own wrapper (MasterShader.fsh) reads the picture in linear light (every colour to the power of 2.2) and
-// writes the result with the power of 1 / 2.2; this does the same, so the mixes are made in linear light and the thresholds of "different" are those of that
-// space.  The shader always works on the top left quarter of the pixel, and mirrors what it sees for the other three (ox, oy).  Of the eight neighbours,
-// d0 to d7 say which differ from the centre, in reading order (the centre left out); omniTest(mask, value) is the original's P(mask, value): the bits of the
-// mask must be those of the value.  Alpha, which SameBoy has not: colours are premultiplied, so that a mix does not take the colour of a transparent pixel; two
-// fully transparent pixels are the same and a difference of alpha is a difference.  For a picture without transparency the result is the original's.
-const omniTest = (mask, value) => `(${[0, 1, 2, 3, 4, 5, 6, 7].filter((k) => mask & (1 << k)).map((k) => (value & (1 << k) ? `d${k}` : `!d${k}`)).join(' && ')})`;
-const omniAny = (...tests) => `(${tests.map(([mask, value]) => omniTest(mask, value)).join(' || ')})`;
-SCALERS.omniscale = `
+// The helpers of the scalers of SameBoy: the colours as SameBoy's wrapper (MasterShader.fsh) reads them, to the power of 2.2 and premultiplied (SameBoy has no alpha); lin and
+// unlin go there and back; differs is the "is different" of its HQ2x and OmniScale (the thresholds are those of that space), with alpha: two fully transparent pixels are the same
+// and a difference of alpha is a difference.
+const SB_LIGHT = `
 float b2f(bool b) {
   if (b) { return 1.0; }
   return 0.0;
@@ -1177,6 +1173,13 @@ float b2f(bool b) {
 vec4 lin(vec4 c) {
   float a = c.a / 255.0;
   return vec4(pow(c.rgb / 255.0, vec3(2.2)) * a, a);
+}
+vec4 unlin(vec4 c) {
+  if (c.a >= 0.998) {
+    return vec4(pow(max(c.rgb, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, 255.0);
+  }
+  if (c.a <= 0.0) { return vec4(0.0); }
+  return vec4(pow(max(c.rgb / c.a, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, c.a * 255.0);
 }
 vec3 hqSpace(vec4 c) {
   return vec3(0.250 * c.r + 0.250 * c.g + 0.250 * c.b, 0.250 * c.r - 0.000 * c.g - 0.250 * c.b, -0.125 * c.r + 0.250 * c.g - 0.125 * c.b);
@@ -1187,6 +1190,19 @@ bool differs(vec4 a, vec4 b) {
   vec3 d = abs(hqSpace(a) - hqSpace(b));
   return d.x > 0.018 || d.y > 0.002 || d.z > 0.005;
 }
+`;
+
+// OmniScale by Lior Halphon, from SameBoy (https://github.com/LIJI32/SameBoy, Shaders/OmniScale.fsh, 2016 on; the Expat licence, which is MIT, Copyright (c)
+// 2015-2026 Lior Halphon), for a result of K times the picture.  SameBoy's shader is a function of the place of the pixel it makes in its picture pixel, which
+// is why it can make any size: (sx + 0.5) / K here.  Its own wrapper (MasterShader.fsh) reads the picture in linear light (every colour to the power of 2.2) and
+// writes the result with the power of 1 / 2.2; this does the same, so the mixes are made in linear light and the thresholds of "different" are those of that
+// space.  The shader always works on the top left quarter of the pixel, and mirrors what it sees for the other three (ox, oy).  Of the eight neighbours,
+// d0 to d7 say which differ from the centre, in reading order (the centre left out); omniTest(mask, value) is the original's P(mask, value): the bits of the
+// mask must be those of the value.  Alpha, which SameBoy has not: colours are premultiplied, so that a mix does not take the colour of a transparent pixel; two
+// fully transparent pixels are the same and a difference of alpha is a difference.  For a picture without transparency the result is the original's.
+const omniTest = (mask, value) => `(${[0, 1, 2, 3, 4, 5, 6, 7].filter((k) => mask & (1 << k)).map((k) => (value & (1 << k) ? `d${k}` : `!d${k}`)).join(' && ')})`;
+const omniAny = (...tests) => `(${tests.map(([mask, value]) => omniTest(mask, value)).join(' || ')})`;
+SCALERS.omniscale = `${SB_LIGHT}
 // the colour of the top left quarter when the pattern leaves it open (the same four times in the original)
 vec4 corner(vec4 w0, vec4 w1, vec4 w3, float px, float py) {
   if (differs(w0, w1) || differs(w0, w3)) { return mix(w1, w3, py - px + 0.5); }
@@ -1199,12 +1215,12 @@ vec4 omni(float sx, float sy) {
   float ox = 1.0;
   float oy = 1.0;
   // the quarter of the pixel this result pixel is in; for an odd K the middle of the pixel is exactly at 0.5, where SameBoy's shader goes by the rounding of
-  // the card (it is the same pixel for it as for here only by chance): here it is always the first quarter
-  if (px > 0.5) {
+  // the card: here it is always the first quarter, on every card (2 sx + 1 against K is a comparison of whole numbers; (sx + 0.5) / K is not exact everywhere)
+  if (2.0 * sx + 1.0 > K) {
     ox = -1.0;
     px = 1.0 - px;
   }
-  if (py > 0.5) {
+  if (2.0 * sy + 1.0 > K) {
     oy = -1.0;
     py = 1.0 - py;
   }
@@ -1312,14 +1328,249 @@ vec4 omni(float sx, float sy) {
 }
 
 vec4 scale(float sx, float sy) {
-  vec4 c = omni(sx, sy);
-  if (c.a >= 0.998) {
-    return vec4(pow(max(c.rgb, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, 255.0);
-  }
-  if (c.a <= 0.0) { return vec4(0.0); }
-  return vec4(pow(max(c.rgb / c.a, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, c.a * 255.0);
+  return unlin(omni(sx, sy));
 }
 `;
+
+// SameBoy's other scalers.  SameBoy has twelve scaling shaders in Shaders/ (https://github.com/LIJI32/SameBoy, the Expat licence): NearestNeighbor is the browser filter
+// Pixelated here; Scale2x and Scale4x are EPX here (tools/scaler-gpu-check.js finds them the same, pixel for pixel, at 2x and 4x); OmniScale is above; the other
+// eight are these, each a function of the place of the pixel it makes in its picture pixel (so any scale), ported from the shaders in tools/sameboy/ with the same
+// wrapper as OmniScale (linear light, premultiplied alpha; SameBoy has none).
+//   Bilinear, SmoothBilinear, Pixelated   the four pixels around the centre of the result pixel, mixed with the fraction, with its smoothstep, or with a steep
+//                                         ramp one result pixel wide (what the "sharp bilinear" scalers do)
+//   AAScale2x, AAScale4x                  Scale2x (Scale4x) mixed half and half with the plain pixel (with the Scale2x result at 2x)
+//   OmniScaleLegacy, AAOmniScaleLegacy    the first OmniScale (2016): the nearest of the four pixels around, with diagonals; the second takes four samples of it in the
+//                                         result pixel
+//   HQ2x                                  SameBoy's own HQ2x, after Clement Boesch's "Butchering hqx scaling filters": hqx's idea in a handful of tests with weights
+//                                         of its own (4:1:1, 5:2:1, ...), which is not hqx's table: the 6561 arrangements of three colours around a pixel give
+//                                         a different result for 1312 of them (432 of 6561 for every pixel of the 2x2), so hq2x of EmuShell and this are different scalers
+
+// Bilinear (mode 0), SmoothBilinear (1) and Pixelated (2): the four pixels at floor and ceil of the place minus half a pixel, mixed
+const SB_LINEAR = `
+vec4 sbLinear(float sx, float sy, float mode) {
+  vec2 pos = vec2((sx + 0.5) / K, (sy + 0.5) / K);
+  vec2 pixel = pos - 0.5;
+  vec2 lo = floor(pixel);
+  vec2 hi = ceil(pixel);
+  vec2 t = pixel - lo;
+  vec4 q11 = lin(P(lo.x, lo.y));
+  vec4 q12 = lin(P(lo.x, hi.y));
+  vec4 q21 = lin(P(hi.x, lo.y));
+  vec4 q22 = lin(P(hi.x, hi.y));
+  vec2 w = t;
+  if (mode > 0.5 && mode < 1.5) {
+    w = smoothstep(vec2(0.0), vec2(1.0), t);
+  }
+  if (mode > 1.5) {
+    w = clamp((t - 0.5) * K + 0.5, vec2(0.0), vec2(1.0));
+  }
+  vec4 r1 = mix(q11, q21, w.x);
+  vec4 r2 = mix(q12, q22, w.x);
+  return mix(r1, r2, w.y);
+}
+`;
+SCALERS.sbbilinear = `${SB_LIGHT}${SB_LINEAR}
+vec4 scale(float sx, float sy) {
+  return unlin(sbLinear(sx, sy, 0.0));
+}
+`;
+SCALERS.sbsmooth = `${SB_LIGHT}${SB_LINEAR}
+vec4 scale(float sx, float sy) {
+  return unlin(sbLinear(sx, sy, 1.0));
+}
+`;
+SCALERS.sbsharp = `${SB_LIGHT}${SB_LINEAR}
+vec4 scale(float sx, float sy) {
+  return unlin(sbLinear(sx, sy, 2.0));
+}
+`;
+
+// Scale2x on the neighbours B (below), D, E, F, H (above) of a pixel for one quarter of it: the right one, the lower one (the middle of the pixel is the left, upper one)
+const SB_QUAD = `
+vec4 sbQuad(vec4 B, vec4 D, vec4 E, vec4 F, vec4 H, bool right, bool low) {
+  if (right) {
+    if (low) {
+      if (eq(B, F) && ne(B, D) && ne(F, H)) { return F; }
+      return E;
+    }
+    if (eq(H, F) && ne(D, H) && ne(B, F)) { return F; }
+    return E;
+  }
+  if (low) {
+    if (eq(D, B) && ne(B, F) && ne(D, H)) { return D; }
+    return E;
+  }
+  if (eq(D, H) && ne(D, B) && ne(H, F)) { return D; }
+  return E;
+}
+// SameBoy's scale2x() for the quarter (right, low) of the picture pixel (tx, ty), counted from the pixel that is made
+vec4 sb2xQ(float tx, float ty, bool right, bool low) {
+  return sbQuad(P(tx, ty + 1.0), P(tx - 1.0, ty), P(tx, ty), P(tx + 1.0, ty), P(tx, ty - 1.0), right, low);
+}
+// the same for the cell (cx, cy) of the 2x grid, counted from the pixel that is made: its pixel is half of it rounded down, and it is the right (lower) quarter of it when odd
+vec4 sb2xCell(float cx, float cy) {
+  float tx = floor(cx / 2.0);
+  float ty = floor(cy / 2.0);
+  return sb2xQ(tx, ty, cx - 2.0 * tx > 0.5, cy - 2.0 * ty > 0.5);
+}
+`;
+// the place of a result pixel in its picture pixel is (2 sx + 1) / (2 K): in the right (lower) half when 2 sx + 1 is more than K, and that is compared as whole numbers
+SCALERS.sbaa2x = `${SB_LIGHT}${SB_QUAD}
+vec4 scale(float sx, float sy) {
+  return unlin(mix(lin(P(0.0, 0.0)), lin(sb2xQ(0.0, 0.0, 2.0 * sx + 1.0 > K, 2.0 * sy + 1.0 > K)), 0.5));
+}
+`;
+SCALERS.sbaa4x = `${SB_LIGHT}${SB_QUAD}
+vec4 scale(float sx, float sy) {
+  float nx = 2.0 * sx + 1.0;
+  float ny = 2.0 * sy + 1.0;
+  float cx = step(K, nx);
+  float cy = step(K, ny);
+  vec4 E = sb2xCell(cx, cy);
+  vec4 R = sbQuad(sb2xCell(cx, cy + 1.0), sb2xCell(cx - 1.0, cy), E, sb2xCell(cx + 1.0, cy), sb2xCell(cx, cy - 1.0), 2.0 * (nx - cx * K) > K, 2.0 * (ny - cy * K) > K);
+  return unlin(mix(lin(R), lin(E), 0.5));
+}
+`;
+
+// OmniScaleLegacy: the colour at a place of the picture (as pixels from the one that is made); \`sbLegacy\` of the second scaler takes four of them
+const sbLegacyBias = [-1, 0, 1, 2].flatMap((y) => [-1, 0, 1, 2].map((x) => `  c = P(lo.x ${x < 0 ? '-' : '+'} ${Math.abs(x).toFixed(1)}, lo.y ${y < 0 ? '-' : '+'} ${Math.abs(y).toFixed(1)});
+  if (eq(c, r11)) { bias += 1.0; }
+  if (eq(c, r12)) { bias -= 1.0; }`)).join('\n');
+const SB_LEGACY = `
+float quickDistance(vec4 a, vec4 b) {
+  return abs(a.x - b.x) + abs(a.y - b.y) + abs(a.z - b.z) + abs(a.w - b.w);
+}
+vec4 sbLegacy(vec2 a) {
+  vec2 u = a - K;
+  vec2 lo = vec2(0.0);
+  vec2 hi = vec2(0.0);
+  if (u.x < 0.0) { lo.x = -1.0; }
+  if (u.y < 0.0) { lo.y = -1.0; }
+  if (u.x > 0.0) { hi.x = 1.0; }
+  if (u.y > 0.0) { hi.y = 1.0; }
+  vec2 w = u - lo * (2.0 * K);
+  vec2 t = w / (2.0 * K);
+  vec4 r11 = P(lo.x, lo.y);
+  vec4 r12 = P(lo.x, hi.y);
+  vec4 r21 = P(hi.x, lo.y);
+  vec4 r22 = P(hi.x, hi.y);
+  vec4 q11 = lin(r11);
+  vec4 q12 = lin(r12);
+  vec4 q21 = lin(r21);
+  vec4 q22 = lin(r22);
+  bool hasDown = false;
+  bool hasUp = false;
+  if (eq(r12, r21) && ne(r11, r22)) {
+    hasUp = true;
+  } else if (ne(r12, r21) && eq(r11, r22)) {
+    hasDown = true;
+  } else if (eq(r12, r21) && eq(r11, r22)) {
+    if (eq(r11, r12)) { return q11; }
+    float bias = 0.0;
+    vec4 c = vec4(0.0);
+${sbLegacyBias}
+    if (bias <= 0.0) { hasDown = true; }
+    if (bias >= 0.0) { hasUp = true; }
+  }
+  if (hasUp || hasDown) {
+    vec4 down = q11;
+    vec4 up = q11;
+    if (hasUp) {
+      float d = w.x + w.y;
+      up = q12;
+      if (d < K) { up = q11; }
+      if (d > 3.0 * K) { up = q22; }
+    }
+    if (hasDown) {
+      float d = 2.0 * K - w.x + w.y;
+      down = q11;
+      if (d < K) { down = q21; }
+      if (d > 3.0 * K) { down = q12; }
+    }
+    if (!hasUp) { return down; }
+    if (!hasDown) { return up; }
+    return mix(down, up, 0.5);
+  }
+  vec4 r1 = mix(q11, q21, t.x);
+  vec4 r2 = mix(q12, q22, t.x);
+  vec4 smoothed = mix(r1, r2, t.y);
+  float d11 = quickDistance(smoothed, q11);
+  float d21 = quickDistance(smoothed, q21);
+  float d12 = quickDistance(smoothed, q12);
+  float d22 = quickDistance(smoothed, q22);
+  float best = min(d11, min(d21, min(d12, d22)));
+  if (d11 == best) { return q11; }
+  if (d21 == best) { return q21; }
+  if (d12 == best) { return q12; }
+  return q22;
+}
+`;
+SCALERS.sblegacy = `${SB_LIGHT}${SB_LEGACY}
+vec4 scale(float sx, float sy) {
+  return unlin(sbLegacy(vec2(2.0 * sx + 1.0, 2.0 * sy + 1.0)));
+}
+`;
+SCALERS.sbaalegacy = `${SB_LIGHT}${SB_LEGACY}
+vec4 scale(float sx, float sy) {
+  vec2 a = vec2(2.0 * sx + 1.0, 2.0 * sy + 1.0);
+  vec4 s = sbLegacy(a + vec2(-0.5, -0.5)) + sbLegacy(a + vec2(0.5, -0.5)) + sbLegacy(a + vec2(-0.5, 0.5)) + sbLegacy(a + vec2(0.5, 0.5));
+  return unlin(s / 4.0);
+}
+`;
+
+// HQ2x of SameBoy: hq2x.fsh in the dialect.  Like OmniScale it works on the top left quarter of the pixel and mirrors what it sees for the other three.
+SCALERS.sbhq2x = `${SB_LIGHT}
+vec4 interp2(vec4 c1, float w1, vec4 c2, float w2) {
+  return (c1 * w1 + c2 * w2) / (w1 + w2);
+}
+vec4 interp3(vec4 c1, float w1, vec4 c2, float w2, vec4 c3, float w3) {
+  return (c1 * w1 + c2 * w2 + c3 * w3) / (w1 + w2 + w3);
+}
+vec4 sbhq(float sx, float sy) {
+  float ox = 1.0;
+  float oy = 1.0;
+  if (2.0 * sx + 1.0 > K) { ox = -1.0; }
+  if (2.0 * sy + 1.0 > K) { oy = -1.0; }
+  vec4 w0 = lin(P(-ox, -oy));
+  vec4 w1 = lin(P(0.0, -oy));
+  vec4 w2 = lin(P(ox, -oy));
+  vec4 w3 = lin(P(-ox, 0.0));
+  vec4 w4 = lin(P(0.0, 0.0));
+  vec4 w5 = lin(P(ox, 0.0));
+  vec4 w6 = lin(P(-ox, oy));
+  vec4 w7 = lin(P(0.0, oy));
+  vec4 w8 = lin(P(ox, oy));
+  bool d0 = differs(w0, w4);
+  bool d1 = differs(w1, w4);
+  bool d2 = differs(w2, w4);
+  bool d3 = differs(w3, w4);
+  bool d4 = differs(w5, w4);
+  bool d5 = differs(w6, w4);
+  bool d6 = differs(w7, w4);
+  bool d7 = differs(w8, w4);
+  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])} && differs(w1, w5)) { return interp2(w4, 3.0, w3, 1.0); }
+  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])} && differs(w7, w3)) { return interp2(w4, 3.0, w1, 1.0); }
+  if (${omniAny([0x0B, 0x0B], [0xFE, 0x4A], [0xFE, 0x1A])} && differs(w3, w1)) { return w4; }
+  if (${omniAny([0x6F, 0x2A], [0x5B, 0x0A], [0xBF, 0x3A], [0xDF, 0x5A], [0x9F, 0x8A], [0xCF, 0x8A], [0xEF, 0x4E], [0x3F, 0x0E], [0xFB, 0x5A], [0xBB, 0x8A], [0x7F, 0x5A], [0xAF, 0x8A], [0xEB, 0x8A])} && differs(w3, w1)) {
+    return interp2(w4, 3.0, w0, 1.0);
+  }
+  if (${omniTest(0x0B, 0x08)}) { return interp3(w4, 2.0, w0, 1.0, w1, 1.0); }
+  if (${omniTest(0x0B, 0x02)}) { return interp3(w4, 2.0, w0, 1.0, w3, 1.0); }
+  if (${omniTest(0x2F, 0x2F)}) { return interp3(w4, 4.0, w3, 1.0, w1, 1.0); }
+  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])}) { return interp3(w4, 5.0, w1, 2.0, w3, 1.0); }
+  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])}) { return interp3(w4, 5.0, w3, 2.0, w1, 1.0); }
+  if (${omniAny([0x1B, 0x03], [0x4F, 0x43], [0x8B, 0x83], [0x6B, 0x43])}) { return interp2(w4, 3.0, w3, 1.0); }
+  if (${omniAny([0x4B, 0x09], [0x8B, 0x89], [0x1F, 0x19], [0x3B, 0x19])}) { return interp2(w4, 3.0, w1, 1.0); }
+  if (${omniAny([0x7E, 0x2A], [0xEF, 0xAB], [0xBF, 0x8F], [0x7E, 0x0E])}) { return interp3(w4, 2.0, w3, 3.0, w1, 3.0); }
+  if (${omniAny([0xFB, 0x6A], [0x6F, 0x6E], [0x3F, 0x3E], [0xFB, 0xFA], [0xDF, 0xDE], [0xDF, 0x1E])}) { return interp2(w4, 3.0, w0, 1.0); }
+  if (${omniAny([0x0A, 0x00], [0x4F, 0x4B], [0x9F, 0x1B], [0x2F, 0x0B], [0xBE, 0x0A], [0xEE, 0x0A], [0x7E, 0x0A], [0xEB, 0x4B], [0x3B, 0x1B])}) { return interp3(w4, 2.0, w3, 1.0, w1, 1.0); }
+  return interp3(w4, 6.0, w3, 1.0, w1, 1.0);
+}
+vec4 scale(float sx, float sy) {
+  return unlin(sbhq(sx, sy));
+}
+`;
+
 
 // ---- the two languages --------------------------------------------------------------------------------------------------------
 
