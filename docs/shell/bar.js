@@ -914,7 +914,7 @@ function describe() {
         const opts = [...child.children], now = opts.find((o) => o.value === select.value);
         if (child.dataset.heading) d.push({ kind: 'grp', label: child.dataset.heading });
         d.push({
-          kind: 'go', label: child.label, value: now ? textOf(now) : '', current: !!now, help: child.dataset.help || '', disabled: opts.every((o) => o.disabled || o.hidden),
+          kind: 'go', family: true, label: child.label, value: now ? textOf(now) : '', current: !!now, help: child.dataset.help || '', disabled: opts.every((o) => o.disabled || o.hidden),
           act: () => { view = { label: child.label, select, family: child, parent: view }; render(true); },
         });
       } else {
@@ -1112,6 +1112,9 @@ function node(item) {
   if (item.kind === 'opt') {
     b.setAttribute('aria-checked', String(!!item.checked));
     const ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = item.checked ? '✓' : ''; b.appendChild(ck);
+  }
+  if (item.family) {                                               // a family of choices has the column of the ticks as well (so that the names line up), ticked when the chosen one is in it
+    const ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = item.current ? '✓' : ''; b.appendChild(ck);
   }
   if (item.kind === 'toggle') b.setAttribute('aria-checked', String(item.value === 'On'));
   const ico = iconNode(item);
