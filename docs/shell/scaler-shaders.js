@@ -18,9 +18,10 @@
 //   2xSaI family      Derek Liauw Kie Fa ("Kreed"), in the form of DOSBox's render_templates_sai.h (GPL 2 or later)
 //   xBRZ              Zenju; the "xbrz-freescale" shader of libretro's common-shaders (DeSmuME team, GPL 2 or later; Hyllian, MIT), for 2x
 //   cleanEdge         torcado, the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
+//   OmniScale         Lior Halphon, SameBoy's Shaders/OmniScale.fsh (c) 2015-2026 Lior Halphon, MIT (the Expat licence), in linear light as SameBoy's wrapper has it
 // See native/scalers/NOTICE.md for the authors and licences.
 
-export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22 };
+export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22, omniscale: 23 };
 export const HQ2X = 5;
 /** The scalers of a fixed output that is not 2x: how many times as large the result of one run is.  hq2x makes 2x only; hq3x and scale3x make 3x, and 6x by
  * doubling every pixel of their result (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
@@ -29,7 +30,7 @@ export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3 };
 export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
  * run again on their own result for 4x and 8x (scaler-passes.js: scalesOf, levelsFor). */
-export const ANY_SCALE = new Set(['cleanedge', 'xbrz']);
+export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale']);
 export const PICTURE_W = 320, PICTURE_H = 200;
 
 import { HQX_TESTS } from './hqx-table.js';
@@ -1155,6 +1156,168 @@ vec4 scale(float sx, float sy) {
     res = mix(res, blendPix, leftRatio(pos, origin, direction, sc));
   }
   return res * 255.0;
+}
+`;
+
+// OmniScale by Lior Halphon, from SameBoy (https://github.com/LIJI32/SameBoy, Shaders/OmniScale.fsh, 2016 on; the Expat licence, which is MIT, Copyright (c)
+// 2015-2026 Lior Halphon), for a result of K times the picture.  SameBoy's shader is a function of the place of the pixel it makes in its picture pixel, which
+// is why it can make any size: (sx + 0.5) / K here.  Its own wrapper (MasterShader.fsh) reads the picture in linear light (every colour to the power of 2.2) and
+// writes the result with the power of 1 / 2.2; this does the same, so the mixes are made in linear light and the thresholds of "different" are those of that
+// space.  The shader always works on the top left quarter of the pixel, and mirrors what it sees for the other three (ox, oy).  Of the eight neighbours,
+// d0 to d7 say which differ from the centre, in reading order (the centre left out); omniTest(mask, value) is the original's P(mask, value): the bits of the
+// mask must be those of the value.  Alpha, which SameBoy has not: colours are premultiplied, so that a mix does not take the colour of a transparent pixel; two
+// fully transparent pixels are the same and a difference of alpha is a difference.  For a picture without transparency the result is the original's.
+const omniTest = (mask, value) => `(${[0, 1, 2, 3, 4, 5, 6, 7].filter((k) => mask & (1 << k)).map((k) => (value & (1 << k) ? `d${k}` : `!d${k}`)).join(' && ')})`;
+const omniAny = (...tests) => `(${tests.map(([mask, value]) => omniTest(mask, value)).join(' || ')})`;
+SCALERS.omniscale = `
+float b2f(bool b) {
+  if (b) { return 1.0; }
+  return 0.0;
+}
+vec4 lin(vec4 c) {
+  float a = c.a / 255.0;
+  return vec4(pow(c.rgb / 255.0, vec3(2.2)) * a, a);
+}
+vec3 hqSpace(vec4 c) {
+  return vec3(0.250 * c.r + 0.250 * c.g + 0.250 * c.b, 0.250 * c.r - 0.000 * c.g - 0.250 * c.b, -0.125 * c.r + 0.250 * c.g - 0.125 * c.b);
+}
+bool differs(vec4 a, vec4 b) {
+  if (a.a == 0.0 && b.a == 0.0) { return false; }
+  if (a.a != b.a) { return true; }
+  vec3 d = abs(hqSpace(a) - hqSpace(b));
+  return d.x > 0.018 || d.y > 0.002 || d.z > 0.005;
+}
+// the colour of the top left quarter when the pattern leaves it open (the same four times in the original)
+vec4 corner(vec4 w0, vec4 w1, vec4 w3, float px, float py) {
+  if (differs(w0, w1) || differs(w0, w3)) { return mix(w1, w3, py - px + 0.5); }
+  return mix(mix(w1 * 0.375 + w0 * 0.25 + w3 * 0.375, w3, py * 2.0), w1, px * 2.0);
+}
+
+vec4 omni(float sx, float sy) {
+  float px = (sx + 0.5) / K;
+  float py = (sy + 0.5) / K;
+  float ox = 1.0;
+  float oy = 1.0;
+  // the quarter of the pixel this result pixel is in; for an odd K the middle of the pixel is exactly at 0.5, where SameBoy's shader goes by the rounding of
+  // the card (it is the same pixel for it as for here only by chance): here it is always the first quarter
+  if (px > 0.5) {
+    ox = -1.0;
+    px = 1.0 - px;
+  }
+  if (py > 0.5) {
+    oy = -1.0;
+    py = 1.0 - py;
+  }
+  vec4 w0 = lin(P(-ox, -oy));
+  vec4 w1 = lin(P(0.0, -oy));
+  vec4 w2 = lin(P(ox, -oy));
+  vec4 w3 = lin(P(-ox, 0.0));
+  vec4 w4 = lin(P(0.0, 0.0));
+  vec4 w5 = lin(P(ox, 0.0));
+  vec4 w6 = lin(P(-ox, oy));
+  vec4 w7 = lin(P(0.0, oy));
+  vec4 w8 = lin(P(ox, oy));
+  bool d0 = differs(w0, w4);
+  bool d1 = differs(w1, w4);
+  bool d2 = differs(w2, w4);
+  bool d3 = differs(w3, w4);
+  bool d4 = differs(w5, w4);
+  bool d5 = differs(w6, w4);
+  bool d6 = differs(w7, w4);
+  bool d7 = differs(w8, w4);
+  float pixelSize = length(vec2(1.0 / K));
+  float slant = pixelSize * sqrt(5.0);
+
+  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])} && differs(w1, w5)) { return mix(w4, w3, 0.5 - px); }
+  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])} && differs(w7, w3)) { return mix(w4, w1, 0.5 - py); }
+  if (${omniAny([0x0B, 0x0B], [0xFE, 0x4A], [0xFE, 0x1A])} && differs(w3, w1)) { return w4; }
+  if (${omniAny([0x6F, 0x2A], [0x5B, 0x0A], [0xBF, 0x3A], [0xDF, 0x5A], [0x9F, 0x8A], [0xCF, 0x8A], [0xEF, 0x4E], [0x3F, 0x0E], [0xFB, 0x5A], [0xBB, 0x8A], [0x7F, 0x5A], [0xAF, 0x8A], [0xEB, 0x8A])} && differs(w3, w1)) {
+    return mix(w4, mix(w4, w0, 0.5 - px), 0.5 - py);
+  }
+  if (${omniTest(0x0B, 0x08)}) {
+    return mix(mix(w0 * 0.375 + w1 * 0.25 + w4 * 0.375, w4 * 0.5 + w1 * 0.5, px * 2.0), w4, py * 2.0);
+  }
+  if (${omniTest(0x0B, 0x02)}) {
+    return mix(mix(w0 * 0.375 + w3 * 0.25 + w4 * 0.375, w4 * 0.5 + w3 * 0.5, py * 2.0), w4, px * 2.0);
+  }
+  if (${omniTest(0x2F, 0x2F)}) {
+    float dist = length(vec2(px - 0.5, py - 0.5));
+    if (dist < 0.5 - pixelSize / 2.0) { return w4; }
+    vec4 r = corner(w0, w1, w3, px, py);
+    if (dist > 0.5 + pixelSize / 2.0) { return r; }
+    return mix(w4, r, (dist - 0.5 + pixelSize / 2.0) / pixelSize);
+  }
+  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])}) {
+    float dist = px - 2.0 * py;
+    if (dist > slant / 2.0) { return w1; }
+    vec4 r = mix(w3, w4, px + 0.5);
+    if (dist < -slant / 2.0) { return r; }
+    return mix(r, w1, (dist + slant / 2.0) / slant);
+  }
+  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])}) {
+    float dist = py - 2.0 * px;
+    if (py - 2.0 * px > slant / 2.0) { return w3; }
+    vec4 r = mix(w1, w4, px + 0.5);
+    if (dist < -slant / 2.0) { return r; }
+    return mix(r, w3, (dist + slant / 2.0) / slant);
+  }
+  if (${omniAny([0xBF, 0x8F], [0x7E, 0x0E])}) {
+    float dist = px + 2.0 * py;
+    if (dist > 1.0 + slant / 2.0) { return w4; }
+    vec4 r = corner(w0, w1, w3, px, py);
+    if (dist < 1.0 - slant / 2.0) { return r; }
+    return mix(r, w4, (dist + slant / 2.0 - 1.0) / slant);
+  }
+  if (${omniAny([0x7E, 0x2A], [0xEF, 0xAB])}) {
+    float dist = py + 2.0 * px;
+    if (py + 2.0 * px > 1.0 + slant / 2.0) { return w4; }
+    vec4 r = corner(w0, w1, w3, px, py);
+    if (dist < 1.0 - slant / 2.0) { return r; }
+    return mix(r, w4, (dist + slant / 2.0 - 1.0) / slant);
+  }
+  if (${omniAny([0x1B, 0x03], [0x4F, 0x43], [0x8B, 0x83], [0x6B, 0x43])}) { return mix(w4, w3, 0.5 - px); }
+  if (${omniAny([0x4B, 0x09], [0x8B, 0x89], [0x1F, 0x19], [0x3B, 0x19])}) { return mix(w4, w1, 0.5 - py); }
+  if (${omniAny([0xFB, 0x6A], [0x6F, 0x6E], [0x3F, 0x3E], [0xFB, 0xFA], [0xDF, 0xDE], [0xDF, 0x1E])}) { return mix(w4, w0, (1.0 - px - py) / 2.0); }
+  if (${omniAny([0x4F, 0x4B], [0x9F, 0x1B], [0x2F, 0x0B], [0xBE, 0x0A], [0xEE, 0x0A], [0x7E, 0x0A], [0xEB, 0x4B], [0x3B, 0x1B])}) {
+    float dist = px + py;
+    if (dist > 0.5 + pixelSize / 2.0) { return w4; }
+    vec4 r = corner(w0, w1, w3, px, py);
+    if (dist < 0.5 - pixelSize / 2.0) { return r; }
+    return mix(r, w4, (dist + pixelSize / 2.0 - 0.5) / pixelSize);
+  }
+  if (${omniTest(0x0B, 0x01)}) {
+    return mix(mix(w4, w3, 0.5 - px), mix(w1, (w1 + w3) / 2.0, 0.5 - px), 0.5 - py);
+  }
+  if (${omniTest(0x0B, 0x00)}) {
+    return mix(mix(w4, w3, 0.5 - px), mix(w1, w0, 0.5 - px), 0.5 - py);
+  }
+
+  float dist = px + py;
+  if (dist > 0.5 + pixelSize / 2.0) { return w4; }
+  // a diagonal the pattern cannot settle: look at seven more pixels, two away, and count the pixels that differ
+  vec4 x0 = lin(P(-2.0 * ox, -2.0 * oy));
+  vec4 x1 = lin(P(-ox, -2.0 * oy));
+  vec4 x2 = lin(P(0.0, -2.0 * oy));
+  vec4 x3 = lin(P(ox, -2.0 * oy));
+  vec4 x4 = lin(P(-2.0 * ox, -oy));
+  vec4 x5 = lin(P(-2.0 * ox, 0.0));
+  vec4 x6 = lin(P(-2.0 * ox, oy));
+  float bias = b2f(d0) + b2f(d1) + b2f(d2) + b2f(d3) + b2f(d4) + b2f(d5) + b2f(d6) + b2f(d7) + b2f(differs(x0, w4)) + b2f(differs(x1, w4)) + b2f(differs(x2, w4)) + b2f(differs(x3, w4)) + b2f(differs(x4, w4)) + b2f(differs(x5, w4)) + b2f(differs(x6, w4)) - 7.0;
+  if (bias <= 0.0) {
+    vec4 r = mix(w1, w3, py - px + 0.5);
+    if (dist < 0.5 - pixelSize / 2.0) { return r; }
+    return mix(r, w4, (dist + pixelSize / 2.0 - 0.5) / pixelSize);
+  }
+  return w4;
+}
+
+vec4 scale(float sx, float sy) {
+  vec4 c = omni(sx, sy);
+  if (c.a >= 0.998) {
+    return vec4(pow(max(c.rgb, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, 255.0);
+  }
+  if (c.a <= 0.0) { return vec4(0.0); }
+  return vec4(pow(max(c.rgb / c.a, vec3(0.0)), vec3(0.45454545454545453)) * 255.0, c.a * 255.0);
 }
 `;
 
