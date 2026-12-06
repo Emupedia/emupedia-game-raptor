@@ -36,7 +36,7 @@ const SCALERS = {
   depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
   cleanedge: 14, hq3x: 15, hq4x: 16,
   superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20, scalefxhybrid: 21, omniscale: 23,
-  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30, sbhq2x: 31,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
   scale3x: 22,                                                    // in the module and as a shader
 };
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
@@ -61,9 +61,6 @@ if (scaling === 'depixel4' || scaling === 'depixel4main') {
   prefs.set('scale', String(scalePick));
 }
 if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = DEFAULT_SCALING;
-// `scalingChoice` is what the Scaler dropdown says (and what is kept); `scaling` is what is drawn: the same, except 'pixel' while an effect is instead of the scaler
-// (see applyEffective).  The same for the scanlines: `scanChoice` and `scanMode`.
-let scalingChoice = scaling;
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
@@ -138,22 +135,15 @@ const SCAN_MODES = ['off', 'crt', 'fake50', 'fake75', 'fake100', 'grille50', 'gr
 let scanMode = prefs.get('scanlines', DEFAULT_SCAN);
 if (scanMode === '1') scanMode = 'crt';                  // the old on/off button
 if (!SCAN_MODES.includes(scanMode)) scanMode = DEFAULT_SCAN;
-let scanChoice = scanMode;
 
 // The effects (a dropdown; effect-shaders.js): SameBoy's screen effects CRT, Flat CRT, LCD and Monochrome LCD, which draw the screen one pixel of it at a time, for
-// the GPU renderers.  'off'; 'crt', 'flatcrt', 'lcd', 'monolcd': instead of the scaler and the scanlines (as SameBoy has them: the effect draws the 320x200 picture
-// itself, with its own scanlines and sub-pixels; the two dropdowns are greyed out and keep their choices); 'over-crt' and so on: on top of them (the effect sees
-// what the scaler made, and the scanlines are still drawn).
-const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd', 'over-crt', 'over-flatcrt', 'over-lcd', 'over-monolcd'];
-let effectChoice = prefs.get('effect', 'off');
+// the GPU renderers.  'off', or 'crt', 'flatcrt', 'lcd', 'monolcd': drawn on top of the scaler and the scanlines (the effect sees what the scaler made, and the scanlines
+// are still drawn over it; with a browser filter for the scaler it sees the plain 320x200 picture, as SameBoy's own effects do).  (An early version also had them instead of
+// the scaler, and kept 'over-crt' and so on for these: such a choice is read as the plain name.)
+const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd'];
+let effectChoice = (prefs.get('effect', 'off') || 'off').replace(/^over-/, '');
 if (!EFFECT_VALUES.includes(effectChoice)) effectChoice = 'off';
-const effectName = () => effectChoice.replace(/^over-/, '');
-const effectUsable = () => effectChoice !== 'off' && !!rend && rend.effects.includes(effectName());     // (a renderer that cannot run it draws without it)
-const effectInstead = () => effectUsable() && !effectChoice.startsWith('over-');
-function applyEffective() {
-  scaling = effectInstead() ? 'pixel' : scalingChoice;
-  scanMode = effectInstead() ? 'off' : scanChoice;
-}
+const effectUsable = () => effectChoice !== 'off' && !!rend && rend.effects.includes(effectChoice);     // (a renderer that cannot run it draws without it)
 const scanPatterns = new Map();                         // rows of canvas per row of the picture -> a pattern for fillStyle
 const maskPatterns = new Map();                         // 'fake50', ... -> the repeating tile of the screen-resolution overlay
 let maskDrawn = '';                                     // which mode and size the overlay shows (it is only drawn when that changes)
@@ -405,7 +395,7 @@ function paintGpu(big, layer, gpuScaler, remote, extAlgo, scale) {
   let effect = null;
   if (effectUsable()) {
     const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, k = top === 'ext' || gpuScaler ? scale : 1;
-    effect = { name: effectName(), lw: W * k, lh: H * k, ow: Math.max(1, Math.round(r.width * dpr)), oh: Math.max(1, Math.round(r.height * dpr)) };
+    effect = { name: effectChoice, lw: W * k, lh: H * k, ow: Math.max(1, Math.round(r.width * dpr)), oh: Math.max(1, Math.round(r.height * dpr)) };
   }
   lastGpuFrame = { cw, ch, algo: gpuScaler, scale, top, smooth: scaling === 'smooth', draws, effect };
   rend.draw(lastGpuFrame);
@@ -601,7 +591,7 @@ function fallBack() {
   if (!open('scaling') && !open('scale') && !open('smooth')) return;
   lowPower = true;
   prefs.set('lowpower', '1');
-  if (open('scaling')) scalingChoice = 'epx';
+  if (open('scaling')) scaling = 'epx';
   if (open('scale')) scalePick = 2;
   if (open('smooth')) smoothFps = 60;
   el.smooth.value = String(smoothFps);
@@ -740,20 +730,18 @@ function syncScaleOptions() {
   el.scale.disabled = !have.length;
   el.scale.value = String(now);
 }
-// The Effects dropdown: the effects the renderer cannot run are greyed out; the scaler and the scanlines are while an effect is instead of them
+// The Effects dropdown: the effects the renderer cannot run are greyed out
 function syncEffectOptions() {
-  for (const o of el.effect.options) o.disabled = o.value !== 'off' && !(rend && rend.effects.includes(o.value.replace(/^over-/, '')));
+  for (const o of el.effect.options) o.disabled = o.value !== 'off' && !(rend && rend.effects.includes(o.value));
   el.effect.value = effectChoice;
-  el.scaling.disabled = el.scan.disabled = effectInstead();
 }
 function applyScaling() {
-  applyEffective();
   syncEffectOptions();
-  el.scaling.value = scalingChoice;
+  el.scaling.value = scaling;
   syncScaleOptions();
   // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels; the CRT scanlines need that to come out even
   el.frame.classList.toggle('smooth', scaling !== 'pixel' || scanMode === 'crt');
-  el.scan.value = scanChoice;
+  el.scan.value = scanMode;
   if (M?._wasm_interp_follow) M._wasm_interp_follow(scanMode === 'crt' ? 1 : 0);   // the CRT lines go with the ground: the pictures come in layers
   updateScaling(true);
   updateScanMask();
@@ -761,8 +749,8 @@ function applyScaling() {
 applySubpixel();
 applyScaling();
 el.scan.addEventListener('change', () => {
-  scanChoice = el.scan.value;
-  prefs.set('scanlines', scanChoice);
+  scanMode = el.scan.value;
+  prefs.set('scanlines', scanMode);
   applyScaling();
   el.canvas.focus();
 });
@@ -823,8 +811,8 @@ function updateScanMask() {
 new ResizeObserver(updateScanMask).observe(el.frame);
 document.addEventListener('fullscreenchange', updateScanMask);
 el.scaling.addEventListener('change', () => {
-  scalingChoice = el.scaling.value;
-  prefs.set('scaling', scalingChoice);
+  scaling = el.scaling.value;
+  prefs.set('scaling', scaling);
   applyScaling();
   el.canvas.focus();
 });
@@ -929,12 +917,11 @@ async function applyRenderer(explicit = false) {
   rendName = used;
   rend = next;
   el.renderer.value = rendName;
-  applyEffective();
   syncGpuOnly();
   syncEffectOptions();
   if (defaultScaling) {                                               // nothing chosen yet: the default, unless this renderer cannot do it
     defaultScaling = false;
-    if (scalingChoice === DEFAULT_SCALING && !scalesFor(scalingChoice).length) { scalingChoice = FALLBACK_SCALING.find((s) => s === 'pixel' || scalesFor(s).length); applyScaling(); }
+    if (scaling === DEFAULT_SCALING && !scalesFor(scaling).length) { scaling = FALLBACK_SCALING.find((s) => s === 'pixel' || scalesFor(s).length); applyScaling(); }
   }
   syncScaleOptions();
   el.canvas.classList.toggle('gpu', !!rend);
@@ -995,7 +982,6 @@ function toggleSubpixel() {
   core.toast(`Sub-pixel scroll: ${subpixel ? 'on' : 'off'}`);
 }
 function stepScaling(dir) {
-  if (el.scaling.disabled) { core.toast('Scaler: not used while an effect is instead of it'); return; }
   const opts = [...el.scaling.options].filter((o) => !o.disabled);
   if (!opts.length) return;
   const at = Math.max(0, opts.findIndex((o) => o.value === el.scaling.value));

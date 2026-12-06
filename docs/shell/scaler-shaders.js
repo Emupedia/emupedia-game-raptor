@@ -19,12 +19,12 @@
 //   xBRZ              Zenju; the "xbrz-freescale" shader of libretro's common-shaders (DeSmuME team, GPL 2 or later; Hyllian, MIT), for 2x
 //   cleanEdge         torcado, the shader of https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329 (c) 2022 torcado, MIT
 //   OmniScale         Lior Halphon, SameBoy's Shaders/OmniScale.fsh (c) 2015-2026 Lior Halphon, MIT (the Expat licence), in linear light as SameBoy's wrapper has it
-//   SameBoy's others  Lior Halphon, the other scaling shaders of SameBoy (Shaders/Bilinear, SmoothBilinear, Pixelated, AAScale2x, AAScale4x, OmniScaleLegacy, AAOmniScaleLegacy,
-//                     HQ2x .fsh; the last after Clement Boesch's article "Butchering hqx scaling filters"), MIT (the Expat licence), in linear light as SameBoy's wrapper has it
+//   SameBoy's others  Lior Halphon, the other scaling shaders of SameBoy (Shaders/Bilinear, SmoothBilinear, Pixelated, AAScale2x, AAScale4x, OmniScaleLegacy, AAOmniScaleLegacy
+//                     .fsh), MIT (the Expat licence), in linear light as SameBoy's wrapper has it
 // See native/scalers/NOTICE.md for the authors and licences.
 
 export const SCALER_IDS = { epx: 1, mmpx: 2, xbr: 3, xbra: 4, hq2x: 5, bilinear: 6, ubilinear: 7, eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, cleanedge: 14, hq3x: 15, hq4x: 16, xbrz: 19, scale3x: 22, omniscale: 23,
-  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30, sbhq2x: 31 };
+  sbbilinear: 24, sbsmooth: 25, sbsharp: 26, sbaa2x: 27, sbaa4x: 28, sblegacy: 29, sbaalegacy: 30 };
 export const HQ2X = 5;
 /** The scalers of a fixed output that is not 2x: how many times as large the result of one run is.  hq2x makes 2x only; hq3x and scale3x make 3x, and 6x by
  * doubling every pixel of their result (the shader double2); hq4x makes 4x and 8x the same way (scaler-passes.js: scalesOf, levelsFor, levelName). */
@@ -33,7 +33,7 @@ export const SCALER_OUT = { hq2x: 2, hq3x: 3, hq4x: 4, scale3x: 3 };
 export const HQ_ROWS = { hq2x: 8, hq3x: 18, hq4x: 32 };
 /** The scalers whose shader makes a result of any whole number of times the picture at once (they are told the factor K): the others make 2x and are
  * run again on their own result for 4x and 8x (scaler-passes.js: scalesOf, levelsFor). */
-export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale', 'sbbilinear', 'sbsmooth', 'sbsharp', 'sbaa2x', 'sbaa4x', 'sblegacy', 'sbaalegacy', 'sbhq2x']);
+export const ANY_SCALE = new Set(['cleanedge', 'xbrz', 'omniscale', 'sbbilinear', 'sbsmooth', 'sbsharp', 'sbaa2x', 'sbaa4x', 'sblegacy', 'sbaalegacy']);
 export const PICTURE_W = 320, PICTURE_H = 200;
 
 import { HQX_TESTS } from './hqx-table.js';
@@ -1334,17 +1334,16 @@ vec4 scale(float sx, float sy) {
 
 // SameBoy's other scalers.  SameBoy has twelve scaling shaders in Shaders/ (https://github.com/LIJI32/SameBoy, the Expat licence): NearestNeighbor is the browser filter
 // Pixelated here; Scale2x and Scale4x are EPX here (tools/scaler-gpu-check.js finds them the same, pixel for pixel, at 2x and 4x); OmniScale is above; the other
-// eight are these, each a function of the place of the pixel it makes in its picture pixel (so any scale), ported from the shaders in tools/sameboy/ with the same
+// seven are these, each a function of the place of the pixel it makes in its picture pixel (so any scale), ported from the shaders in tools/sameboy/ with the same
 // wrapper as OmniScale (linear light, premultiplied alpha; SameBoy has none).
 //   Bilinear, SmoothBilinear, Pixelated   the four pixels around the centre of the result pixel, mixed with the fraction, with its smoothstep, or with a steep
 //                                         ramp one result pixel wide (what the "sharp bilinear" scalers do)
 //   AAScale2x, AAScale4x                  Scale2x (Scale4x) mixed half and half with the plain pixel (with the Scale2x result at 2x)
 //   OmniScaleLegacy, AAOmniScaleLegacy    the first OmniScale (2016): the nearest of the four pixels around, with diagonals; the second takes four samples of it in the
 //                                         result pixel
-//   HQ2x                                  SameBoy's own HQ2x: Clement Boesch's extraction of hqx for FFmpeg ("Butchering hqx scaling filters", 21 June 2014) in a handful of
-//                                         tests, with one weight changed: for the pattern 0x2F SameBoy mixes 4:1:1 (1.04:1:1 in its first version of 2016) where hqx and the
-//                                         article mix 14:1:1.  With that weight put back it gives the pixels of hqx (EmuShell's hq2x) on all 6561 arrangements of three colours
-//                                         around a pixel, and as it is it differs from them on 1312 of the 6561; its colour test and its linear light are SameBoy's own too
+//   (HQ2x is not here: SameBoy's HQ2x.fsh is Clement Boesch's extraction of hqx for FFmpeg (21 June 2014) with one weight changed, for the pattern 0x2F 4:1:1, and
+//   1.04:1:1 in its first version of 2016, where hqx and the article have 14:1:1, which looks like a slip; with that weight put back it gives the pixels of hq2x of this file
+//   on all 6561 arrangements of three colours around a pixel, so there is nothing to add.  tools/sameboy/HQ2x.fsh is kept: see the lineage page.)
 
 // Bilinear (mode 0), SmoothBilinear (1) and Pixelated (2): the four pixels at floor and ceil of the place minus half a pixel, mixed
 const SB_LINEAR = `
@@ -1516,59 +1515,6 @@ vec4 scale(float sx, float sy) {
   vec2 a = vec2(2.0 * sx + 1.0, 2.0 * sy + 1.0);
   vec4 s = sbLegacy(a + vec2(-0.5, -0.5)) + sbLegacy(a + vec2(0.5, -0.5)) + sbLegacy(a + vec2(-0.5, 0.5)) + sbLegacy(a + vec2(0.5, 0.5));
   return unlin(s / 4.0);
-}
-`;
-
-// HQ2x of SameBoy: hq2x.fsh in the dialect.  Like OmniScale it works on the top left quarter of the pixel and mirrors what it sees for the other three.
-SCALERS.sbhq2x = `${SB_LIGHT}
-vec4 interp2(vec4 c1, float w1, vec4 c2, float w2) {
-  return (c1 * w1 + c2 * w2) / (w1 + w2);
-}
-vec4 interp3(vec4 c1, float w1, vec4 c2, float w2, vec4 c3, float w3) {
-  return (c1 * w1 + c2 * w2 + c3 * w3) / (w1 + w2 + w3);
-}
-vec4 sbhq(float sx, float sy) {
-  float ox = 1.0;
-  float oy = 1.0;
-  if (2.0 * sx + 1.0 > K) { ox = -1.0; }
-  if (2.0 * sy + 1.0 > K) { oy = -1.0; }
-  vec4 w0 = lin(P(-ox, -oy));
-  vec4 w1 = lin(P(0.0, -oy));
-  vec4 w2 = lin(P(ox, -oy));
-  vec4 w3 = lin(P(-ox, 0.0));
-  vec4 w4 = lin(P(0.0, 0.0));
-  vec4 w5 = lin(P(ox, 0.0));
-  vec4 w6 = lin(P(-ox, oy));
-  vec4 w7 = lin(P(0.0, oy));
-  vec4 w8 = lin(P(ox, oy));
-  bool d0 = differs(w0, w4);
-  bool d1 = differs(w1, w4);
-  bool d2 = differs(w2, w4);
-  bool d3 = differs(w3, w4);
-  bool d4 = differs(w5, w4);
-  bool d5 = differs(w6, w4);
-  bool d6 = differs(w7, w4);
-  bool d7 = differs(w8, w4);
-  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])} && differs(w1, w5)) { return interp2(w4, 3.0, w3, 1.0); }
-  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])} && differs(w7, w3)) { return interp2(w4, 3.0, w1, 1.0); }
-  if (${omniAny([0x0B, 0x0B], [0xFE, 0x4A], [0xFE, 0x1A])} && differs(w3, w1)) { return w4; }
-  if (${omniAny([0x6F, 0x2A], [0x5B, 0x0A], [0xBF, 0x3A], [0xDF, 0x5A], [0x9F, 0x8A], [0xCF, 0x8A], [0xEF, 0x4E], [0x3F, 0x0E], [0xFB, 0x5A], [0xBB, 0x8A], [0x7F, 0x5A], [0xAF, 0x8A], [0xEB, 0x8A])} && differs(w3, w1)) {
-    return interp2(w4, 3.0, w0, 1.0);
-  }
-  if (${omniTest(0x0B, 0x08)}) { return interp3(w4, 2.0, w0, 1.0, w1, 1.0); }
-  if (${omniTest(0x0B, 0x02)}) { return interp3(w4, 2.0, w0, 1.0, w3, 1.0); }
-  if (${omniTest(0x2F, 0x2F)}) { return interp3(w4, 4.0, w3, 1.0, w1, 1.0); }
-  if (${omniAny([0xBF, 0x37], [0xDB, 0x13])}) { return interp3(w4, 5.0, w1, 2.0, w3, 1.0); }
-  if (${omniAny([0xDB, 0x49], [0xEF, 0x6D])}) { return interp3(w4, 5.0, w3, 2.0, w1, 1.0); }
-  if (${omniAny([0x1B, 0x03], [0x4F, 0x43], [0x8B, 0x83], [0x6B, 0x43])}) { return interp2(w4, 3.0, w3, 1.0); }
-  if (${omniAny([0x4B, 0x09], [0x8B, 0x89], [0x1F, 0x19], [0x3B, 0x19])}) { return interp2(w4, 3.0, w1, 1.0); }
-  if (${omniAny([0x7E, 0x2A], [0xEF, 0xAB], [0xBF, 0x8F], [0x7E, 0x0E])}) { return interp3(w4, 2.0, w3, 3.0, w1, 3.0); }
-  if (${omniAny([0xFB, 0x6A], [0x6F, 0x6E], [0x3F, 0x3E], [0xFB, 0xFA], [0xDF, 0xDE], [0xDF, 0x1E])}) { return interp2(w4, 3.0, w0, 1.0); }
-  if (${omniAny([0x0A, 0x00], [0x4F, 0x4B], [0x9F, 0x1B], [0x2F, 0x0B], [0xBE, 0x0A], [0xEE, 0x0A], [0x7E, 0x0A], [0xEB, 0x4B], [0x3B, 0x1B])}) { return interp3(w4, 2.0, w3, 1.0, w1, 1.0); }
-  return interp3(w4, 6.0, w3, 1.0, w1, 1.0);
-}
-vec4 scale(float sx, float sy) {
-  return unlin(sbhq(sx, sy));
 }
 `;
 
