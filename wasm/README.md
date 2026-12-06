@@ -321,7 +321,11 @@ they took on a VGA card.
   *Scaler*, *Scanlines*, *Effects*, a *Brightness* slider (50% to 200% of the picture alone, under the scanlines, which it makes up for; 115% by default, kept as `raptor.brightness`), *Quick fades* and *Sub-pixel scroll* (greyed while the frame rate is Original) (what the picture is drawn with first, then how often, in what shape, how large, by which scaler, and the scanlines over it); *Sound* has three volume sliders: *Music* and *Sound FX* (0 to 100%, the same two settings as the sliders of the game's Options window, 80% and 60% by default, kept as `raptor.musicvol` and `raptor.sfxvol`; see *The two volumes* below) under *Master* (the one of the sound button of the bar, 0 to 100%, double-click for 80%; its icon is a speaker with waves, and a speaker with a cross at 0 and while muted, and a click on the icon mutes or unmutes, so there is no separate Mute switch), *Music device* (the chip or synthesiser; *General MIDI* opens the list of SoundFonts and the choice shows the one picked in parentheses) where *Load SoundFont…* says whether
   one of your own has been loaded; *Controls* has *Steer with* (keyboard or mouse), the list *Touch controls* (see above), *Redefine keyboard keys*, *Redefine mouse buttons* and *Capture mouse on click* (see above); *Game* has *Version* (1.0, 1.1 or 1.2: see "Game versions" above), the *High detail* switch (below), the *Delta Sector* switch (below) and three sections of its own, *Cheats* (the *God mode* switch, below), *Easter eggs* (below) and *Saved Data* (the list of the game saves, *Export data*, *Import data…* and, last in it, *Forget data*: see below); *User Interface* has the *FPS counter* (off, in the game bar, or the corner of the counter over the picture), *Widescreen filler* (the same switch as the button of the bar), *UI Scale* (a slider, below), *Vertical volume slider* (on, the default: the bar's volume slider stands upright, opening from the sound button; off: lying down beside it; kept as `raptor.volvert`), *Bar position*, *Minimal game bar* and *Minimal bar corner* (all three above) and *Keep game bar visible*. A row for a
   dropdown opens the list of its choices (greyed ones stay greyed, a tick marks the current one, the list stays open so scalers can be compared one
-  after the other, and the arrow at the top goes back). Then, between separators, *Use my own game files* (shareware only),
+  after the other, and the arrow at the top goes back). The *Scaler* list is grouped by family: after the three browser filters, one row for each family of
+  pixel-art scalers (*Neighbour rules: EPX, Scale3x, MMPX*, *Eagle and 2xSaI*, *hqx and OmniScale*, *xBR*, *ScaleFX*, *Bilinear*; the one that has the chosen scaler
+  in it shows its name, is marked and is scrolled into view) opens a list of its own with the scalers of that family (the arrow at the top goes back to the
+  families), then *cleanEdge* and the two *Depixelizing* choices as they were; the families are those of the lineage page of the shell (`docs/scaler-family.html`),
+  and the numpad + and - still step through all the scalers, family by family. Then, between separators, *Use my own game files* (shareware only),
   *How to play* (see below) and last the *About* section, a list of two: *About Raptor: Call of the Shadows* opens the game's icon (`raptor-icon.png`, the Raptor icon of EmuOS) with the name and a short description of the game (and for the shareware game what that is), then
   *About Emupedia* the Emupedia logo with the name and the description Emupedia gives itself (a link to `https://<domain>/beta/emuos/`, the domain being that of the top window when it is emupedia.net, .org or .games or emuos.net, .org or .games, and emupedia.net otherwise; the link's text is the domain, and the logo of the bar goes to the same place), each as a view of its own (no scrollbar at a normal window size, and the arrow at the top goes back). On a window narrower than 560 pixels the panel
   is a sheet at the bottom of the window (tap outside to close it). The arrow keys, Home, End, Enter, Left and Escape work it, and the game does not
@@ -566,19 +570,19 @@ they took on a VGA card.
     pixels, by one level.
   - **SameBoy's other scalers** (Lior Halphon, MIT; the other scaling shaders of SameBoy's `Shaders/`, kept unchanged in `shell/tools/sameboy/`; the
     menu group *SameBoy's other scalers*): *Bilinear, linear light*, *Smooth bilinear*, *Sharp bilinear* (SameBoy's `Pixelated`, September 2026),
-    *Anti-aliased Scale2x* and *Scale4x*, *OmniScale Legacy* and *Anti-aliased OmniScale Legacy*, and *HQ2x, SameBoy's version*. Like OmniScale they
+    *Anti-aliased Scale2x* and *Scale4x*, *OmniScale Legacy* and *Anti-aliased OmniScale Legacy*. Like OmniScale they
     are functions of the place of the result pixel in its source pixel, so they make **any** size, run in linear light and exist only as shaders (greyed
     out on Canvas 2D). SameBoy's `NearestNeighbor` is the Pixelated filter of the page, and its `Scale2x` and `Scale4x` are EPX (2x and 4x), which gives
     the same pixels (0 of 1.3 and of 5.1 million differ). Checked with `__sameboyCheck` (`shell/tools/scaler-gpu-check.js`) against SameBoy's shaders run
-    unchanged in WebGL 2, on all three renderers: on all 6,561 arrangements of three colours around a pixel, at 2x and 4x, none of the eight differs; on
-    game frames, blocks and noise at 2x to 8x, the Anti-aliased Scale2x, the Anti-aliased Scale4x and the HQ2x make the same pixels at 2x, 4x, 6x and 8x (at 3x off the middle
+    unchanged in WebGL 2, on all three renderers: on all 6,561 arrangements of three colours around a pixel, at 2x and 4x, none of the seven differs; on
+    game frames, blocks and noise at 2x to 8x, the Anti-aliased Scale2x and the Anti-aliased Scale4x make the same pixels at 2x, 4x, 6x and 8x (at 3x off the middle
     lines of the pixels), the bilinears differ by at most one level of a colour, the Legacy ones by at most 160 pixels of 16 million, and Sharp bilinear by up to 6 levels
     in a dark channel next to a bright pixel (linear light makes a float error near black into levels: SameBoy's own shader moves by up to 7 when its
     position is moved by 0.00002 of a pixel). At the exact middle of a pixel (an odd factor) or on the line a shader decides by, SameBoy's result goes by
-    the rounding of the card and this one always takes the first side, the same on every card. Close to EmuShell's *HQ2x* but not the same: SameBoy's HQ2x is Clement Boesch's extraction of hqx for FFmpeg
-    ("Butchering hqx scaling filters", 21 June 2014) with one weight changed (for the pattern 0x2F it mixes 4:1:1, 1.04:1:1 in its first version, where hqx and the
-    article mix 14:1:1). The table-driven *HQ2x* of the page gives the pixels of hqx on all 6,561 arrangements of three colours around a pixel; SameBoy's differs from
-    it on 1,312 of them (3,454 as SameBoy has it, in linear light and with its own colour test), and with that one weight put back, on none.
+    the rounding of the card and this one always takes the first side, the same on every card. SameBoy's `HQ2x` is not here: it is Clement Boesch's extraction of hqx for FFmpeg ("Butchering hqx scaling filters", 21 June 2014) with one weight changed (for the
+    pattern 0x2F it mixes 4:1:1, 1.04:1:1 in its first version, where hqx and the article mix 14:1:1, which looks like a slip). The check found it: on all 6,561 arrangements of
+    three colours around a pixel it differs from the table-driven *HQ2x* of the page (which gives the pixels of hqx) on 1,312, and with that one weight put back, on none.
+    So it was added at first and then taken out; the lineage page of the shell tells the story.
   - **Super-xBR** (Hyllian, MIT, 2015; the passes of libretro's `super-xbr`, `Super-xBR` and `Super-xBR, smoother` in the dropdown): a
     multi-pass scaler (`shell/web/scaler-passes.js`): pass 0 finds the colour between four pixels from the 4x4 around them with directional
     weights and the strength of the edge, pass 1 does the same on the diamond around the remaining two pixels of every 2x2, and in
@@ -865,10 +869,10 @@ they took on a VGA card.
   sub-pixels of every pixel, scanlines, a soft vertical blur), *Flat CRT*, *LCD* (sub-pixels and dark gaps between rows) and *Monochrome LCD* (smooth between pixels, dark cell
   borders, a faint shadow). They are looks, not scalers: each draws the screen one pixel of it at a time, so the renderer draws the frame as ever (the picture, the playfield
   moved by the sub-pixel scroll, the information bar, the CRT scanlines of the Scanlines choice) into a texture of its own, and an effect pass draws that texture on the
-  canvas, which then has one pixel for each pixel of the screen (the box of the picture in device pixels; it is drawn again when the window changes). Every effect is offered
-  in two ways, to see the difference: *(instead of the scaler)*, as SameBoy has them: the effect draws the 320x200 picture itself, with its own scanlines and sub-pixels, and
-  the Scaler, Scale and Scanlines dropdowns are greyed out while it is on (they keep their choices and come back with *Off*); and *(on top of the scaler)*: the effect looks
-  at what the scaler made (every pixel of that is a cell of the effect) and the scanlines you chose are drawn as well. Colours are mixed in linear light as in SameBoy's
+  canvas, which then has one pixel for each pixel of the screen (the box of the picture in device pixels; it is drawn again when the window changes). The effects are drawn on top of the Scaler and the Scanlines: the effect looks
+  at what the scaler made (every pixel of that is a cell of the effect) and the scanlines you chose are drawn over it as well; with *Pixelated* as the Scaler and no Scanlines it
+  sees the plain 320x200 picture, which is how SameBoy has them. (An early version also had every effect *instead of the scaler*, greying out the Scaler, Scale and Scanlines
+  while it was on, to compare the two; only this way was kept, and a saved `raptor.effect` of *over-crt* and so on reads as *crt*.) Colours are mixed in linear light as in SameBoy's
   wrapper. Brightness still applies. Checked (`__effectCheck` of `shell/tools/scaler-gpu-check.js`) against SameBoy's shaders run unchanged in WebGL 2, on a game frame,
   blocks and noise, at five sizes of screen from 853x533 to 1920x1080 and on top of EPX at 2x and xBRZ at 3x, on all three renderers: every pixel is within one level of a
   colour (two in 142 to 679 pixels at 1920x1080, on the LCD and the Flat CRT), except where a cell's border falls exactly on the middle of a pixel of the screen (the
