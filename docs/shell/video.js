@@ -35,7 +35,7 @@ const SCALERS = {
   eagle: 8, sai2x: 9, supersai: 10, supereagle: 11, depixel: 12,
   depixelmain: 12,                                                // the same, made on the page's own thread instead of in the worker
   cleanedge: 14, hq3x: 15, hq4x: 16,
-  superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20, scalefxhybrid: 21,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
+  superxbr: 17, superxbr3: 18, xbrz: 19, scalefx: 20, scalefxhybrid: 21, omniscale: 23,   // only as shaders (the GPU renderers): the 2D canvas shows the plain picture for them
   scale3x: 22,                                                    // in the module and as a shader
 };
 const inModule = (id) => id <= 16 || id === 22;                   // the scalers with these numbers exist in the module (the 2D canvas); the others only as shaders
