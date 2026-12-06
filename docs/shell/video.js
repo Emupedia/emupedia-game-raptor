@@ -61,6 +61,9 @@ if (scaling === 'depixel4' || scaling === 'depixel4main') {
   prefs.set('scale', String(scalePick));
 }
 if (!['pixel', 'smooth', 'sharp', ...Object.keys(SCALERS)].includes(scaling)) scaling = DEFAULT_SCALING;
+// `scalingChoice` is what the Scaler dropdown says (and what is kept); `scaling` is what is drawn: the same, except 'pixel' while an effect is instead of the scaler
+// (see applyEffective).  The same for the scanlines: `scanChoice` and `scanMode`.
+let scalingChoice = scaling;
 const srcCanvas = document.createElement('canvas');     // the plain 320x200 picture, for 'sharp'
 srcCanvas.width = W; srcCanvas.height = H;
 const srcCtx = srcCanvas.getContext('2d', { alpha: false });
@@ -135,6 +138,22 @@ const SCAN_MODES = ['off', 'crt', 'fake50', 'fake75', 'fake100', 'grille50', 'gr
 let scanMode = prefs.get('scanlines', DEFAULT_SCAN);
 if (scanMode === '1') scanMode = 'crt';                  // the old on/off button
 if (!SCAN_MODES.includes(scanMode)) scanMode = DEFAULT_SCAN;
+let scanChoice = scanMode;
+
+// The effects (a dropdown; effect-shaders.js): SameBoy's screen effects CRT, Flat CRT, LCD and Monochrome LCD, which draw the screen one pixel of it at a time, for
+// the GPU renderers.  'off'; 'crt', 'flatcrt', 'lcd', 'monolcd': instead of the scaler and the scanlines (as SameBoy has them: the effect draws the 320x200 picture
+// itself, with its own scanlines and sub-pixels; the two dropdowns are greyed out and keep their choices); 'over-crt' and so on: on top of them (the effect sees
+// what the scaler made, and the scanlines are still drawn).
+const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd', 'over-crt', 'over-flatcrt', 'over-lcd', 'over-monolcd'];
+let effectChoice = prefs.get('effect', 'off');
+if (!EFFECT_VALUES.includes(effectChoice)) effectChoice = 'off';
+const effectName = () => effectChoice.replace(/^over-/, '');
+const effectUsable = () => effectChoice !== 'off' && !!rend && rend.effects.includes(effectName());     // (a renderer that cannot run it draws without it)
+const effectInstead = () => effectUsable() && !effectChoice.startsWith('over-');
+function applyEffective() {
+  scaling = effectInstead() ? 'pixel' : scalingChoice;
+  scanMode = effectInstead() ? 'off' : scanChoice;
+}
 const scanPatterns = new Map();                         // rows of canvas per row of the picture -> a pattern for fillStyle
 const maskPatterns = new Map();                         // 'fake50', ... -> the repeating tile of the screen-resolution overlay
 let maskDrawn = '';                                     // which mode and size the overlay shows (it is only drawn when that changes)
@@ -381,7 +400,14 @@ function paintGpu(big, layer, gpuScaler, remote, extAlgo, scale) {
       draws.push({ mode: 2, tex: 'pic', dst: full, src: all, crt: { origin: 0, ky } });
     }
   }
-  lastGpuFrame = { cw, ch, algo: gpuScaler, scale, top, smooth: scaling === 'smooth', draws };
+  // an effect draws the frame on the screen: one pixel of the canvas for each pixel of the screen (the box of the picture in device pixels), looking at the frame
+  // as cells of the picture's own pixels: 320x200, or what the scaler made of them
+  let effect = null;
+  if (effectUsable()) {
+    const r = el.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, k = top === 'ext' || gpuScaler ? scale : 1;
+    effect = { name: effectName(), lw: W * k, lh: H * k, ow: Math.max(1, Math.round(r.width * dpr)), oh: Math.max(1, Math.round(r.height * dpr)) };
+  }
+  lastGpuFrame = { cw, ch, algo: gpuScaler, scale, top, smooth: scaling === 'smooth', draws, effect };
   rend.draw(lastGpuFrame);
 }
 
@@ -406,7 +432,12 @@ function startDepixelWorker() {
           dpHave = true;
           dpK = m.scale;
           drawn++;
-          if (lastGpuFrame) { lastGpuFrame.top = 'ext'; lastGpuFrame.algo = ''; rend.draw(lastGpuFrame); }
+          if (lastGpuFrame) {
+            lastGpuFrame.top = 'ext';
+            lastGpuFrame.algo = '';
+            if (lastGpuFrame.effect) { lastGpuFrame.effect.lw = W * dpK; lastGpuFrame.effect.lh = H * dpK; }
+            rend.draw(lastGpuFrame);
+          }
         }
       }
       submitDepixel();
@@ -570,7 +601,7 @@ function fallBack() {
   if (!open('scaling') && !open('scale') && !open('smooth')) return;
   lowPower = true;
   prefs.set('lowpower', '1');
-  if (open('scaling')) scaling = 'epx';
+  if (open('scaling')) scalingChoice = 'epx';
   if (open('scale')) scalePick = 2;
   if (open('smooth')) smoothFps = 60;
   el.smooth.value = String(smoothFps);
@@ -709,12 +740,20 @@ function syncScaleOptions() {
   el.scale.disabled = !have.length;
   el.scale.value = String(now);
 }
+// The Effects dropdown: the effects the renderer cannot run are greyed out; the scaler and the scanlines are while an effect is instead of them
+function syncEffectOptions() {
+  for (const o of el.effect.options) o.disabled = o.value !== 'off' && !(rend && rend.effects.includes(o.value.replace(/^over-/, '')));
+  el.effect.value = effectChoice;
+  el.scaling.disabled = el.scan.disabled = effectInstead();
+}
 function applyScaling() {
-  el.scaling.value = scaling;
+  applyEffective();
+  syncEffectOptions();
+  el.scaling.value = scalingChoice;
   syncScaleOptions();
   // the CSS then lets the browser filter (bilinear) instead of showing nearest pixels; the CRT scanlines need that to come out even
   el.frame.classList.toggle('smooth', scaling !== 'pixel' || scanMode === 'crt');
-  el.scan.value = scanMode;
+  el.scan.value = scanChoice;
   if (M?._wasm_interp_follow) M._wasm_interp_follow(scanMode === 'crt' ? 1 : 0);   // the CRT lines go with the ground: the pictures come in layers
   updateScaling(true);
   updateScanMask();
@@ -722,8 +761,14 @@ function applyScaling() {
 applySubpixel();
 applyScaling();
 el.scan.addEventListener('change', () => {
-  scanMode = el.scan.value;
-  prefs.set('scanlines', scanMode);
+  scanChoice = el.scan.value;
+  prefs.set('scanlines', scanChoice);
+  applyScaling();
+  el.canvas.focus();
+});
+el.effect.addEventListener('change', () => {
+  effectChoice = el.effect.value;
+  prefs.set('effect', effectChoice);
   applyScaling();
   el.canvas.focus();
 });
@@ -778,8 +823,8 @@ function updateScanMask() {
 new ResizeObserver(updateScanMask).observe(el.frame);
 document.addEventListener('fullscreenchange', updateScanMask);
 el.scaling.addEventListener('change', () => {
-  scaling = el.scaling.value;
-  prefs.set('scaling', scaling);
+  scalingChoice = el.scaling.value;
+  prefs.set('scaling', scalingChoice);
   applyScaling();
   el.canvas.focus();
 });
@@ -884,10 +929,12 @@ async function applyRenderer(explicit = false) {
   rendName = used;
   rend = next;
   el.renderer.value = rendName;
+  applyEffective();
   syncGpuOnly();
+  syncEffectOptions();
   if (defaultScaling) {                                               // nothing chosen yet: the default, unless this renderer cannot do it
     defaultScaling = false;
-    if (scaling === DEFAULT_SCALING && !scalesFor(scaling).length) { scaling = FALLBACK_SCALING.find((s) => s === 'pixel' || scalesFor(s).length); applyScaling(); }
+    if (scalingChoice === DEFAULT_SCALING && !scalesFor(scalingChoice).length) { scalingChoice = FALLBACK_SCALING.find((s) => s === 'pixel' || scalesFor(s).length); applyScaling(); }
   }
   syncScaleOptions();
   el.canvas.classList.toggle('gpu', !!rend);
@@ -948,6 +995,7 @@ function toggleSubpixel() {
   core.toast(`Sub-pixel scroll: ${subpixel ? 'on' : 'off'}`);
 }
 function stepScaling(dir) {
+  if (el.scaling.disabled) { core.toast('Scaler: not used while an effect is instead of it'); return; }
   const opts = [...el.scaling.options].filter((o) => !o.disabled);
   if (!opts.length) return;
   const at = Math.max(0, opts.findIndex((o) => o.value === el.scaling.value));
@@ -971,8 +1019,14 @@ addEventListener('keyup', (e) => {
   if (isShortcutKey(e) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 // The 'sharp' size depends on how big the picture is on the screen.
-new ResizeObserver(() => { if (wantsBig()) updateScaling(); updateScanMask(); }).observe(el.canvas);
-addEventListener('resize', () => { if (wantsBig()) updateScaling(); updateScanMask(); });
+// (an effect has the box of the picture in device pixels as its screen: it is drawn again when that changes)
+const boxChanged = () => {
+  if (wantsBig()) updateScaling();
+  if (effectUsable() && M && fbPtr) { lastHash = -1; drawFrame(true); }
+  updateScanMask();
+};
+new ResizeObserver(boxChanged).observe(el.canvas);
+addEventListener('resize', boxChanged);
 
 return {
   /** The game's module, once loaded: the picture is read from it. */
@@ -989,7 +1043,7 @@ return {
   start() { requestAnimationFrame(frameLoop); },
   draw: (force) => drawFrame(force),
   /** The picture's box changed: the canvas, the mask of the scanlines and the canvas of the renderer follow it. */
-  relayout() { if (wantsBig()) updateScaling(); updateScanMask(); },
+  relayout() { boxChanged(); },
   // tests and benchmarks
   frame: (t) => frameLoop(t),                      // one step of the paint loop (a hidden page gets no animation frames)
   redraw() { lastHash = -1; drawFrame(true); },    // draw the current picture again, now

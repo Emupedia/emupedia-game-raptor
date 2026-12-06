@@ -6,6 +6,7 @@ import { wgslModule, SCALER_NAMES, ANY_SCALE, PICTURE_W as W, PICTURE_H as H } f
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
 import { passDefinition, passNameFor, levelName, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
+import { wgslEffect, EFFECT_NAMES } from './effect-shaders.js';
 import { wgslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 // the uniforms of a draw: canvas size, mode, the rectangle of the canvas, the part of the texture, the scanlines (see presentSource in gl-renderer.js)
@@ -185,13 +186,20 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
   };
-  const presentPipeline = (blended) => device.createRenderPipeline({
+  const presentPipeline = (blended, fmt = format) => device.createRenderPipeline({
     layout: presentLayout,
     vertex: { module: presentModule, entryPoint: 'vs' },
-    fragment: { module: presentModule, entryPoint: 'fs', targets: [blended ? { format, blend } : { format }] },
+    fragment: { module: presentModule, entryPoint: 'fs', targets: [blended ? { format: fmt, blend } : { format: fmt }] },
     primitive: { topology: 'triangle-list' },
   });
   const opaquePipeline = presentPipeline(false), blendedPipeline = presentPipeline(true);
+  // the pipelines that draw into the texture of an effect (always rgba8unorm: the format of the canvas can be another one)
+  let composedPipes = null;
+  const pipesFor = (intoTexture) => {
+    if (!intoTexture || format === 'rgba8unorm') return { opaque: opaquePipeline, blended: blendedPipeline };
+    if (!composedPipes) composedPipes = { opaque: presentPipeline(false, 'rgba8unorm'), blended: presentPipeline(true, 'rgba8unorm') };
+    return composedPipes;
+  };
   const nearest = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const linear = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const ubuf = device.createBuffer({ size: SLOT * MAX_DRAWS, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -285,11 +293,59 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     return true;
   }
 
+  // ---- the effects (effect-shaders.js): SameBoy's CRT, Flat CRT, LCD and Monochrome LCD.  The frame is drawn into a texture of its own (the draws below, as
+  // ever), and a second pass draws that texture on the canvas through an effect shader; the canvas then has one pixel for each pixel of the screen (frame.effect:
+  // ow x oh pixels, the frame seen as lw x lh cells) ----
+  const effectModules = new Map();                              // name -> shader module, for the effects that compiled
+  const effectBgl = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ],
+  });
+  const effectLayout = device.createPipelineLayout({ bindGroupLayouts: [effectBgl] });
+  const effectPipelines = new Map();
+  const effectPipeline = (name) => {
+    let p = effectPipelines.get(name);
+    if (!p) {
+      const module = effectModules.get(name);
+      p = device.createRenderPipeline({
+        layout: effectLayout,
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+      });
+      effectPipelines.set(name, p);
+    }
+    return p;
+  };
+  const effectUbuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const effectGroups = new WeakMap();                           // the texture of the frame -> its bind group
+  let composed = null;
+  function ensureComposed(w, h) {
+    if (!composed || composed.w !== w || composed.h !== h) {
+      if (composed) composed.t.destroy();
+      composed = makeTex(w, h);
+    }
+    return composed;
+  }
+  function effectGroup(tex) {
+    let g = effectGroups.get(tex);
+    if (!g) {
+      g = device.createBindGroup({ layout: effectBgl, entries: [{ binding: 0, resource: { buffer: effectUbuf } }, { binding: 1, resource: tex.t.createView() }, { binding: 2, resource: linear }] });
+      effectGroups.set(tex, g);
+    }
+    return g;
+  }
+
   // ---- the frame ----
   function draw(frame) {
     if (lost) return;
     const { cw, ch } = frame;
-    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    const eff = frame.effect && effectModules.has(frame.effect.name) ? frame.effect : null;
+    const tw = eff ? eff.ow : cw, th = eff ? eff.oh : ch;
+    if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
     const encoder = device.createCommandEncoder();
     const algo = frame.algo || '', akey = algo ? `${algo}@${frame.scale || 0}` : '';
     if (algo) {
@@ -313,11 +369,12 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     });
     device.queue.writeBuffer(ubuf, 0, udata, 0, (draws.length * SLOT) / 4);
 
+    const target = eff ? ensureComposed(cw, ch) : null, pipes = pipesFor(!!eff);
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      colorAttachments: [{ view: eff ? target.t.createView() : context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
     });
     draws.forEach((d, i) => {
-      pass.setPipeline(d.mode === 0 ? opaquePipeline : blendedPipeline);
+      pass.setPipeline(d.mode === 0 ? pipes.opaque : pipes.blended);
       pass.setBindGroup(0, presentGroup(d.tex === 'bar' ? bar : pic, frame.smooth), [i * SLOT]);
       if (d.scissor) {
         const x = Math.max(0, Math.floor(d.scissor[0])), y = Math.max(0, Math.floor(d.scissor[1]));
@@ -330,6 +387,16 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
       pass.draw(3);
     });
     pass.end();
+    if (eff) {
+      device.queue.writeBuffer(effectUbuf, 0, new Float32Array([eff.ow, eff.oh, eff.lw, eff.lh]));
+      const second = encoder.beginRenderPass({
+        colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      });
+      second.setPipeline(effectPipeline(eff.name));
+      second.setBindGroup(0, effectGroup(target));
+      second.draw(3);
+      second.end();
+    }
     device.queue.submit([encoder.finish()]);
   }
 
@@ -348,6 +415,13 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     return out;
   }
 
+  await Promise.all(EFFECT_NAMES.map(async (name) => {
+    const module = device.createShaderModule({ code: wgslEffect(name) });
+    const errors = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
+    if (errors.length) console.warn(`the effect ${name} did not compile: ${errors.map((m) => m.message).join('; ')}`);
+    else effectModules.set(name, module);
+  }));
+
   return {
     kind: 'webgpu',
     canvas,
@@ -361,6 +435,8 @@ export async function createGPURenderer(canvas, { onLost } = {}) {
     setExternal(bytes, k) { setExt('ext', bytes, k); },
     setExternalHud(bytes, k) { setExt('extHud', bytes, k); },
     supports() { return true; },
+    /** The screen effects (effect-shaders.js) this renderer can run. */
+    get effects() { return EFFECT_NAMES.filter((n) => effectModules.has(n)); },
     depixel: true,
     depixelRender,
     /** Depixelizing as depixelRender does it, and the result as 0xAABBGGRR pixels (for tests). */
