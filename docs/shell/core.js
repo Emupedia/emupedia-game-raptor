@@ -37,9 +37,17 @@ export function createCore({ id }) {
     if (dyn) dyn.textContent = text;
   }
 
-  return {
-    id, el, prefs: createPrefs(id), log, toast, toggle, setLabel,
+  const prefs = createPrefs(id);
+  const core = {
+    id, el, prefs, log, toast, toggle, setLabel,
     module: null,                  // the game's wasm module, once it is loaded (shell.attach)
     running: false,                // whether the game runs: the picture is drawn and the input goes to it
+    // Closing or reloading the page by accident (Ctrl+W, F5, the cross of the tab) ends the mission, so while the game runs the page asks first (page.js).  The
+    // choice is Ask before closing the page in the settings: on unless <id>.leave is '0'.  A reload the page asks for itself (Restart, a new version of the
+    // game, Forget data) goes through reload(), which does not ask.
+    askLeave: prefs.get('leave', '1') !== '0',
+    leaving: false,
+    reload() { core.leaving = true; location.reload(); },
   };
+  return core;
 }

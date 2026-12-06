@@ -116,7 +116,7 @@ const game = {
   setGod: (on) => { prefs.set('god', on ? '1' : '0'); if (M) M._wasm_set_godmode(on ? 1 : 0); },       // at once, also in the middle of a mission
   eggs: () => (ready ? { bday: eggGet('bday'), secret: eggGet('secret') === 1, taiwan: taiwanOk() && eggGet('taiwan') === 1, taiwanRunning: eggTaiwanRunning, taiwanWhy: taiwanOk() ? '' : taiwanReason() } : null),
   version: () => (ready ? { version: gameVersion, versions: GAME_VERSIONS, data: dataLayout, forced: !!askedVersion } : null),
-  setVersion: (v) => { if (GAME_VERSIONS.includes(v)) { prefs.set('version', v); location.reload(); } },
+  setVersion: (v) => { if (GAME_VERSIONS.includes(v)) { prefs.set('version', v); shell.core.reload(); } },
   deathRay: () => !ready || prefs.get('deathray', '1') === '1',
   setDeathRay: (on) => { prefs.set('deathray', on ? '1' : '0'); if (M) M._wasm_set_egg(DEATH_RAY_ID, on ? 1 : 0); },       // at once, also in the middle of a mission
   setEgg: (key, value) => {
