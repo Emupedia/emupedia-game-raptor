@@ -27,7 +27,7 @@ const TEXTS = {
   video: 'How the picture is made and shown: the scaler and its scale, the renderer, scanlines, the frame rate and the sub-pixel scroll.',
   sound: 'The volume.',
   controls: 'How the game is steered, and which keys and mouse buttons do what.',
-  interface: 'How the page looks around the picture: the FPS counter, the widescreen filler, the UI Scale of the game bar and these menus, and whether the game bar stays visible.',
+  interface: 'How the page looks around the picture: the FPS counter, the widescreen filler, the UI Scale of the game bar and these menus, whether the game bar stays visible, and whether closing the page asks first.',
   howto: 'The keys and the mouse buttons as they are set now, and the shortcut keys of the page.',
   about: 'About the game, and about Emupedia, the nonprofit project this page is part of.',
   restartArmed: 'Click again to restart: unsaved progress is lost',
@@ -57,6 +57,7 @@ const frame = el.frame, bar = $('#bar'), panel = el.barPanel, gear = $('#b-setti
 
 const SHOW_MS = 3000;                                  // how long the bar stays after the pointer left it
 const PIN_KEY = `${id}.bar`;                          // Keep game bar visible: 'auto' = turned off; nothing kept (the default) or 'pin' = on
+const LEAVE_KEY = `${id}.leave`;                      // Ask before closing the page: '0' = turned off; nothing kept (the default) or '1' = on (core.askLeave, page.js)
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -420,7 +421,7 @@ async function writeIni(entries) {
   for (const [section, key, value] of entries) text = ini.withValue(text, section, key, value);
   await settingsFileOf.write(text);
 }
-const restart = () => (options.restart ? options.restart() : location.reload());
+const restart = () => (options.restart ? options.restart() : core.reload());
 const KEY_NAMES = {
   0x01: 'Esc', 0x0e: 'Backspace', 0x0f: 'Tab', 0x1c: 'Enter', 0x1d: 'Ctrl', 0x2a: 'Left Shift', 0x36: 'Right Shift', 0x37: 'Numpad *', 0x38: 'Alt',
   0x39: 'Space', 0x3a: 'Caps Lock', 0x45: 'Num Lock', 0x46: 'Scroll Lock', 0x47: 'Home', 0x48: 'Up arrow', 0x49: 'Page Up', 0x4a: 'Numpad -',
@@ -721,6 +722,11 @@ function describeInterface(d) {
   });
   d.push(selectRow(cornerSelect));
   d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On (the default): the bar (or, minimal, its icon) stays over the picture, except while the mouse is captured. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
+  d.push({
+    kind: 'toggle', label: 'Ask before closing the page', value: core.askLeave ? 'On' : 'Off',
+    help: 'On (the default): while the game runs, closing or reloading the page (Ctrl+W, F5, the cross of the tab) makes the browser ask first, so one wrong key does not end the mission; and where the browser lets a page stop it (in fullscreen, in Chrome and Edge) Ctrl+W does not close the page at all. Off: no question, and Ctrl+W closes the page at once. Kept in this browser, and in Export data.',
+    act: () => { core.askLeave = !core.askLeave; store.set(LEAVE_KEY, core.askLeave ? '1' : '0'); render(); },
+  });
   return d;
 }
 // the Sound section: the master volume, then what the game adds
@@ -984,7 +990,7 @@ const ICON_OF = {
   'Steer with': 'steer', 'Touch controls': 'joystick', 'Show controls': 'eye', 'Joystick sensitivity': 'gauge', 'Redefine keyboard keys': 'keyboard', 'Redefine mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
-  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner', 'Keep game bar visible': 'pin', 'On-screen keyboard': 'keyboard',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner', 'Keep game bar visible': 'pin', 'Ask before closing the page': 'shield', 'On-screen keyboard': 'keyboard',
   'About Emupedia': 'emupedia', 'How to play': 'book',
   ...menu.icons,
 };
