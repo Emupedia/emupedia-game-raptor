@@ -4,7 +4,8 @@
 // CRT.fsh, FlatCRT.fsh, LCD.fsh and MonoLCD.fsh (the unchanged files are in tools/sameboy/).  They draw the screen itself, one pixel of the screen at a time: a
 // function of the place on the screen (0..1), the size of the picture they look at (its pixels are the cells of the LCD grid and the rows of the scanlines) and
 // the size of the screen (the CRT's edges are anti-aliased to a pixel of it).  Like the scalers they are written once here, in the dialect of scaler-shaders.js
-// (see its first lines), and turned into GLSL ES 1.00, GLSL ES 3.00 and WGSL; the preludes below give them what SameBoy's wrapper (MasterShader.fsh) gives its
+// (see its first lines), and turned into GLSL ES 1.00 and 3.00 here and into WGSL in effect-wgsl.js (so that a page that draws only the GLSL, display.js, loads none
+// of the scaler code); the preludes below give them what SameBoy's wrapper (MasterShader.fsh) gives its
 // filters: the picture read in linear light (to the power of 2.2), the result written with the power of 1 / 2.2.
 //
 // What they look at is the frame as the renderer has drawn it into a texture of its own (the picture, the playfield moved by the sub-pixel scroll, the information
@@ -16,8 +17,6 @@
 //   cellAt(position)         the colour of the cell the position is in: SameBoy's texture() of a picture with nearest pixels
 //   fetch(cell)            the colour of a cell
 // and the effect is `vec4 effect(vec2 position)`, position 0..1 from the top left of the screen, returning the colour in linear light.
-
-import { toWGSL } from './scaler-shaders.js';
 
 export const EFFECT_NAMES = ['crt', 'flatcrt', 'lcd', 'monolcd', 'zfast', 'dotmask', 'phosphor', 'tv', 'tvzero', 'bevel', 'retro', 'bead', 'rgbprinter', 'neon', 'emboss', 'kuwahara', 'grayscale', 'gbgreen', 'sgbgreen'];
 /** The effects that need the derivatives of the card (fwidth): WebGL 1 has them only with an extension. */
@@ -555,49 +554,6 @@ void main() {
   vec4 c = effect(vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y) / uOut);
   vec4 o = vec4(pow(max(c.rgb, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
   ${es3 ? 'fragColor = o;' : 'gl_FragColor = o;'}
-}
-`;
-}
-
-/** A complete WGSL module for an effect (vertex and fragment entry points).  Bindings: 0 the uniforms (uOut, then uLogical), 1 the frame (a texture drawn by the
- * renderer, its top row first), 2 a sampler. */
-export function wgslEffect(name) {
-  return `struct U { screen: vec2<f32>, logical: vec2<f32>, avg: f32 };
-@group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var tex: texture_2d<f32>;
-@group(0) @binding(2) var smp: sampler;
-var<private> uOut: vec2<f32>;
-var<private> uLogical: vec2<f32>;
-var<private> uAvg: f32;
-// (see sampleCell in glslEffect)
-fn sampleCell(c: vec2<f32>, gamma: f32) -> vec4<f32> {
-  let uv = (c + 0.5) / uLogical;
-  var s = vec3<f32>(0.0, 0.0, 0.0);
-  for (var j: i32 = 0; j < 4; j = j + 1) {
-    var dy = 0.0;
-    if (uAvg > 0.5) { dy = ((f32(j) + 0.5) / 4.0 - 0.5) / uLogical.y; }
-    let t = textureSampleLevel(tex, smp, vec2<f32>(uv.x, uv.y + dy), 0.0).rgb;
-    if (gamma > 0.5) { s = s + pow(t, vec3<f32>(2.2, 2.2, 2.2)); } else { s = s + t; }
-    if (uAvg < 0.5) { s = s * 4.0; break; }
-  }
-  return vec4<f32>(s / 4.0, 1.0);
-}
-fn fetch(cell: vec2<f32>) -> vec4<f32> { return sampleCell(clamp(cell, vec2<f32>(0.0, 0.0), uLogical - vec2<f32>(1.0, 1.0)), 1.0); }
-fn rel(position: vec2<f32>, dx: f32, dy: f32) -> vec4<f32> { return fetch(floor(position * uLogical) + vec2<f32>(dx, dy)); }
-fn cellAt(position: vec2<f32>) -> vec4<f32> { return fetch(floor(position * uLogical)); }
-fn fetchG(cell: vec2<f32>) -> vec4<f32> { return sampleCell(clamp(cell, vec2<f32>(0.0, 0.0), uLogical - vec2<f32>(1.0, 1.0)), 0.0); }
-fn cellAtG(position: vec2<f32>) -> vec4<f32> { return fetchG(floor(position * uLogical)); }
-${toWGSL(effectSource(name))}
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
-  return vec4<f32>(p[i], 0.0, 1.0);
-}
-@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  uOut = u.screen;
-  uLogical = u.logical;
-  uAvg = u.avg;
-  let c = effect(pos.xy / uOut);
-  return vec4<f32>(pow(max(c.rgb, vec3<f32>(0.0, 0.0, 0.0)), vec3<f32>(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2)), 1.0);
 }
 `;
 }

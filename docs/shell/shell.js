@@ -25,6 +25,7 @@ import { createVideo } from './video.js';
  * options.steering  see createInput (input.js)
  * options.touch     see createTouch (touch.js): fire, buttons, top
  * options.forget    see createPage (page.js): confirm, clear
+ * options.fullscreenKeys  see createPage (page.js): the keys Keyboard Lock is asked for in fullscreen (default: Escape)
  */
 export function createShell(options) {
   const { id } = options;
@@ -33,7 +34,7 @@ export function createShell(options) {
   const core = createCore({ id });
   const bar = createBar(core, options.bar);                     // first: the key it waits for in Redefine keyboard keys comes to it before anything else
   const video = createVideo(core, options.picture);
-  const page = createPage(core, video, { forget: options.forget });
+  const page = createPage(core, video, { forget: options.forget, fullscreenKeys: options.fullscreenKeys });
   const input = createInput(core, video, { steering: options.steering, touch: options.touch }, () => page.sound.unlock());
 
   return {
