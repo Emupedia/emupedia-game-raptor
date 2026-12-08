@@ -142,6 +142,8 @@ function describeGame(d, ui) {
   sub('Cheats', 'cheats', cheats.length ? `${cheats.join(' + ')} on` : 'all off', 'God mode (a ship that takes no damage, and the shortcuts of the game for choosing a sector and a wave) and the Death Ray of the Backspace key.');
   const changed = eggsChanged(eggState());
   sub('Easter eggs', 'eggs', changed ? `${changed} changed` : 'default', 'The hidden things the game has, to turn on or off: the developers\' birthdays, the secret enemies and the Taiwan edition.');
+  // Saved Data stands apart, below a separator, as it does in the Game section of every game of the shell (Half-Life's too)
+  d.push({ kind: 'sep' });
   const n = game.saveNames().length;
   sub('Saved Data', 'saved', n ? `${n} saved ${n === 1 ? 'game' : 'games'}` : 'no saved games', 'The games saved in this browser (the pilots), exporting and importing them together with all your settings, and deleting everything the browser keeps: the game files, the saves and the SoundFont.');
   return d;
