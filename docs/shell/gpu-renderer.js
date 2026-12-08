@@ -7,7 +7,8 @@ import { wgslModule, SCALER_NAMES, ANY_SCALE, HQ_TABLE_OF, OPTION_SCALERS, optio
 import { HQ2X_TABLE } from './hq2x-table.js';
 import { HQ3X_TABLE, HQ4X_TABLE } from './hqx-table.js';
 import { passDefinition, passNameFor, levelName, wgslPass, levelsFor, scalesOf } from './scaler-passes.js';
-import { wgslEffect, EFFECT_NAMES } from './effect-shaders.js';
+import { EFFECT_NAMES } from './effect-shaders.js';
+import { wgslEffect } from './effect-wgsl.js';
 import { wgslDepixel, DEPIXEL_NODES_W, DEPIXEL_NODES_H, DEPIXEL_SIM_W, DEPIXEL_SIM_H } from './depixel-shaders.js';
 
 // the uniforms of a draw: canvas size, mode, the rectangle of the canvas, the part of the texture, the scanlines (see presentSource in gl-renderer.js)
