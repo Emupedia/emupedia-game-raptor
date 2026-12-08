@@ -1,0 +1,2 @@
+# The knowledge-graph memory tool's database, its shared-memory file and its write-ahead log (they appear in the repository's folder when a session runs there)
+memory.mcpmem*
