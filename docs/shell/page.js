@@ -1,8 +1,11 @@
 // The page around the picture: fullscreen, the master volume and mute of the bar, the end-of-game message with Restart, Forget data, and what the page
 // says when the browser keeps nothing.
 
-/** forget: { confirm: the question, clear(): deletes everything the browser keeps for the game }. */
-export function createPage(core, video, { forget } = {}) {
+/** forget: { confirm: the question, clear(): deletes everything the browser keeps for the game }.
+ * fullscreenKeys: the keys that the browser is asked (Keyboard Lock) to give the game in fullscreen: Escape, so that it reaches the game's menu (hold it to leave fullscreen),
+ * and for a game that is played with Ctrl and a letter, the letters the browser keeps for tabs and windows (KeyW, KeyT, KeyN).
+ * lockOnFullscreen: also lock them whenever the stage's frame becomes the fullscreen element, however it got there (the page's button locks by itself, as it always did). */
+export function createPage(core, video, { forget, fullscreenKeys = ['Escape'], lockOnFullscreen = false } = {}) {
   const { el, prefs, log, toast, setLabel } = core;
 
   // One wrong key must not end a mission.  While the game runs and Ask before closing the page is on (core.askLeave):
@@ -20,12 +23,18 @@ export function createPage(core, video, { forget } = {}) {
     if (guarded() && e.code === 'KeyW' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) e.preventDefault();
   }, true);
 
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); });
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) navigator.keyboard?.unlock?.();
+    // fullscreen that the page's button did not start (a game that asks for it itself): the keys are locked here, where the button's own request cannot
+    else if (lockOnFullscreen && document.fullscreenElement === el.frame) {
+      Promise.resolve(navigator.keyboard?.lock?.(fullscreenKeys)).catch((e) => log(`keyboard lock: ${e.message}`, true));
+    }
+  });
   el.full.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else if (el.frame.classList.contains('browser-full')) toast('The browser is fullscreen: press F11 to leave it', 3000);      // (a page cannot end the browser's fullscreen)
     else el.frame.requestFullscreen?.()
-      .then(() => navigator.keyboard?.lock?.(['Escape']))     // Chromium: Esc reaches the game instead of leaving fullscreen; hold it to leave
+      .then(() => navigator.keyboard?.lock?.(fullscreenKeys))     // Chromium: Esc reaches the game instead of leaving fullscreen; hold it to leave
       .catch((e) => log(`fullscreen: ${e.message}`, true));
     el.canvas.focus();
   });

@@ -18,6 +18,8 @@
 // What the game gives is described at createShell (shell.js): its menu rows and views, the keys it can remap, its data for export and import, and its texts.
 
 import { SCANCODES, browserOnlyKey } from './keymap.js';
+import { capFile } from './cap-files.js';
+import { groupActions, keysByAction, planClear, planRebind } from './gamekeys.js';
 import * as ini from './ini.js';
 import { makeZip, readZip } from './zip.js';
 
@@ -38,6 +40,9 @@ const TEXTS = {
   resetMouse: 'Gives every mouse button what the game has by default.',
   exportData: 'Downloads a ZIP file with everything this browser keeps for the game: its saved games and settings, and the settings of this page. Import data puts it all back, here or in another browser.',
   importData: 'Brings back what Export data made: pick its ZIP file. The game restarts to use it.',
+  askLeave: 'On (the default): while the game runs, closing or reloading the page (Ctrl+W, F5, the cross of the tab) makes the browser ask first, so one wrong key does not end the mission; and where the browser lets a page stop it (in fullscreen, in Chrome and Edge) Ctrl+W does not close the page at all. Off: no question, and Ctrl+W closes the page at once. Kept in this browser, and in Export data.',
+  nothingToExport: 'There is nothing to export yet: this browser has no saved games or settings of the game.',
+  exportFailed: 'Export data did not work:',
   nothingToImport: 'There is nothing in the chosen file that this game can use.\n\nChoose a ZIP file made by Export data.',
   importConfirm: 'The game restarts to use it: unsaved progress is lost.',
   mouseSteers: 'The mouse steers; its buttons do what the list says.',
@@ -50,6 +55,7 @@ const { id, el } = core;
 const menu = options.menu || {};
 const remap = options.remap || null;
 const settingsFileOf = options.ini || null;             // { available(), text(), write(text) }
+const gameKeys = options.keys || null;                  // a game that keeps its own key bindings (web/gamekeys.js): its provider, instead of an INI file
 const data = options.data || null;
 const T = { ...TEXTS, ...options.texts };
 const $ = (sel) => document.querySelector(sel);
@@ -155,6 +161,13 @@ function watchRange(r) {
   syncRange(r);
 }
 watchRange($('#volume'));
+// The slider of a row that the pointer has: a row that is set from outside (row.sync, below: the game moved a value) leaves it alone, so that a slider that is being dragged is not
+// carried off by what is read back from the game a moment later.
+let heldRange = null;
+// When it is let go of, the rows that the game moved while it was held catch up (a row that applies its value a moment later, the UI Scale, does not: what it shows is not yet its value).
+const letGo = () => { if (!heldRange) return; heldRange = null; for (const row of document.querySelectorAll('.prange')) row.release?.(); };
+window.addEventListener('pointerup', letGo);
+window.addEventListener('pointercancel', letGo);
 
 // ---- the Emupedia link: the site that is showing this page (the top window's domain, when it is one of Emupedia's), else emupedia.net ------------------------------------------
 const EMU_DOMAINS = ['emupedia.net', 'emupedia.org', 'emupedia.games', 'emuos.net', 'emuos.org', 'emuos.games'];
@@ -444,9 +457,58 @@ function keyLabel(sc) {
 }
 const keyOf = (key, def) => iniNumber(KEY_SECTION, key, def);
 
-let capturing = null;                                  // { key } while the panel waits for the key to give an action
+let capturing = null;                                  // { key } (an INI key) or { game: { action, slot } } while the panel waits for the key to give an action
 let captureNote = '';
 let restartNote = false;                               // something was changed: the game has to restart to use it
+
+// ---- a game's own key provider: the screens of its keys and its mouse buttons, drawn from options.keys (web/gamekeys.js) --------------------------------------------
+const gameKeysOn = () => !!gameKeys && (gameKeys.available?.() ?? true);
+let gameKeysNote = '';                                 // what the last change did to another action, or that the keys were reset
+const swallowed = new Set();                           // codes of the keys whose press the bar took for a game's keys: their repeats and their release are the bar's too
+const actionName = (command) => gameKeys.actions.find((a) => a.id === command)?.label ?? command;
+// the writes of a plan, the new key first: a key the game cannot take then leaves everything as it was
+function writeGameKeys(ops) {
+  try {
+    for (const op of [...ops].reverse()) gameKeys.bind(op.key, op.action);
+    return '';
+  } catch (error) {
+    return error.message || 'The game would not take that.';                 // (the provider says which key: it is the one that failed, not always the one pressed)
+  }
+}
+function startGameCapture(action, slot) {
+  capturing = { game: { action, slot } };
+  captureNote = '';
+  gameKeysNote = '';
+  render();
+}
+function bindGameKey(e) {
+  const { action, slot } = capturing.game;
+  const got = gameKeys.fromEvent(e);
+  if (got.refused) { captureNote = got.refused; render(); return; }
+  const plan = planRebind({ bindings: gameKeys.read(), actions: gameKeys.actions, action, slot, key: got.key, label: gameKeys.label });
+  const failed = writeGameKeys(plan.ops);
+  if (failed) { captureNote = failed; render(); return; }
+  stopCapture();
+  gameKeysNote = plan.displaced !== null ? `${gameKeys.label(got.key)} no longer does ${actionName(plan.displaced)}.` : '';
+  render();
+}
+function clearGameKey() {
+  const { action, slot } = capturing.game;
+  const plan = planClear({ bindings: gameKeys.read(), actions: gameKeys.actions, action, slot, label: gameKeys.label });
+  const failed = writeGameKeys(plan.ops);
+  if (failed) { captureNote = failed; render(); return; }                   // (the wait stays open, with what went wrong)
+  stopCapture();
+  render();
+}
+function resetGameKeys() {
+  try {
+    gameKeys.reset();
+    gameKeysNote = 'The keys are as in a new game.';
+  } catch (error) {
+    gameKeysNote = error.message || 'The game would not take all of its keys.';
+  }
+  render();
+}
 
 function startCapture(key) {
   capturing = { key };
@@ -459,20 +521,30 @@ function stopCapture() {
 }
 // while a key is waited for, every key goes here, before anything else on the page (the numpad shortcuts included): this file is loaded before host.js
 addEventListener('keydown', (e) => {
-  if (!capturing) return;
+  if (!capturing) {
+    if (swallowed.has(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); }          // (the key is still held: the game never saw its press, so it must not see it start again)
+    return;
+  }
   e.preventDefault();
   e.stopImmediatePropagation();
+  if (capturing.game) swallowed.add(e.code);
   if (e.repeat) return;
   if (e.code === 'Escape') { stopCapture(); render(); return; }
+  if (capturing.game) { bindGameKey(e); return; }
   const sc = SCANCODES[e.code];
   if (!sc || browserOnlyKey(e)) { captureNote = `${e.key.length === 1 ? e.key.toUpperCase() : e.code} cannot be used for the game.`; render(); return; }
   bindKey(capturing.key, sc);
 }, true);
 addEventListener('keyup', (e) => {
-  if (!capturing) return;
+  // the release of a key whose press the bar took is the bar's; a key that was already down when the wait began was the game's, and its release goes to the game.  The wait for an INI key
+  // (Raptor) takes every release, as it always did.
+  const mine = swallowed.has(e.code);
+  if (!mine && !(capturing && !capturing.game)) return;
+  swallowed.delete(e.code);
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
+addEventListener('blur', () => swallowed.clear());                  // (a release that happens while the page is not in front never comes)
 
 async function bindKey(key, sc) {
   stopCapture();
@@ -525,7 +597,8 @@ function restartRows(d) {
 // a row that opens the list of the choices of a dropdown of the page (from whichever view it is in: the back button comes back to that view)
 function selectRow(select) {
   const off = select.disabled || [...select.options].every((o) => o.disabled);
-  return { kind: 'go', label: labelOf(select), value: off ? '—' : chosen(select), disabled: off, help: helpOf(select), act: () => { view = { label: labelOf(select), select, parent: view }; render(true); } };
+  // (a select that is read-only, data-readonly, says what it says and cannot be opened: the Renderer of a game that has one)
+  return { kind: 'go', label: labelOf(select), value: off && !select.dataset.readonly ? '—' : chosen(select), disabled: off, help: helpOf(select), act: () => { view = { label: labelOf(select), select, parent: view }; render(true); } };
 }
 // a row that is a switch of a button of the settings model
 function toggleRow(button, label = button.textContent.trim()) {
@@ -560,6 +633,8 @@ function effectsRow() {
   const effect = fx && fx.value !== 'off' ? chosen(fx).replace(/\s*\(GPU renderers\)$/, '') : '';
   const lines = !!scan && scan.value !== 'off';
   const value = effect ? (lines ? `${effect} + scanlines` : effect) : lines ? chosen(scan) : 'Off';
+  // (a game with its own canvas has no scanline overlay: the row is the screen effect's own, which opens its list at once)
+  if (!scan && fx) return selectRow(fx);
   return goRow('Effects', 'effects', value, 'Scanlines over the picture, and the screen effects: CRT and LCD looks, handheld tiles, the colours of the Game Boy and a few paintings of the picture.');
 }
 function describeEffects(d) {
@@ -571,16 +646,22 @@ function describeEffects(d) {
 }
 // the Video section: the scaler and its scale, the renderer, the effects (with the scanlines), the frame rate, the game's own switches and the sub-pixel scroll
 function describeVideo(d) {
-  for (const name of ['renderer', 'smooth', 'shape', 'scale', 'scaling']) {
+  // (Scale is the same row for both kinds of game: a game with its own canvas has the fraction of the window it draws at, 1x, 0.5x, 0.33x or 0.25x, a game with a scaler the multiple of its picture the scaler makes; after the Aspect ratio)
+  for (const name of ['renderer', 'smooth', 'shape', 'picturesize', 'scale', 'scaling']) {
     const select = sel(name);
     if (select) d.push(selectRow(select));
   }
   if (sel('scan') || sel('effect')) d.push(effectsRow());
   const bright = sel('brightness');                    // (video.js keeps it)
-  if (bright) d.push(sliderRow(bright, 'Brightness', 115));
-  d.push({ kind: 'sep' });
-  menu.video?.(d, ui);
+  const startOf = (input, fallback) => (input.dataset.default === undefined || input.dataset.default === '' ? fallback : Number(input.dataset.default));
+  const gamma = sel('gamma');                          // (a game's own, canvas-video.js)
+  // (two sliders one under the other, a game's own Brightness and Gamma: the labels are as wide, so that the sliders are, as the three volumes' are; Brightness alone keeps its row as it was)
+  const pair = bright && gamma ? { cls: 'mix' } : {};
+  if (bright) d.push(sliderRow(bright, 'Brightness', startOf(bright, 115), pair));       // (a game with its own canvas says its own: 100, or 0 to 100 that the game itself acts on)
+  if (gamma) d.push(sliderRow(gamma, 'Gamma', startOf(gamma, 58), pair));
   const subpixel = sel('b-subpixel');                   // greyed while the frame rate is Original (the scroll in between needs the pictures in between)
+  if (menu.video || subpixel) d.push({ kind: 'sep' });  // (a game with nothing to put after the rows above has no separator at the end)
+  menu.video?.(d, ui);
   if (subpixel) d.push(toggleRow(subpixel, 'Sub-pixel scroll'));
   return d;
 }
@@ -621,9 +702,18 @@ function applySettings(settings) {
 }
 
 // Export data: the game's files (data.files()) and the settings of the page, in a ZIP file that the browser downloads
-function exportData() {
-  const files = data.files();
-  if (!files.length) return;
+// why a game's promise was rejected, in words: a rejection is not always an Error (an IndexedDB request can give null)
+const why = (e) => (e && e.message) || (e ? String(e) : 'no reason was given');
+async function exportData() {
+  let files;
+  try {
+    files = await data.files();                      // (a game whose saved games are in IndexedDB answers with a promise)
+  } catch (e) {
+    core.toast(`${T.exportFailed} ${why(e)}`, 6000);
+    return;
+  }
+  const notes = files.notes || [];                  // (what the game could not put in: it says so, and the file has the rest)
+  if (!files.length) { core.toast(notes.length ? notes.join(' ') : T.nothingToExport, 6000); return; }
   files.push(settingsFile());
   const now = new Date(), pad = (n) => String(n).padStart(2, '0');
   const name = `${id}-save-data-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.zip`;
@@ -635,31 +725,34 @@ function exportData() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (notes.length) core.toast(notes.join(' '), 8000);
 }
 
 // Import data: the files the player picked (a ZIP file from Export data, or the files that are in one), sorted into what the game knows (data.read) and the
 // settings of the page.  Asked about once, then kept, and the game restarts to read them.
 const importInput = sel('pick-import');
 if (data?.accept) importInput.accept = data.accept;
-const importable = (name) => name.toLowerCase() === SETTINGS_FILE || data.importable(name);
+// (name: the last part of the path in the ZIP file, which a game with flat files looks at; path: all of it, for a game that keeps its files in folders; size: the bytes it is when unpacked,
+// which the game may refuse it by before anything is unpacked; readZip asks with the size between)
+const importable = (name, size, path = name) => name.toLowerCase() === SETTINGS_FILE || data.importable(name, path, size);
 async function readImport(picked) {
   const got = { settings: null, edition: '', unusable: [] };
   const entries = [], others = [];
   for (const file of picked) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length > 3 && bytes[0] === 0x50 && bytes[1] === 0x4b) {                          // "PK": a ZIP file
-      try { entries.push(...await readZip(bytes, importable)); } catch (e) { throw new Error(`${file.name}: ${e.message}`); }
-    } else if (importable(file.name)) entries.push({ name: file.name, bytes });
+      try { entries.push(...await readZip(bytes, importable, data.limits?.maxSize, data.limits?.maxTotal)); } catch (e) { throw new Error(`${file.name}: ${e.message}`); }
+    } else if (importable(file.name, file.size)) entries.push({ name: file.name, path: file.name, bytes });
     else got.unusable.push(file.name);
   }
-  for (const { name, bytes } of entries) {
+  for (const { name, path, bytes } of entries) {
     if (name.toLowerCase() === SETTINGS_FILE) {
       const read = readSettings(bytes);
       if (read) { got.settings = read.settings; got.edition = read.edition; } else got.unusable.push(name);
-    } else others.push({ name, bytes });
+    } else others.push({ name, path, bytes });
   }
   // { lines, later: what the question lists before and after the page's settings, parts: what apply() keeps, unusable: names it cannot use }
-  const game = data.read(others);
+  const game = await data.read(others);
   got.unusable.push(...(game.unusable || []));
   got.lines = game.lines;
   got.later = game.later || [];
@@ -671,7 +764,7 @@ async function importPicked() {
   importInput.value = '';                                                   // (so that the same file can be picked again)
   if (!picked.length) return;
   let got;
-  try { got = await readImport(picked); } catch (e) { alert(`Could not read the data: ${e.message || e}`); return; }
+  try { got = await readImport(picked); } catch (e) { alert(`Could not read the data: ${why(e)}`); return; }
   const lines = [...got.lines];
   if (got.settings) lines.push(`• the settings of this page (${Object.keys(got.settings).length} choices; the ones the file does not have return to their default)`);
   lines.push(...got.later);
@@ -681,7 +774,7 @@ async function importPicked() {
   if (!confirm(`Import this data into this browser?\n\n${lines.join('\n')}${other}${skipped}\n\n${T.importConfirm}`)) return;
   try {
     await data.apply(got.parts);
-  } catch (e) { alert(`This browser would not keep the data: ${e.message || e}`); return; }
+  } catch (e) { alert(`This browser would not keep the data: ${why(e)}`); return; }
   if (got.settings) applySettings(got.settings);
   restart();
 }
@@ -722,6 +815,8 @@ function describeControls(d) {
   }
   const show = sel('touchmode');
   if (show) d.push({ kind: 'go', label: 'Touch controls', value: chosen(show), help: 'The joystick and buttons for phones and tablets: when they show, how sensitive the joystick is, and which on-screen keyboard comes up.', act: () => { view = { label: 'Touch controls', bind: 'touch', parent: view }; render(true); } });
+  if (gameKeysOn()) d.push({ kind: 'go', label: 'Redefine keyboard keys', help: 'Choose the keys of each action: two for most of them. A key does one thing, so a key that another action has is taken from it.', act: () => { view = { label: 'Redefine keyboard keys', bind: 'gamekeys', parent: view }; render(true); } });
+  if (gameKeysOn() && gameKeys.mouse?.buttons.length) d.push({ kind: 'go', label: 'Redefine mouse buttons', help: 'Choose what each button of the mouse, and the wheel, does.', act: () => { view = { label: 'Redefine mouse buttons', bind: 'gamemouse', parent: view }; render(true); } });
   if (KEY_ACTIONS.length) d.push({ kind: 'go', label: 'Redefine keyboard keys', help: remap.keysHelp || 'Choose the key of each action.', act: () => { view = { label: 'Redefine keyboard keys', bind: 'keys', parent: view }; render(true); } });
   if (MOUSE_BUTTONS.length) d.push({ kind: 'go', label: 'Redefine mouse buttons', help: remap.mouseHelp || 'Choose what the left, right and middle button of the mouse do.', act: () => { view = { label: 'Redefine mouse buttons', bind: 'mouse', parent: view }; render(true); } });
   const grab = sel('b-autocapture');                    // (input.js keeps it: a click on the game captures the mouse)
@@ -754,7 +849,7 @@ function describeInterface(d) {
   d.push({ kind: 'toggle', label: 'Keep game bar visible', value: pinned ? 'On' : 'Off', help: 'On (the default): the bar (or, minimal, its icon) stays over the picture, except while the mouse is captured. Off: it shows when the pointer is near its edge (or the icon\'s corner) and hides a few seconds later.', act: () => { pinned = !pinned; store.set(PIN_KEY, pinned ? 'pin' : 'auto'); applyPin(); render(); } });
   d.push({
     kind: 'toggle', label: 'Ask before closing the page', value: core.askLeave ? 'On' : 'Off',
-    help: 'On (the default): while the game runs, closing or reloading the page (Ctrl+W, F5, the cross of the tab) makes the browser ask first, so one wrong key does not end the mission; and where the browser lets a page stop it (in fullscreen, in Chrome and Edge) Ctrl+W does not close the page at all. Off: no question, and Ctrl+W closes the page at once. Kept in this browser, and in Export data.',
+    help: T.askLeave,
     act: () => { core.askLeave = !core.askLeave; store.set(LEAVE_KEY, core.askLeave ? '1' : '0'); render(); },
   });
   return d;
@@ -787,6 +882,55 @@ function describeKeys(d) {
   d.push({ kind: 'action', label: 'Reset the keys', help: T.resetKeys, act: resetKeys });
   return d;
 }
+// the keys of a game that has its own bindings: the actions in their groups, each in a row for every key it can have, and a row to give a slot no key while one is waited for
+function describeGameKeys(d) {
+  if (!gameKeysOn()) { d.push({ kind: 'note', info: true, label: 'The game has not started yet.' }); return d; }
+  const by = keysByAction(gameKeys.read(), gameKeys.actions, gameKeys.label);
+  if (capturing?.game) {
+    d.push({ kind: 'note', info: !captureNote, label: captureNote || 'Press the key to use, or Esc to leave it as it is.' });
+    d.push({ kind: 'action', label: 'Leave this key empty', help: 'The action has no key in this place.', act: clearGameKey });
+  } else if (gameKeysNote) d.push({ kind: 'note', info: true, label: gameKeysNote });
+  for (const { group, actions } of groupActions(gameKeys.actions)) {
+    d.push({ kind: 'grp', label: group });
+    for (const action of actions) {
+      const have = by.get(action.id);
+      for (let slot = 0, rows = Math.max(gameKeys.slots, have.length + 1); slot < rows; slot++) {       // (a row for every key it has, and always an empty one to add another)
+        const key = have[slot];
+        const listening = capturing?.game?.action === action.id && capturing.game.slot === slot;
+        d.push({
+          kind: 'bind', label: slot ? `${action.label} (key ${slot + 1})` : action.label, value: listening ? 'Press a key…' : key === undefined ? '—' : gameKeys.label(key),
+          listening, help: action.help || '', act: () => startGameCapture(action.id, slot),
+        });
+      }
+    }
+  }
+  d.push({ kind: 'sep' });
+  d.push({ kind: 'action', label: 'Reset the keys', help: 'Give every key the action it has in a new game.', act: resetGameKeys });
+  return d;
+}
+// the mouse buttons of a game that has its own bindings: what each does, and a list of the actions to choose from
+function describeGameMouse(d) {
+  const bindings = gameKeys.read();
+  for (const { key, label } of gameKeys.mouse.buttons) {
+    const command = bindings[key];
+    d.push({
+      kind: 'go', label, value: command === undefined ? 'Nothing' : actionName(command),
+      help: `What the ${label.toLowerCase()} does in the game.`,
+      act: () => { view = { label, parent: view, mouseChoice: key }; render(true); },
+    });
+  }
+  return d;
+}
+function describeGameMouseChoice(d) {
+  const key = view.mouseChoice, now = gameKeys.read()[key];
+  const choose = (action) => { try { gameKeys.bind(key, action); } catch { /* the game cannot take it: the button keeps what it did */ } view = view.parent; render(true); };
+  d.push({ kind: 'opt', label: 'Nothing', checked: now === undefined, help: 'The button does nothing in the game.', act: () => choose(null) });
+  for (const { group, actions } of groupActions(gameKeys.actions)) {
+    d.push({ kind: 'grp', label: group });
+    for (const action of actions) d.push({ kind: 'opt', label: action.label, checked: now === action.id, help: action.help || '', act: () => choose(action.id) });
+  }
+  return d;
+}
 function describeMouse(d) {
   if (!iniAvailable()) { d.push({ kind: 'note', info: true, label: 'The game has not started yet.' }); return d; }
   restartRows(d);
@@ -810,25 +954,8 @@ function describeChoice(d) {
 
 // ---- How to play: the keys and the mouse buttons as the game's INI file has them now, drawn with the keys of keys/ (see README.md); the game's own parts come from menu.howTo -------------------------
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const DIGIT_CAPS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
-// the file (keys/NAME.svg) that shows a key, by its KeyboardEvent.code; the keys of the number pad are the set's own keypad-* ones, as on a real pad (the digit with Home, End, the arrows,
-// PgUp ... under it, a double wide 0, a "+" two keys tall, style.css gives that one its height); the keys that are two keys tall on a keyboard (Enter and the keypad's Enter) have none
-// and are drawn as text on a key of the same look
-const CAP_FILES = {
-  Escape: 'ESC', Backspace: 'BACKSPACE', Tab: 'TAB', CapsLock: 'CAPS_LOCK', ShiftLeft: 'SHIFT', ShiftRight: 'SHIFT', ControlLeft: 'CTRL', ControlRight: 'CTRL',
-  AltLeft: 'ALT', AltRight: 'ALT', Space: 'SPACE', NumLock: 'num-lock', ScrollLock: 'scroll-lock', Home: 'HOME', End: 'END', PageUp: 'PAGE_UP', PageDown: 'PAGE_DOWN',
-  Insert: 'INSERT', Delete: 'DELETE', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Minus: 'MINUS', Equal: 'PLUS', BracketLeft: 'OPEN_BRACKET',
-  BracketRight: 'CLOSED_BRACKET', Semicolon: 'SEMICOLON', Quote: 'QUOTES', Backquote: 'BACKTICK', Backslash: 'BACK_SLASH', IntlBackslash: 'BACK_SLASH', Comma: 'COMMA',
-  Period: 'PERIOD', Slash: 'FORWARD_SLASH', NumpadAdd: 'keypad-plus', NumpadSubtract: 'keypad-minus', NumpadMultiply: 'keypad-asterix', NumpadDivide: 'keypad-slash', NumpadDecimal: 'keypad-period',
-};
-function capFile(code) {
-  let m;
-  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
-  if ((m = /^Digit(\d)$/.exec(code))) return DIGIT_CAPS[Number(m[1])];
-  if (/^F(?:[1-9]|1[0-2])$/.test(code)) return code;
-  if ((m = /^Numpad(\d)$/.exec(code))) return `keypad-${m[1]}`;
-  return CAP_FILES[code] || null;
-}
+// the file (keys/NAME.svg) that shows a key, by its KeyboardEvent.code: cap-files.js, the key pictures of the speedflips set under the names they have there; a key with none (the two tall
+// Enters) is drawn as text on a key of the same look
 // the key the game means by a scancode: the one that is not on the keypad, or on the right, when two share it (the arrows and the keypad are one key to the game)
 function codeOfScan(sc) {
   const codes = Object.entries(SCANCODES).filter(([, v]) => v === sc).map(([c]) => c);
@@ -841,12 +968,13 @@ const capCode = (code, name) => {
 const capScan = (sc) => capCode(codeOfScan(sc), keyLabel(sc));
 const capText = (name) => `<span class="cap cap-text" title="${esc(name)}">${esc(name)}</span>`;           // a key drawn as text, of the same look
 // the colour of what a button does, the same for the key, the mouse button and the dot: 0 guns, 1 special weapon, 2 change weapon, 3 mega bomb
-const dot = (a) => `<span class="dot a${a}" aria-hidden="true"></span>`;
+const dot = (a) => `<span class="dot${tint(a)}" aria-hidden="true"></span>`;
 const keyRow = (caps, text, a) => `<li>${caps.startsWith('<span class="caps') ? caps : `<span class="caps">${caps}</span>`}<span class="what">${a === undefined ? '' : dot(a)}${text}</span></li>`;
+const tint = (a) => (a === undefined ? '' : ` a${a}`);                 // (a button that does nothing has none: it is grey)
 const mouseSvg = (acts) => `<svg class="mouse" viewBox="0 0 64 88" aria-hidden="true">`
   + '<rect class="mbody" x="4" y="4" width="56" height="80" rx="26"/>'
-  + `<path class="mbtn a${acts[0]}" d="M4 30A26 26 0 0 1 30 4H31V40H4Z"/><path class="mbtn a${acts[1]}" d="M60 30A26 26 0 0 0 34 4H33V40H60Z"/>`
-  + `<rect class="mbtn a${acts[2]}" x="28" y="14" width="8" height="18" rx="4"/><path class="mline" d="M4 40H60"/></svg>`;
+  + `<path class="mbtn${tint(acts[0])}" d="M4 30A26 26 0 0 1 30 4H31V40H4Z"/><path class="mbtn${tint(acts[1])}" d="M60 30A26 26 0 0 0 34 4H33V40H60Z"/>`
+  + `<rect class="mbtn${tint(acts[2])}" x="28" y="14" width="8" height="18" rx="4"/><path class="mline" d="M4 40H60"/></svg>`;
 function howToHtml() {
   const how = menu.howTo || {};
   const steering = sel('control') ? sel('control').value : '1';
@@ -874,6 +1002,54 @@ function howToHtml() {
   return `<div class="how">${onTouch ? touchSec : ''}${steerWithMouse ? mouseSec + keyboardSec : keyboardSec + mouseSec}${how.middle?.(kit) || ''}${onTouch ? '' : touchSec}${how.more?.(kit) || ''}${pageSec}</div>`;
 }
 
+// How to play of a game that keeps its own key bindings (its keys provider, gamekeys.js): the keys as they are bound now, a section for each group of its actions, drawn with the key
+// pictures where the game gives the code of a key and as text where not; then the mouse buttons that do something, what the game has to say (menu.howTo.more) and this page
+function howToGameKeysHtml() {
+  const bindings = gameKeys.read(), actions = gameKeys.actions;
+  const mouseButtons = gameKeys.mouse?.buttons ?? [], mouseKeys = new Set(mouseButtons.map((b) => b.key));
+  const cap = (key) => {
+    const code = gameKeys.code?.(key) || '';
+    return code ? capCode(code, gameKeys.label(key)) : capText(gameKeys.label(key));
+  };
+  const keysOf = keysByAction(bindings, actions, gameKeys.label);
+  const keyboardKeys = (id) => (keysOf.get(id) || []).filter((key) => !mouseKeys.has(key));
+  // what a part of the game draws itself (menu.howTo.keyboard: the keys of the movement as the clusters of a keyboard) is not listed again below: a pair of an action and a key that it drew is left out
+  const drawn = new Set();
+  const draw = ([id, key]) => { drawn.add(`${id}\n${key}`); return cap(key); };
+  const cluster = ({ up, down, left, right }) => {
+    const at = (entry) => (entry ? draw(entry) : '<span></span>');                 // (a place with no key is blank, so that the others keep theirs)
+    return `<span class="caps arrows"><span></span>${at(up)}<span></span>${at(left)}${at(down)}${at(right)}</span>`;
+  };
+  const keyboardRows = menu.howTo?.keyboard?.({ keysOf: keyboardKeys, cluster, capCode, capText, row: keyRow, label: gameKeys.label }) || '';
+  const keyboardSec = keyboardRows ? `<section class="how-sec"><h3>Keyboard</h3><ul class="how-keys">${keyboardRows}</ul></section>` : '';
+  const sections = groupActions(actions).map(({ group, actions: inGroup }) => {
+    const rows = inGroup
+      .map((action) => ({ action, keys: keyboardKeys(action.id).filter((key) => !drawn.has(`${action.id}\n${key}`)) }))
+      .filter(({ keys }) => keys.length)
+      .map(({ action, keys }) => keyRow(keys.map(cap).join(''), esc(action.label)));
+    return rows.length ? `<section class="how-sec"><h3>${esc(group)}</h3><ul class="how-keys">${rows.join('')}</ul></section>` : '';
+  }).join('');
+  const labelOf = new Map(actions.map((a) => [a.id, a.label]));
+  // the mouse as Raptor's page shows it: a picture of the mouse with its buttons in the colour of what they do, and a list of the buttons that do something, each with the same coloured dot.
+  // A colour goes to an action, the first four in the order of the buttons (more would repeat them: the list has the names)
+  const buttons = mouseButtons.filter((b) => labelOf.has(bindings[b.key]));
+  const colours = [...new Set(buttons.map((b) => bindings[b.key]))];
+  const tintOf = (key) => (labelOf.has(bindings[key]) ? colours.indexOf(bindings[key]) % 4 : undefined);
+  const wheel = ['MWHEELUP', 'MWHEELDOWN'].find((key) => tintOf(key) !== undefined);
+  const mouseSec = buttons.length
+    ? `<section class="how-sec"><h3>Mouse</h3><div class="how-mouse">${mouseSvg([tintOf('MOUSE1'), tintOf('MOUSE2'), tintOf('MOUSE3') ?? (wheel ? tintOf(wheel) : undefined)])}`
+      + `<ul class="how-list">${buttons.map((b) => `<li><b>${esc(b.label)}</b><span class="what">${dot(tintOf(b.key))}${esc(labelOf.get(bindings[b.key]))}</span></li>`).join('')}</ul></div>`
+      + `${menu.howTo?.mouseNote ? `<p class="how-note">${menu.howTo.mouseNote}</p>` : ''}</section>` : '';
+  const kit = { capCode, capText, row: keyRow, touchOff: sel('touchmode')?.value === 'off' };
+  const barLine = barMini ? 'The Emupedia icon in its corner opens the game bar.' : pinned ? `The game bar stays along the ${barPos} edge of the picture.` : `The game bar comes when the pointer is near the ${barPos} edge of the picture.`;
+  const leaveLine = core.askLeave ? ' Closing or reloading the page (Ctrl+W, F5, the cross of the tab) asks first; in fullscreen Ctrl+W does nothing.' : '';
+  const pageSec = `<section class="how-sec"><h3>This page</h3><ul class="how-keys compact">${keyRow(capCode('F11', 'F11'), 'Fullscreen (or the button of the game bar)')}</ul>`
+    + `<p class="how-note">${barLine} Keys and buttons are changed under Controls in the settings.${leaveLine}</p></section>`;
+  // (the game's bindings are known once its engine runs: before that the page says so, and the lists below are what there is)
+  const waiting = gameKeysOn() ? '' : '<p class="how-note">The game has not started yet: the keys it uses are listed here once it runs.</p>';
+  return `<div class="how">${waiting}${mouseSec}${keyboardSec}${sections}${menu.howTo?.more?.(kit) || ''}${pageSec}</div>`;
+}
+
 // the text of one block of #help-about (data-about: game or emupedia: the logo, the name and the description); the game may change its own first
 const aboutHtml = (block) => {
   const copy = $(`#help-about [data-about="${block}"]`).cloneNode(true);
@@ -883,21 +1059,30 @@ const aboutHtml = (block) => {
   return copy.outerHTML;                               // (with the block itself: its class styles the name and the logo)
 };
 
+// the Video row of a game with its own canvas (no scaler to show, as Raptor's row does): its screen effect when there is one, and its Scale (1x, 0.5x, ...) when it can take one
+function canvasVideoValue() {
+  const effect = sel('effect'), size = sel('picturesize');
+  return [effect && effect.value !== 'off' ? chosen(effect) : '', size ? chosen(size) : ''].filter(Boolean).join(', ');
+}
+
 function describe() {
   const d = [];
   if (view) {
-    d.push({ kind: 'back', label: view.label, act: () => { stopCapture(); view = view.parent || null; render(true); } });
+    d.push({ kind: 'back', label: view.label, act: () => { stopCapture(); gameKeysNote = ''; view = view.parent || null; render(true); } });
     if (view.html !== undefined) { d.push({ kind: 'text', html: view.html }); return d; }
     if (view.bind === 'video') return describeVideo(d);
     if (view.bind === 'effects') return describeEffects(d);
     if (view.bind === 'about') return describeAbout(d);
     if (view.bind === 'aboutblock') { d.push({ kind: 'text', html: aboutHtml(view.block) }); return d; }
-    if (view.bind === 'howto') { d.push({ kind: 'text', html: howToHtml() }); return d; }
+    if (view.bind === 'howto') { d.push({ kind: 'text', html: gameKeys && !KEY_ACTIONS.length && !MOUSE_BUTTONS.length ? howToGameKeysHtml() : howToHtml() }); return d; }
     if (view.bind === 'controls') return describeControls(d);
     if (view.bind === 'interface') return describeInterface(d);
     if (view.bind === 'sound') return describeSound(d);
     if (view.bind === 'touch') return describeTouch(d);
     if (view.bind === 'keys') return describeKeys(d);
+    if (view.bind === 'gamekeys') return describeGameKeys(d);
+    if (view.bind === 'gamemouse') return describeGameMouse(d);
+    if (view.mouseChoice !== undefined) return describeGameMouseChoice(d);
     if (view.bind === 'mouse') return describeMouse(d);
     if (view.bind === 'game') return menu.game.rows(d, ui);
     if (view.bind) return menu.views[view.bind](d, ui);
@@ -939,11 +1124,16 @@ function describe() {
     return d;
   }
   if (document.body.dataset.storage === 'problem') d.push({ kind: 'note', label: $('#help-storage').textContent });
+  // (a section is listed when the game has something in it: a game with its own canvas has no scaler, no steering and no keys of an INI file to show)
+  const hasVideo = ['scaling', 'renderer', 'effect', 'scan', 'brightness', 'picturesize'].some((name) => sel(name));
+  const hasControls = ['control', 'touchmode', 'b-autocapture'].some((name) => sel(name)) || KEY_ACTIONS.length || MOUSE_BUTTONS.length || gameKeysOn();
   for (const section of SECTIONS) {
     if (section === 'video') {
+      if (!hasVideo) continue;
       const scaler = sel('scaling');
-      d.push(goRow('Video', 'video', scaler ? chosen(scaler) : '', T.video));
+      d.push(goRow('Video', 'video', scaler ? chosen(scaler) : canvasVideoValue(), T.video));
     } else if (section === 'controls') {
+      if (!hasControls) continue;
       const steer = sel('control');
       d.push(goRow('Controls', 'controls', steer ? chosen(steer) : '', T.controls));
     } else if (section === 'game') {
@@ -956,7 +1146,7 @@ function describe() {
   }
   menu.top?.(d, ui);
   d.push({ kind: 'sep' });
-  d.push({ kind: 'go', label: 'How to play', help: T.howto, act: () => { view = { label: 'How to play', bind: 'howto' }; render(true); } });
+  if (KEY_ACTIONS.length || MOUSE_BUTTONS.length || menu.howTo || gameKeysOn()) d.push({ kind: 'go', label: 'How to play', help: T.howto, act: () => { view = { label: 'How to play', bind: 'howto' }; render(true); } });
   d.push({ kind: 'go', label: 'About', help: T.about, act: () => { view = { label: 'About', bind: 'about' }; render(true); } });
   return d;
 }
@@ -967,7 +1157,7 @@ const ICON = {
   video: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
   gamepad: '<rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4M16 11h.01M18 13h.01"/>',
-  jet: '<path d="M12 2.5l1.8 6.5 7.2 4.5v2L13.8 13l-.5 4.5 2.2 1.7V21L12 20l-3.5 1v-1.8l2.2-1.7-.5-4.5L3 15.5v-2L10.2 9 12 2.5z"/>',
+  invader: '<path fill="currentColor" stroke="none" d="M5.35 4.4h1.9v1.9h-1.9zM16.75 4.4h1.9v1.9h-1.9zM7.25 6.3h1.9v1.9h-1.9zM14.85 6.3h1.9v1.9h-1.9zM5.35 8.2h13.3v1.9h-13.3zM3.45 10.1h3.8v1.9h-3.8zM9.15 10.1h5.7v1.9h-5.7zM16.75 10.1h3.8v1.9h-3.8zM1.55 12h20.9v1.9h-20.9zM1.55 13.9h1.9v1.9h-1.9zM5.35 13.9h13.3v1.9h-13.3zM20.55 13.9h1.9v1.9h-1.9zM1.55 15.8h1.9v1.9h-1.9zM5.35 15.8h1.9v1.9h-1.9zM16.75 15.8h1.9v1.9h-1.9zM20.55 15.8h1.9v1.9h-1.9zM7.25 17.7h3.8v1.9h-3.8zM12.95 17.7h3.8v1.9h-3.8z"/>',       // (the Game section: the pixel invader, the usual picture of a video game: any game's, as the shell is for every game)
   sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
@@ -992,12 +1182,13 @@ const ICON = {
   mouseR: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M6 10h12M18 10a6 6 0 0 0-6-7v7h6z"/>',
   mouseM: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M6 10h12M12 5.5v3.5"/>',
   gauge: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/>',
-  wide: '<rect x="2.5" y="7" width="19" height="10" rx="1.5"/><path d="M6 12h12M8 10l-2 2 2 2M16 10l2 2-2 2"/>',
+  wide: '<rect x="2" y="5.5" width="20" height="13" rx="2"/><path d="M6.5 12h11M9 9.5L6.5 12 9 14.5M15 9.5l2.5 2.5-2.5 2.5"/>',       // (Widescreen filler: the drawing of its button of the bar, dom.js; the rows that have a button have its drawing, the stage check compares them)
+  capture: '<rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 2.5v7.5M6 10h12"/>',       // (Capture mouse on click: the drawing of the Capture mouse button of the bar)
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   pin: '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
   stopwatch: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
-  crop: '<path d="M6 3v15h15M3 6h15v15"/>',
+  ratio: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7.5 9H11M7.5 9v3.5M16.5 15H13M16.5 15v-3.5"/>',       // (Aspect ratio: the drawing of its button of the bar)
   zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5M11 8v6M8 11h6"/>',
   grid: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/>',
   lines: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/>',
@@ -1005,9 +1196,10 @@ const ICON = {
   ffwd: '<path d="M4 6l8 6-8 6V6zM12 6l8 6-8 6V6z"/>',
   vmove: '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
   book: '<path d="M4 5.5C6.5 4 9.5 4 12 5.5c2.5-1.5 5.5-1.5 8 0V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0V5.5z"/><path d="M12 5.5V19"/>',
-  emupedia: '<path stroke-width="1.15" d="M12.0 4.7L13.5 6.3L15.7 5.7L16.2 7.8L18.3 8.4L17.7 10.5L19.3 12.0L17.7 13.5L18.3 15.6L16.2 16.2L15.7 18.3L13.5 17.7L12.0 19.3L10.5 17.7L8.4 18.3L7.8 16.2L5.7 15.6L6.3 13.5L4.7 12.0L6.3 10.5L5.7 8.3L7.8 7.8L8.3 5.7L10.5 6.3z"/><path stroke-width="1.15" d="M13.0 3.5L12.0 0.4L11.0 3.5M18.9 17.1L22.0 17.8L19.9 15.4M4.1 15.4L2.0 17.8L5.1 17.1"/><circle stroke-width="1.15" cx="12.0" cy="3.5" r="1.1"/><circle stroke-width="1.15" cx="19.4" cy="16.2" r="1.1"/><circle stroke-width="1.15" cx="4.6" cy="16.2" r="1.1"/><path d="M9.2 12.2h5.5A2.85 2.85 0 1 0 14 14.3"/>',
+  emupedia: '<g stroke-width="0.9"><path d="M12 1.2L13.3 4.9L12 4.4L10.7 5z" fill="currentColor"/><circle cx="12" cy="6.3" r="1.3" fill="currentColor"/><path d="M12 8.3L11.9 10.6L10.6 11L9.9 11.3L8.5 12.5L6.3 11.1L6.2 8.2L8.5 8.9L10 8.4L10.5 7.6z"/><path d="M17.8 11.1L15.5 12.4L14.2 11.3L12.3 10.6L12.2 8.2L13.6 7.6L14.2 8.5L15.4 8.9L17.9 8.2z"/><path d="M20.5 13.6L18.9 15.4L8.7 15.4L8.3 15L9.7 13.2L14.7 13.3L17.8 11.4L18 11.4z"/><path d="M6.3 11.4L8.4 12.7L8 14.4L8.3 16.2L5.6 18.1L4.8 17.7L5.5 16.5L5.3 15.5L3.5 13.6z"/><path d="M18.7 15.8L18.5 16.6L19.1 17.8L18.4 18.1L17.9 18.6L17.7 19L17.6 19.9L16.2 19.7L15.3 20.4L14.4 22.8L12.2 21L12.2 18.5L13.5 18.1L14.6 17.5L15.3 16.7L15.8 15.7z"/><path d="M11.9 20.9L9.6 22.8L8.8 20.3L7.7 19.5L6.3 19.9L5.9 18.1L8.4 16.5L9.3 17.4L9.9 17.9L11.8 18.6z"/><circle cx="4.6" cy="19.4" r="1.2" fill="currentColor"/><circle cx="19.3" cy="19.4" r="1.2" fill="currentColor"/><path d="M3 19.4L3.3 20.5L3.7 20.8L4.3 21.1L0.8 22.4z" fill="currentColor"/><path d="M23.3 22.4L19.7 21.1L20.6 20.5L20.8 20.1L21 19.5z" fill="currentColor"/></g>',       // (the shapes of web/emupedia-logo.png traced and simplified: the six plates of the ring as outlines, the three orbs as dots and the three points filled, so that it still reads at 18 pixels)
   volume: '<path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><path d="M16.5 9a4.2 4.2 0 0 1 0 6M19 6.2a8 8 0 0 1 0 11.6"/>',     // (the drawings of the sound button of the bar: speaker with waves, and crossed out)
   mute: '<path d="M4 9.5v5h4l5 4v-13l-5 4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  voice: '<path d="M4 5.5h16v11h-8.5L7 20.5v-4H4z"/><path d="M8.5 9.5v3M12 8v6M15.5 9.5v3"/>',       // (a speech bubble with the bars of a voice: Suit voice, the HEV suit's)
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   left: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
@@ -1024,17 +1216,19 @@ const ICON = {
   joystick: '<circle cx="12" cy="6" r="3.5"/><path d="M12 9.5V16"/><rect x="4" y="16" width="16" height="4.5" rx="2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+  lambda: '<path d="M6.9 2.5V5.5H9.4L10.4 8.7 2.8 20.5H6.6L12 12.5 15.6 21.5 21.2 19.7 20.3 17 17.7 17.8 11.6 2.5z"/>',       // (the outline of the lambda of Orange_lambda.svg on Wikimedia Commons, as a line drawing)
 };
 // which icon goes with which row, by its label (a row can also name its own with `icon`; the game adds its own labels in menu.icons); the rows of a choice
 // (a tick), the lists of pilots and the texts have none
 const ICON_OF = {
-  'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'jet', 'User Interface': 'sliders', 'About': 'info',
-  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Shape': 'crop', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Effects': 'effects', 'Screen effect': 'effects', 'Brightness': 'sun', 'Sub-pixel scroll': 'vmove',
+  'Video': 'video', 'Sound': 'sound', 'Controls': 'gamepad', 'Game': 'invader', 'User Interface': 'sliders', 'About': 'info',
+  'Renderer': 'chip', 'Frame rate': 'stopwatch', 'Aspect ratio': 'ratio', 'Scale': 'zoom', 'Scaler': 'grid', 'Scanlines': 'lines', 'Effects': 'effects', 'Screen effect': 'effects', 'Brightness': 'sun', 'Gamma': 'contrast', 'Sub-pixel scroll': 'vmove',
   'Master': 'volume', 'Vertical volume slider': 'vmove',
   'Steer with': 'steer', 'Touch controls': 'joystick', 'Show controls': 'eye', 'Joystick sensitivity': 'gauge', 'Redefine keyboard keys': 'keyboard', 'Redefine mouse buttons': 'mouse', 'Left button': 'mouseL', 'Right button': 'mouseR', 'Middle button': 'mouseM',
   'Reset the keys': 'reset', 'Reset the buttons': 'reset', 'Restart the game': 'reset',
   'Saved Data': 'save', 'Export data': 'download', 'Import data…': 'upload', 'Forget data': 'trash',
-  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'mouseL', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner', 'Keep game bar visible': 'pin', 'Ask before closing the page': 'shield', 'On-screen keyboard': 'keyboard',
+  'FPS counter': 'gauge', 'Widescreen filler': 'wide', 'Capture mouse on click': 'capture', 'UI Scale': 'expand', 'Bar position': 'dock', 'Minimal game bar': 'minibar', 'Minimal bar corner': 'corner', 'Keep game bar visible': 'pin', 'Ask before closing the page': 'shield', 'On-screen keyboard': 'keyboard',
   'About Emupedia': 'emupedia', 'How to play': 'book',
   ...menu.icons,
 };
@@ -1127,7 +1321,9 @@ function node(item) {
       setIcon();
     }
     row.append(label, input, value);
-    row.sync = () => show(item.get());                  // (for a value that changed outside the panel: the game's own volume sliders)
+    input.addEventListener('pointerdown', () => { heldRange = input; });
+    row.release = () => { if (item.live) show(item.get()); };
+    row.sync = () => { if (heldRange !== input) show(item.get()); };      // (for a value that changed outside the panel: the game's own sliders: its volumes, its Brightness and Gamma)
     return row;
   }
   const b = document.createElement('button');
@@ -1214,7 +1410,7 @@ function render(force) {
 
 // The bubble of a button of the bar sits above it, aligned with its left edge: moved to the left as far as it takes for all of it to be inside the
 // picture (the buttons at the right end), and kept to the width of the picture.  Looked at again whenever the pointer or the keyboard comes to the
-// button and after a click (the name of the Sound and Shape buttons changes, and so does the width).
+// button and after a click (the name of the Sound and Aspect ratio buttons changes, and so does the width).
 function placeBarTip(btn) {
   const tip = btn.querySelector('.tip');
   if (!tip) return;
@@ -1355,6 +1551,7 @@ function closePanel(focusCanvas = true) {
     closeTimer = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); }, 150);
   }
   stopCapture();
+  gameKeysNote = '';
   hideTip();
   clearInterval(poll);
   gear.setAttribute('aria-expanded', 'false');

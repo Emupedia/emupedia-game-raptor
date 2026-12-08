@@ -88,6 +88,26 @@ code, kbd {
 }
 .frame.square { --aspect: 16 / 10; width: min(100%, calc(var(--room) * 1.6)); }
 
+/* A game that draws its own canvas (dom.js, buildStage's canvas option): the frame is the whole window and the game's canvas fills it. */
+.frame.canvas-game { width: 100%; height: var(--room); min-width: 0; aspect-ratio: auto; }
+.frame > canvas.game-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+/* An Aspect ratio of a game's own (canvas-video.js, aspect.js): the canvas, and the screen effect over it, at the shape in the middle of the frame: the largest box of that shape that fits (the
+ * units of the frame's own size, so that the window and fullscreen need no more), the rest of the frame being the bars. --ratio is the width over the height. */
+.frame.canvas-game.boxed { container-type: size; }
+.frame.boxed > canvas.game-canvas, .frame.boxed > canvas.display {
+  position: absolute; inset: 0; margin: auto;
+  width: min(100cqw, calc(100cqh * var(--ratio)));
+  height: min(100cqh, calc(100cqw / var(--ratio)));
+}
+/* Widescreen filler of such a game: a blurred copy of its picture (a video of its canvas) fills the frame under the canvas, so that the bars are not black */
+.frame > video.filler { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(18px) brightness(.55); pointer-events: none; }
+/* A screen effect (display.js): a canvas of the shell over the game's, under the bar, that takes no pointer events.  The game's canvas is not painted while it shows, but it
+ * stays in the layout: opacity, not visibility, so that it keeps the keyboard focus and the pointer lock. */
+.frame > canvas.display { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+.frame.effect > canvas.game-canvas { opacity: 0; }
+/* The game draws a smaller picture than the window (canvas-video.js, Scale): the browser stretches it with sharp pixels, not smoothed. */
+.frame.chunky > canvas.game-canvas { image-rendering: pixelated; }
+
 /* "Stretch to fill": the picture takes the whole frame area whatever its shape. */
 .frame.fill { width: 100%; height: var(--room); min-height: min(240px, var(--room)); aspect-ratio: auto; }
 
@@ -108,8 +128,9 @@ code, kbd {
 }
 .frame.smooth .gl-screen { image-rendering: auto; }
 #screen.gpu { opacity: 0; }
-/* Brightness (host.js): the picture, under the scanline mask, which keeps its dark rows */
-.frame.bright #screen, .frame.bright .gl-screen { filter: brightness(var(--bright)); }
+/* Brightness (host.js): the picture, under the scanline mask, which keeps its dark rows.  While a screen effect shows, the game's canvas is not painted (opacity 0) and takes none:
+ * the display, which shows the picture, does. */
+.frame.bright #screen, .frame.bright .gl-screen, .frame.bright:not(.effect) .game-canvas, .frame.bright .display { filter: brightness(var(--bright)); }
 
 /* what a shortcut key just did (or a hint, such as when the sound starts), for a moment over the picture.  It is over the picture like the bar, so it follows the UI Scale (--u, below);
  * a long one at a large size in a narrow window wraps instead of running out of the picture */
@@ -155,6 +176,10 @@ code, kbd {
 .frame:is(:fullscreen, .browser-full) { width: 100vw; height: 100vh; aspect-ratio: auto; display: grid; place-items: center; }
 /* F11 (bar.js, the class browser-full) looks as the page's own fullscreen does: the browser gives that one these by itself (the whole window, no least or greatest size) */
 .frame.browser-full { margin: 0; width: 100%; height: 100dvh; min-width: 0; min-height: 0; max-width: none; }
+/* A game with its own canvas (canvas-video.js and display.js size it to the frame) needs no centred picture: its canvas is the whole frame. In the grid above the canvas's 100% height is the
+ * height of an automatic row, which is as tall as the shape of the canvas's own picture makes it at this width: a picture that has not caught up with the new size (the engine takes it a moment
+ * after the window changes) made the canvas taller than the screen, and the game then took that for its size. */
+.frame.canvas-game:is(:fullscreen, .browser-full) { display: block; }
 /* The backdrop is positioned, and a positioned element paints over one that is not, whatever their order: out of fullscreen the
  * picture is absolutely placed (above), in fullscreen it sits in the grid and the backdrop would blur all of it. */
 .frame.wide:is(:fullscreen, .browser-full) #screen { position: relative; }
@@ -455,7 +480,7 @@ code, kbd {
 .how .how-sec:first-child h3 { margin-top: calc(2 * var(--u)); }
 .how .tag { order: 1; padding: 1px calc(7 * var(--u)); border-radius: calc(9 * var(--u)); background: var(--accent); color: var(--accent-ink); font-size: calc(10 * var(--u)); letter-spacing: .04em; }
 .how .cap { display: block; flex: none; width: auto; height: var(--cap); }
-.how .cap[src$="/SPACE.svg"] { width: calc(112 * var(--u)); height: auto; }
+.how .cap[src$="/spacebar.svg"] { width: calc(112 * var(--u)); height: auto; }
 .how .cap[src$="/keypad-plus.svg"] { height: calc(var(--cap) * 109.22 / 53.531); }       /* the "+" of the number pad is two keys tall (the other caps are 53 x 53.5, this one 53 x 109.2) */
 .how .cap-text { display: inline-flex; align-items: center; justify-content: center; min-width: var(--cap); padding: 0 calc(8 * var(--u)); border: 1px solid #62686e; border-bottom-width: calc(3 * var(--u)); border-radius: calc(5 * var(--u));
   background: linear-gradient(#e6e6e6, #b4b4b4); color: #2b2b2b; font: 600 calc(11 * var(--u))/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }

@@ -75,18 +75,45 @@ export function makeZip(files, when = new Date()) {
   return zip;
 }
 
-const inflateRaw = async (data) => {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-};
+// Inflates data and gives the bytes, or null when they are more than limit (the header of the entry said how many there would be: a file that lies about it, a deflate bomb, is
+// stopped when it passes that, not when it has filled the memory) or are not deflate at all.
+async function inflateRaw(data, limit) {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
 
-/** The files of a ZIP file, as {name, bytes}; the name is the last part of the path inside the ZIP.
+/** The files of a ZIP file, as {name, path, bytes}; the name is the last part of the path inside the ZIP, the path all of it (with slashes).
  * @param {Uint8Array} bytes the ZIP file
- * @param {(name: string, size: number) => boolean} want says which files to unpack by name (the last part of the path) and size (unpacked), so that
+ * @param {(name: string, size: number, path: string) => boolean} want says which files to unpack by name (the last part of the path), size (unpacked) and path (a game that
+ *   keeps its files in folders, as Half-Life's export does, tells them apart by it), so that
  *   files nobody looks at are not inflated; folders and the files that are not wanted are skipped
- * @param {number} maxSize the largest unpacked size taken, as a guard against a file that inflates to something enormous
- * @throws {Error} when it is not a ZIP file, or is encrypted, ZIP64, damaged, or has a file larger than maxSize that is wanted */
-export async function readZip(bytes, want = () => true, maxSize = 512 * 1048576) {
+ * @param {number} maxSize the largest unpacked size of one file taken, as a guard against a file that is enormous (the default takes a SoundFont of Raptor's export; a game that knows
+ *   its files are smaller says so with data.limits, bar.js)
+ * @param {number} maxTotal the most the files that are wanted may come to together (by what their headers say; a file that inflates to more than its header says is damaged)
+ * @throws {Error} when it is not a ZIP file, or is encrypted, ZIP64, damaged, or has a file larger than maxSize, or files that come to more than maxTotal, that are wanted */
+export async function readZip(bytes, want = () => true, maxSize = 512 * 1048576, maxTotal = 1024 * 1048576) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;                                                                    // the end of central directory record: the last one, up to 64 KB from the end
   for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 65535; i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
@@ -95,6 +122,7 @@ export async function readZip(bytes, want = () => true, maxSize = 512 * 1048576)
   let at = dv.getUint32(end + 16, true);
   if (count === 0xffff || at === 0xffffffff) throw new Error('ZIP64 files are not supported');
   const dec = new TextDecoder(), out = [];
+  let total = 0;
   for (let n = 0; n < count; n++) {
     if (at + 46 > bytes.length || dv.getUint32(at, true) !== 0x02014b50) throw new Error('the ZIP file is damaged');
     const flags = dv.getUint16(at + 8, true), method = dv.getUint16(at + 10, true), crc = dv.getUint32(at + 16, true);
@@ -102,20 +130,23 @@ export async function readZip(bytes, want = () => true, maxSize = 512 * 1048576)
     const nameLen = dv.getUint16(at + 28, true), extraLen = dv.getUint16(at + 30, true), commentLen = dv.getUint16(at + 32, true), local = dv.getUint32(at + 42, true);
     const path = dec.decode(bytes.subarray(at + 46, at + 46 + nameLen));
     at += 46 + nameLen + extraLen + commentLen;
-    const name = path.split(/[\\/]/).pop();                                        // (a folder in the ZIP file, whichever slash it was packed with, is not part of the name)
-    if (!name || /[\\/]$/.test(path) || !want(name, size)) continue;
+    const slashed = path.replace(/\\/g, '/');                                      // (whichever slash it was packed with)
+    const name = slashed.split('/').pop();                                         // (the folders in the ZIP file are not part of the name: they are in the path)
+    if (!name || /[\\/]$/.test(path) || !want(name, size, slashed)) continue;
     if (flags & 1) throw new Error(`${name} is encrypted`);
     if (size > maxSize) throw new Error(`${name} is too large (${Math.round(size / 1048576)} MB)`);
+    total += size;
+    if (total > maxTotal) throw new Error(`the files in the ZIP file are too large (${Math.round(total / 1048576)} MB)`);
     if (local + 30 > bytes.length || dv.getUint32(local, true) !== 0x04034b50) throw new Error('the ZIP file is damaged');
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     if (start + packed > bytes.length) throw new Error('the ZIP file is damaged');
     const data = bytes.subarray(start, start + packed);
     let file;
     if (method === 0) file = data.slice();
-    else if (method === 8) file = await inflateRaw(data);
+    else if (method === 8) file = await inflateRaw(data, size);
     else throw new Error(`${name} is packed in a way this page cannot unpack (method ${method})`);
-    if (file.length !== size || crc32(file) !== crc) throw new Error(`${name} is damaged`);
-    out.push({ name, bytes: file });
+    if (!file || file.length !== size || crc32(file) !== crc) throw new Error(`${name} is damaged`);
+    out.push({ name, path: slashed, bytes: file });
   }
   return out;
 }

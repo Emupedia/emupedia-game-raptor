@@ -660,13 +660,13 @@ function frameLoop(t) {
 }
 
 // ---- the choices of the picture: shape, frame rate, sub-pixel scroll, widescreen, scaler, scale, scanlines, brightness, FPS counter, renderer ----------
-// Shape of the picture.  The game draws 320x200 for a 4:3 monitor (tall pixels);
+// Aspect ratio of the picture.  The game draws 320x200 for a 4:3 monitor (tall pixels);
 // 16:10 shows square pixels; "fill" stretches to the whole window (an ultrawide
 // screen gets a very wide picture).
 const ASPECTS = [
-  { id: '4:3', label: 'Shape: 4:3 (original)', cls: '' },
-  { id: '16:10', label: 'Shape: 16:10 (square pixels)', cls: 'square' },
-  { id: 'fill', label: 'Shape: stretch to fill', cls: 'fill' },
+  { id: '4:3', label: 'Aspect ratio: 4:3 (original)', cls: '' },
+  { id: '16:10', label: 'Aspect ratio: 16:10 (square pixels)', cls: 'square' },
+  { id: 'fill', label: 'Aspect ratio: stretch to fill', cls: 'fill' },
 ];
 let aspectIndex = Math.max(0, ASPECTS.findIndex((a) => a.id === prefs.get('aspect', '16:10')));
 function applyAspect() {

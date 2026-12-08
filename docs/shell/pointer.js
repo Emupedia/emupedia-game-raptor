@@ -7,12 +7,14 @@
 /**
  * Locks the pointer to `element`, with raw movement where that can be had.  Settles when the lock is made or refused (older browsers answer with nothing and
  * report through pointerlockerror).  A refusal other than NotSupportedError (no click or key press first, a lock that was just left) is passed on as it is.
+ * `request` is what asks the browser, the element's own requestPointerLock unless it is given: a caller that has put a function of its own on the element (capture.js, to hold back
+ * the game's requests while Capture mouse on click is off) asks through the browser's, so that the lock it lets through is raw as well.
  */
-export async function requestRawPointerLock(element) {
+export async function requestRawPointerLock(element, request = (...args) => element.requestPointerLock(...args)) {
   try {
-    return await element.requestPointerLock({ unadjustedMovement: true });
+    return await request({ unadjustedMovement: true });
   } catch (e) {
     if (e?.name !== 'NotSupportedError') throw e;
-    return element.requestPointerLock();
+    return request();
   }
 }
