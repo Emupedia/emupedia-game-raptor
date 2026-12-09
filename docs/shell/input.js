@@ -99,7 +99,7 @@ export function createInput(core, video, game, onGesture) {
   let captureWanted = false, locked = false;
   // A click on the game with the mouse captures it (Controls, Capture mouse on click, <id>.autocapture: on unless turned off), as the Capture mouse button does.
   let autoCapture = prefs.get('autocapture', '1') === '1';
-  // Controls, Mouse Controls, Raw input (<id>.rawinput: on unless turned off): the lock asks for the mouse's own movement (pointer.js) or, off, for what the system makes of it; the bar lists it (core.rawInput)
+  // Controls, Mouse controls, Raw input (<id>.rawinput: on unless turned off): the lock asks for the mouse's own movement (pointer.js) or, off, for what the system makes of it; the bar lists it (core.rawInput)
   let rawInput = prefs.get('rawinput', '1') === '1';
   core.rawInput = { get: () => rawInput, set(on) { rawInput = !!on; prefs.set('rawinput', rawInput ? '1' : '0'); } };
   let remX = 0, remY = 0;
