@@ -170,7 +170,13 @@ or a pen never does, nor does the click that only closes the settings. While a f
 game draws the menu cursor from a timer service it starts at 15 calls a second, so the cursor
 hopped 15 times a second however fast the mouse moved (the SDL ports of the game redraw it at every
 refresh instead); `patches.mjs` starts it at 140, the game's own timer rate, and a menu now repaints
-at the speed of the mouse (about 127 pictures a second against 14.5 measured before). F11
+at the speed of the mouse (about 127 pictures a second against 14.5 measured before).
+**The menus follow the pointer** (`patches.mjs`; the original looks at the mouse only while a button
+is down): moving it over a button chooses that button, as the arrow keys do, so it is lit and `Enter`
+and the arrows go on from it, with mouse steering too (where the original lights nothing). A cursor at
+rest leaves the choice to the keys. In *Game Options* the arrow beside Detail, Music and Sound follows
+the pointer over the three rows and *Exit* lights under it; the hangar already named its doors under
+the pointer. F11
 and F12 stay with the browser and never reach the game (any key press skips a cutscene), keys are
 released when the tab loses focus or is hidden, and in fullscreen (Chromium) Esc reaches the
 game's "Abort Mission?" instead of leaving fullscreen: hold it to leave. The browser's own fullscreen
