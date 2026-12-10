@@ -76,7 +76,7 @@ const SCALER_FAMILIES = [...SCALING_LIST.matchAll(/<optgroup label="([^"]*)"([^>
     label,
     attributes: attributes.replace(/data-help="([^"]*)"/, (all, help) => `data-help="${plain(help)}"`),
     options: [...body.matchAll(/<option value="([^"]*)"[^>]*?data-help="([^"]*)"[^>]*>([^<]*)<\/option>/g)]
-      .map(([, value, help, name]) => ({ value, help: plain(help), label: name.replace(' (GPU renderers)', '') })),
+      .map(([, value, help, name]) => ({ value, help: value === 'fsr' ? `${plain(help)} At Scale 1x it sharpens the picture.` : plain(help), label: name.replace(' (GPU renderers)', '') })),
   }));
 const SCALER_VALUES = new Set(['pixel', ...SCALER_FAMILIES.flatMap((family) => family.options.map((o) => o.value))]);
 const scalerOf = (value) => (SCALER_VALUES.has(value) ? value : 'pixel');
@@ -90,7 +90,7 @@ export function sizeLabel(label, box, { divisor = 1, density = 1, min = null } =
 }
 
 const SIZE_TITLE = 'How large the game draws its picture, as a multiple of the size of your window: 1x is the window itself, and each size says the resolution it gives for the window as it is now. A smaller picture is enlarged to the window as the Scaler says, and has the cells that the screen effects need.';
-const SCALER_TITLE = 'How a picture smaller than the window (Scale below 1x) is enlarged to it, on the graphics card. At 1x there is nothing to enlarge, and while a screen effect is on it draws the picture instead.';
+const SCALER_TITLE = 'How a picture smaller than the window (Scale below 1x) is enlarged to it, on the graphics card. At 1x there is nothing to enlarge (FSR 1 then sharpens), and while a screen effect is on it draws the picture instead.';
 const EFFECT_TITLE = 'Screen effects, which draw the picture one pixel of it at a time: CRT and LCD looks, handheld tiles, the colours of the Game Boy and a few paintings of the picture. At 1x the game\'s picture has the pixels of your screen, so the effects that draw cells show little: choose a smaller Scale for them. The Brightness setting still applies.';
 const EFFECT_TITLE_WINDOW = 'Screen effects, which draw the picture one pixel of it at a time: CRT and LCD looks, handheld tiles, the colours of the Game Boy and a few paintings of the picture. The game draws at the size of your window, so its picture has the pixels of your screen and the effects that draw cells show little. The Brightness setting still applies.';
 const BRIGHTNESS_TITLE = 'How bright the picture is, from 50% to 200%. 100% leaves it as the game draws it.';
@@ -199,9 +199,9 @@ export function bindCanvasVideo(core, { picture = null, aspect = false, load = (
   // ---- Screen effect and Scaler: what the display draws over the game's canvas
   let display = null, effect = effectOf(prefs.get('effect', 'off')), wanted = 0, stopped = false;
   let scaler = picture && el.scaling ? scalerOf(prefs.get('scaling', 'pixel')) : 'pixel';
-  // a screen effect, or else the scaler for a picture smaller than the window, or else nothing (the game's canvas as the browser shows it)
+  // a screen effect, or else FSR 1 (which sharpens at 1x too) or another scaler for a picture smaller than the window, or else nothing (the game's canvas as the browser shows it)
   const smaller = () => !!(picture && el.picturesize && divisorOf(el.picturesize.value) > 1);
-  const showing = () => (effect !== 'off' ? effect : scaler !== 'pixel' && smaller() ? scaler : null);
+  const showing = () => (effect !== 'off' ? effect : scaler === 'fsr' || (scaler !== 'pixel' && smaller()) ? scaler : null);
   // cleanEdge's settings, kept as a 320x200 game keeps them (video.js)
   const number = Number(prefs.get('ce-width', '1')), colour = String(prefs.get('ce-color', '')).toLowerCase();
   const cleanEdge = { slopes: prefs.get('ce-slopes', '1') === '1', width: Number.isFinite(number) ? Math.min(2, Math.max(0, number)) : 1, color: /^#[0-9a-f]{6}$/.test(colour) ? colour : '#ffffff' };
