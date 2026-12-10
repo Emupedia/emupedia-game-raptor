@@ -26,6 +26,7 @@ const MODEL = `<label class="pick" title="What plays the music: General MIDI wit
 </select>
 <button id="b-detail" class="btn" aria-pressed="true" title="On: the ships' shadows, in the air and on the ground, and the flames of the enemy ships' engines are drawn. Off: they are left out. The same setting as High / Low Detail in the game's Options. Kept in this browser, and in Export data.">High detail</button>
 <button id="b-quick" class="btn" aria-pressed="true" title="The original fades the palette in up to 128 steps, one per screen refresh, so a fade can take almost 2 seconds. On: fades take about half a second at most. Off: the original timing exactly.">Quick fades</button>
+<button id="b-msmooth" class="btn" aria-pressed="true" title="How the ship follows the mouse in a mission. On, as in the original: it glides after the pointer, an eighth of the way at each step. Off: it goes straight for the pointer, as fast as the ship can fly. Works at once. Kept in this browser, and in Export data.">Mouse smoothing</button>
 <label class="btn" title="A General MIDI SoundFont (.sf2) for the General MIDI choice.It is kept in this browser; nothing is uploaded.">Load SoundFont…<input id="pick-sf" type="file" accept=".sf2" hidden></label>
 <button id="b-own" class="btn" title="Play the full game with your own game files instead" data-only="shareware">Use my own game files</button>`;
 
@@ -302,7 +303,14 @@ const menu = {
     'Use my own game files': 'folder', 'Quick fades': 'ffwd', 'Sound FX': 'sparkles', 'Music': 'note', 'Music device': 'note', 'General MIDI': 'note', 'Load SoundFont…': 'upload',
     'Move up': 'up', 'Move down': 'down', 'Move left': 'left', 'Move right': 'right', 'Fire guns': 'target', 'Fire special weapon': 'rocket', 'Change special weapon': 'repeat', 'Mega bomb': 'bomb',
     'Version': 'tag', 'High detail': 'layers', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake',
-    'Secret enemies': 'ghost', 'Taiwan edition': 'globe', 'About Raptor: Call of the Shadows': 'jet',
+    'Secret enemies': 'ghost', 'Taiwan edition': 'globe', 'About Raptor: Call of the Shadows': 'jet', 'Mouse smoothing': 'gauge',
+  },
+  // Controls, Mouse controls: what the game itself does with the mouse
+  mouse: {
+    rows(d, ui) {
+      const smooth = ui.sel('b-msmooth');
+      if (smooth) d.push(ui.toggleRow(smooth, 'Mouse smoothing'));
+    },
   },
   game: {
     value() {
