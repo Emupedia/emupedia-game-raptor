@@ -7,4 +7,5 @@ import { SCALERS_MORE } from './scaler-more.js';
 import { SCALERS_XBRN } from './scaler-xbrn.js';
 import { SCALERS_ADV } from './scaler-adv.js';
 import { SCALERS_PM } from './scaler-pm.js';
-export const EXTRA = [SCALERS_LQ, SCALERS_CUT, SCALERS_MORE, SCALERS_XBRN, SCALERS_ADV, SCALERS_PM];
+import { SCALERS_FSR } from './scaler-fsr.js';
+export const EXTRA = [SCALERS_LQ, SCALERS_CUT, SCALERS_MORE, SCALERS_XBRN, SCALERS_ADV, SCALERS_PM, SCALERS_FSR];
