@@ -151,7 +151,7 @@ function describeGame(d, ui) {
 // ---- the version of the game (Game, Version): 1.0, 1.1 or 1.2 ----
 // What each version has that the one before it does not, as the sources say (the places that ask `APPVER_RAPREV` in SOURCE/: RAP.C, FX.C, INPUT.C, INTRO.C, OBJECTS.C, FLAME.C, WINDOWS.C)
 const VERSION_HELP = {
-  '1.2': 'The last version, the one Steam and GOG sell and the one this page has always run. Over 1.1 it adds the AWE32 choice of music card, reads SETUP.INI from the folder named by APOGEECD, and has the code of the Taiwan edition (its notice in Chinese and its second logo).',
+  '1.2': 'Over 1.1 it adds the AWE32 choice of music card, reads SETUP.INI from the folder named by APOGEECD, and has the code of the Taiwan edition (its notice in Chinese and its second logo).',
   '1.1': 'The second version. Over 1.0 it has the joystick calibrated at three points, other priorities for the sound effects, an Apogee screen that waits for its jingle, a "ship full" warning in the shop when you buy a sixth super shield, the hidden hangar code of three lights on, and Bobby P. instead of Tim N. among the developers\' birthdays.',
   '1.0': 'The first version, as it first came out: the joystick with one fixed dead zone, the first priorities of the sound effects, an Apogee screen of a fixed time, a shop that stops listing the super shield once you own five, the hidden hangar code of lights on, off, on, and Tim N. among the developers\' birthdays where the later versions have Bobby P.',
 };
