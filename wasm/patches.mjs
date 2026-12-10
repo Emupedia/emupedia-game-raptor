@@ -670,6 +670,22 @@ export const patches = [
     replace: '   #ifdef TAIWAN_VERSION\n      tai_flag = TRUE;\n      INTRO_Taiwan();\n   #elif (APPVER_RAPREV >= AV_RR_RAP12)\n      if ( wasm_egg_taiwan_get() )\n      {\n         tai_flag = TRUE;\n         INTRO_Taiwan();\n      }\n   #endif\n',
     why: 'Easter eggs: the Taiwan edition (its warning screen and logo, which 1.2 has but no build turns on) can be chosen in the page.',
   },
+  // --- mouse smoothing can be turned off (Controls, Mouse controls of the page; wasm/platform/web_host.c wasm_set_option 1) -----------------
+  // The original moves the ship an eighth of the way to the pointer at each step of a mission, 10 pixels at most, so it glides after the mouse.  With the
+  // option off it goes the whole way, still 10 pixels a step at most: the ship's top speed is the original's.
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /(#define MAX_ADDY 8[ \t]*\n)/g,
+    replace: '$1extern int wasm_mouse_smooth;\n',
+    why: 'mouse smoothing: the page\'s choice (platform.c).',
+  },
+  {
+    file: 'SOURCE/INPUT.C',
+    find: /\n([ \t]*)(xm = xm>>3;|ym = ym>>3;)/g,
+    replace: '\n$1if ( wasm_mouse_smooth )\n$1   $2',
+    expect: 2,
+    why: 'mouse smoothing: without it the ship makes for the pointer itself, within its top speed.',
+  },
   // --- menus follow the pointer ------------------------------------------------------------------------------------------------------------
   // The original looks at the mouse only while a button is down, so a menu's highlight does not move with the cursor.  Here a movement of the pointer over a
   // button chooses it as the arrow keys do: it is lit, and Enter and the arrows go on from it.  This also holds with mouse or joystick steering, where the

@@ -160,7 +160,11 @@ menus of the page, in its Controls section, see the settings below). The
 **Steer with** choice in the page's Controls section rewrites that line and changes the running game too (the game looks
 at the choice every frame: `wasm_control_set`), also in a mission; only a game that started with the DOS joystick
 restarts for it. With the mouse the movement keys steer as well (`patches.mjs`): while one is held the ship flies by
-them and the pointer goes with it, and moving the mouse takes over again. "Capture mouse" locks
+them and the pointer goes with it, and moving the mouse takes over again. **Mouse smoothing**
+(*Controls*, *Mouse controls*; on unless turned off, kept as `raptor.mouseSmooth`) is the original's way
+of following the mouse: at each step of a mission the ship goes an eighth of the way to the pointer, at
+most 10 pixels, so it glides after it. Off, it goes the whole way, still 10 pixels a step at most, so
+it reacts at once and its top speed stays the original's (`patches.mjs`, `wasm_set_option(1, …)`). "Capture mouse" locks
 the pointer so the cursor is driven by relative motion like the DOS mouse driver; without it the
 cursor follows the pointer, also when it leaves the picture (it keeps steering at the edge). A click
 on the game with the mouse captures it too (**Capture mouse on click**, in *Controls*, on unless

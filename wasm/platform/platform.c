@@ -140,6 +140,7 @@ unsigned char wasm_text_vram[8192];       /* stands in for segment 0xB800 */
 unsigned char wasm_vga_pal[768];          /* 6-bit DAC */
 int           wasm_quick_fades;           /* option: skip palette loads that change nothing (see patches.mjs) */
 int           wasm_godmode_start;         /* option: the game starts in its god mode (the original reads the S_HOST variable; see patches.mjs) */
+int           wasm_mouse_smooth = 1;      /* option: mouse steering eases the ship after the pointer, as the original does (0: see patches.mjs, IPT_GetMouse) */
 
 static unsigned dac_r_idx, dac_r_sub, dac_w_idx, dac_w_sub;
 static unsigned palette_sets;               /* writes to the DAC index port: one per GFX_SetPalette */

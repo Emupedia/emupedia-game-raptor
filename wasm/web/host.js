@@ -161,7 +161,7 @@ const el = {
   loader: $('#loader'), drop: $('#drop'), status: $('#loader-status'),
   pickDir: $('#pick-dir'), pickFiles: $('#pick-files'), devLoad: $('#dev-load'),
   shareware: $('#shareware'), playShareware: $('#play-shareware'), ownFiles: $('#b-own'),
-  canvas: shell.el.canvas, quick: $('#b-quick'), detail: $('#b-detail'),
+  canvas: shell.el.canvas, quick: $('#b-quick'), detail: $('#b-detail'), smooth: $('#b-msmooth'),
   sfxVol: $('#sfxvol'), musicVol: $('#musicvol'), chip: $('#chip'), soundfont: $('#soundfont'), pickSf: $('#pick-sf'),
 };
 
@@ -391,6 +391,7 @@ async function boot(files, which = 'registered') {
   shell.attach(M);
   textPtr = M._wasm_get_text();
   M._wasm_set_option(0, quickFades ? 1 : 0);
+  M._wasm_set_option(1, mouseSmooth ? 1 : 0);
   M._wasm_set_godmode(prefs.get('god', '0') === '1' ? 1 : 0);      // the Cheats section: read by the game as it starts
   for (const key of Object.keys(EGGS)) M._wasm_set_egg(EGGS[key][0], key === 'taiwan' && !taiwanOk() ? 0 : eggGet(key));      // the Easter eggs section: the same
   M._wasm_set_egg(DEATH_RAY_ID, prefs.get('deathray', '1') === '1' ? 1 : 0);
@@ -720,6 +721,17 @@ el.quick.addEventListener('click', () => {
   el.quick.setAttribute('aria-pressed', String(quickFades));
   prefs.set('quickFades', quickFades ? '1' : '0');
   if (M) M._wasm_set_option(0, quickFades ? 1 : 0);
+  el.canvas.focus();
+});
+
+// Mouse smoothing (Controls, Mouse controls): on, the ship glides after the pointer as in the original; off, it makes for it at its top speed (see patches.mjs).
+let mouseSmooth = prefs.get('mouseSmooth', '1') === '1';
+el.smooth.setAttribute('aria-pressed', String(mouseSmooth));
+el.smooth.addEventListener('click', () => {
+  mouseSmooth = !mouseSmooth;
+  el.smooth.setAttribute('aria-pressed', String(mouseSmooth));
+  prefs.set('mouseSmooth', mouseSmooth ? '1' : '0');
+  if (M) M._wasm_set_option(1, mouseSmooth ? 1 : 0);                 // at once, also in a mission
   el.canvas.focus();
 });
 

@@ -289,12 +289,14 @@ EMSCRIPTEN_KEEPALIVE unsigned char *wasm_get_pal(void)  { return wasm_vga_pal; }
 EMSCRIPTEN_KEEPALIVE unsigned char *wasm_get_text(void) { return wasm_text_vram; }      /* 80x25 char/attr */
 EMSCRIPTEN_KEEPALIVE int wasm_get_video_mode(void)      { return wasm_video_mode; }
 
-/* Options the page can change at any time: 0 = quick fades (skip palette loads that change nothing). */
-extern int wasm_quick_fades;
+/* Options the page can change at any time: 0 = quick fades (skip palette loads that change nothing), 1 = mouse smoothing (the ship eases after the pointer). */
+extern int wasm_quick_fades, wasm_mouse_smooth;
 EMSCRIPTEN_KEEPALIVE void wasm_set_option(int id, int value)
 {
     if (id == 0)
         wasm_quick_fades = value != 0;
+    else if (id == 1)
+        wasm_mouse_smooth = value != 0;
 }
 
 /* God mode (the Cheats section of the page): what the game does in it is in SOURCE/ (godmode in RAP.C, INPUT.C, OBJECTS.C, WINDOWS.C).  The page
