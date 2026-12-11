@@ -218,6 +218,16 @@ the window lost). While a mission is flown a finger on the picture does nothing,
 joystick is [nipplejs](https://github.com/yoannmoinet/nipplejs) 1.0.4 (MIT), kept in `shell/web/vendor/`
 with its licence, so the page loads nothing from other servers.
 
+**Gamepad** (`web/gamepad.js`). The game knew only the joystick of the DOS game port, so the page reads the browser's gamepads and plays it with them, once a first
+button press has made the browser show them. In a mission the left stick and the D-pad fly the ship through the touch joystick's way into the game
+(`wasm_touch_stick`), and the buttons press the keys `SETUP.INI` gives the actions: *Fire guns* (A, right trigger), *Next special weapon* (X, right bumper), *Mega
+bomb* (B, left trigger), *Esc* (Start) and *Pause* (Back). Elsewhere the stick and the D-pad are the arrow keys, A is Enter and B is Esc; a button held while a
+mission starts or stops being flown does nothing until it is let go. *Controls, Gamepad controls* has the stick's sensitivity and dead zone and the buttons, kept as
+`raptor.gamepad`. `wasm/tools/gamepad-test.mjs` tries it with a made-up gamepad.
+
+Quitting the game shows *Game ended* and *Restart* and nothing else: the browser build leaves out the order screen the game shows after *Exit to DOS* (a patch in
+`SOURCE/RAP.C`), and the page does not show the DOS program's goodbye text.
+
 ## Quick start: headless
 
 ```powershell

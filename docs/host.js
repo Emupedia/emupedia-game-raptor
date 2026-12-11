@@ -9,6 +9,7 @@ import { createShell } from './shell/shell.js';
 import * as ini from './shell/ini.js';
 import { SCANCODES } from './shell/keymap.js';
 import { raptorShell } from './shell-config.js';
+import { createGamepad } from './gamepad.js';
 import { Sound } from './audio.js';
 import { buildDeltaArchive, deltaSignature, archiveSignature } from './delta.js';
 import { adaptLayout } from './glb.js';
@@ -106,7 +107,9 @@ async function writeSetup(text) {
   M.FS.writeFile('/game/SETUP.INI', bytes);
   try { await store.put(saveKey('SETUP.INI'), bytes); } catch (e) { storageProblem(e); }
 }
+let gamepad = null;           // made once the shell is (it keeps the gamepad's settings)
 const game = {
+  gamepadRows: (d, ui) => (gamepad ? gamepad.rows(d, ui) : d),
   available: () => ready,
   setupText,
   writeSetup,
@@ -155,6 +158,14 @@ const shell = createShell({
   forget: { confirm: 'Delete the game files, saved games and SoundFont stored in this browser?', clear: () => store.clear() },
 });
 const { store, prefs, log, toast, storageProblem } = shell;
+// the browser's gamepads play the game (gamepad.js)
+gamepad = createGamepad({
+  running: () => !!M && ready && shell.running,
+  flying: () => M._wasm_touch_playing() === 1,
+  press: (sc, down) => { if (M && shell.running) M._wasm_key_event(sc, down ? 1 : 0); },
+  stick: (x, y, on) => M._wasm_touch_stick(x, y, on ? 1 : 0),
+  key: (name, def) => (ready ? ini.readNumber(setupText(), 'Keyboard', name, def) : def),
+}, prefs);
 
 const $ = (sel) => document.querySelector(sel);
 const el = {
@@ -463,8 +474,9 @@ function onGameExit(code) {
   if (document.pointerLockElement) document.exitPointerLock();
   if (sound) sound.stop();
   shell.video.draw(true);
-  // A normal exit leaves the credits on the text screen; a failure explains itself in the game's output.
-  shell.showEnd(code === 0 ? 'Game ended' : `Game ended (exit code ${code})`, (code !== 0 && outputTail(10)) || readTextScreen());
+  // Quitting says nothing: the DOS program's goodbye (the order screen of the shareware, the credits) stays on its text screen, unshown.  A failure explains
+  // itself in the game's output.
+  shell.showEnd(code === 0 ? 'Game ended' : `Game ended (exit code ${code})`, code === 0 ? '' : outputTail(10) || readTextScreen());
   saveNow();
 }
 

@@ -305,6 +305,11 @@ const menu = {
     'Version': 'tag', 'High detail': 'layers', 'Delta Sector': 'delta', 'Cheats': 'sparkles', 'God mode': 'shield', 'Death Ray': 'bolt', 'Easter eggs': 'egg', 'Developer birthday': 'cake',
     'Secret enemies': 'ghost', 'Taiwan edition': 'globe', 'About Raptor: Call of the Shadows': 'jet', 'Mouse smoothing': 'gauge',
   },
+  // Controls, Gamepad controls (gamepad.js)
+  gamepad: {
+    help: 'How a gamepad plays the game: how the stick flies the ship, and which buttons fire, change the special weapon, drop a mega bomb and pause.',
+    rows: (d, ui) => game.gamepadRows(d, ui),
+  },
   // Controls, Mouse controls: what the game itself does with the mouse
   mouse: {
     rows(d, ui) {
@@ -379,7 +384,10 @@ const menu = {
       const shipSec = deltaSt && deltaSt.state === 'on'
         ? '<section class="how-sec"><h3>Ship computer</h3><ul class="how-keys">' + keyRow(capCode('KeyD', 'D'), 'Choose Delta Sector, the fourth campaign') + '</ul>'
           + '<p class="how-note">The ship computer is the screen before each mission: click a sector, or press D for Delta Sector.</p></section>' : '';
-      return shipSec;
+      const padSec = '<section class="how-sec"><h3>Gamepad</h3><p class="how-note">Press a button on it once for the browser to show it to the page. In a mission the left stick or the D-pad flies the ship, '
+        + 'A (or the right trigger) fires, X (or the right bumper) selects the next special weapon, B (or the left trigger) drops a mega bomb, Start is Esc and Back pauses. '
+        + 'In the menus the stick and the D-pad move, A chooses and B goes back. Controls, Gamepad controls changes it.</p></section>';
+      return padSec + shipSec;
     },
   },
 };
