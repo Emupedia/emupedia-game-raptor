@@ -144,7 +144,7 @@ if (!SCAN_MODES.includes(scanMode)) scanMode = DEFAULT_SCAN;
 // the GPU renderers.  'off', or 'crt', 'flatcrt', 'lcd', 'monolcd': drawn on top of the scaler and the scanlines (the effect sees what the scaler made, and the scanlines
 // are still drawn over it; with a browser filter for the scaler it sees the plain 320x200 picture, as SameBoy's own effects do).  (An early version also had them instead of
 // the scaler, and kept 'over-crt' and so on for these: such a choice is read as the plain name.)
-const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd', 'zfast', 'dotmask', 'phosphor', 'tv', 'tvzero', 'bevel', 'retro', 'bead', 'rgbprinter', 'neon', 'emboss', 'kuwahara', 'grayscale', 'gbgreen', 'sgbgreen'];
+const EFFECT_VALUES = ['off', 'crt', 'flatcrt', 'lcd', 'monolcd', 'zfast', 'dotmask', 'phosphor', 'tv', 'tvzero', 'bevel', 'retro', 'bead', 'rgbprinter', 'neon', 'emboss', 'kuwahara', 'fxaafx', 'fsrfx', 'grayscale', 'gbgreen', 'sgbgreen'];
 let effectChoice = (prefs.get('effect', 'off') || 'off').replace(/^over-/, '');
 if (!EFFECT_VALUES.includes(effectChoice)) effectChoice = 'off';
 const effectUsable = () => effectChoice !== 'off' && !!rend && rend.effects.includes(effectChoice);     // (a renderer that cannot run it draws without it)
