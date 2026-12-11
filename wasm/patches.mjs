@@ -621,6 +621,14 @@ export const patches = [
       '   if ( ( handle = open ( filename, O_BINARY | O_WRONLY | O_CREAT |\n      O_TRUNC,S_IREAD | S_IWRITE ) ) == -1 )\n',
     why: 'Delta Sector: saving a pilot while Delta Sector is switched off does not lose the progress the file had.',
   },
+  // --- Quitting says nothing -----------------------------------------------------------------------------------------------------------------------
+  // After "Exit to DOS" the game shows its order screen and waits for a key (RAP.C ShutDown).  The page goes straight to its end screen instead.
+  {
+    file: 'SOURCE/RAP.C',
+    find: '   if ( !errcode && !godmode )\n      WIN_Order();\n',
+    replace: '   /* the page: quitting goes straight to its end screen, without the order screen */\n',
+    why: 'quitting shows no order screen: the page says the game ended.',
+  },
   // --- God mode (the Cheats section of the page; wasm/platform/web_host.c wasm_set_godmode) -------------------------------------------------
   // The original turns its god mode on when the environment variable S_HOST is "CASTLE" (RAP.C main); a browser has no such variable, so the page's choice is
   // read as well (wasm_godmode_start in platform.c, set before the game starts), and the page can change `godmode` itself while the game runs.
