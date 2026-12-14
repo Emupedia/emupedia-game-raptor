@@ -91,7 +91,9 @@ both games in the three versions (12 modules of about 0.9 to 1 MB, of which a vi
 * **`docs/404.html`** is what Pages sends for an address that does not exist, so a wrong or old link opens the game instead of an error page (the HTTP status stays 404). It is a copy of `index.html`
   and not a symbolic link (a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it), with a few lines first in its head:
   Pages serves it at the address that was asked for, whatever the depth (`/repo/a/b/c/`), so the page's relative addresses would start in the wrong folder. The lines walk up from that address until a
-  folder answers for `host.js`, and make it the `<base>`. Checked at one, three and "page.html" levels below the site, in the static server of the next point (made to send `404.html` with a 404 for a missing
+  folder answers for `host.js`, make it the `<base>`, and put the site's own address in the address bar (the query and the hash stay), so that a reload starts at the site. They are `wasm/not-found.mjs`,
+  which `pack-web.mjs` runs over `index.html` and which the other Emupedia games have a copy of (`wasm/tools/not-found-test.mjs` runs the lines against made-up addresses, and checks that `docs/404.html` is
+  what the packer writes). Checked at one, three and "page.html" levels below the site, in the static server of the next point (made to send `404.html` with a 404 for a missing
   address, as Pages does): the base came out as the site's root each time, the game loaded and played from the shareware button. The browser's console shows a few 404s there (its look-ahead asks for
   `style.css` and `host.js` at the wrong depth before the base is set, and the walk asks one level at a time); nothing breaks.
 * Every address in the page is relative, so it works from the root of a site and from the sub-path of a project site; nothing needs special headers (no SharedArrayBuffer), and `.wasm` is served as

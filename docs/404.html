@@ -13,6 +13,7 @@
         dir = dir.slice(0, dir.lastIndexOf('/', dir.length - 2) + 1);
       }
       document.write('<base href="' + dir + '">');
+      if (found) { try { history.replaceState(null, '', dir + location.search + location.hash); } catch (e) { /* not allowed here: the address stays as it was */ } }
     })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
