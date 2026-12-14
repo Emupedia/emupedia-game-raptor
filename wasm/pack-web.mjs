@@ -19,9 +19,10 @@
 // https://<owner>.github.io/<repository>/.  No special headers are needed (no SharedArrayBuffer).
 //
 // Besides the page, four small files are written for the host and for git:
-//   404.html        what GitHub Pages sends for an address that does not exist (the game, rather than an error page): index.html with a few lines in its head that find the site's root again,
-//                   because Pages serves this file at the address that was asked for, whatever its depth, and the page's relative addresses would start in the wrong folder.  A copy and not
-//                   a symbolic link: a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it
+//   404.html        what GitHub Pages sends for an address that does not exist (the game, rather than an error page): index.html with a few lines in its head that find the site's root again
+//                   and put its address in the address bar (wasm/not-found.mjs), because Pages serves this file at the address that was asked for, whatever its depth, and the page's relative
+//                   addresses would start in the wrong folder.  A copy and not a symbolic link: a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages'
+//                   packaging of the folder may not follow it
 //   .nojekyll       GitHub Pages runs Jekyll on a folder unless this is there, which would ignore names that start with an underscore and rewrite nothing else we need
 //   .gitattributes  the shareware package must stay byte for byte (see below): no line-ending conversion or diffing; and no diffing of the generated modules
 //   CNAME           only kept if the folder had one (Pages writes it when a custom domain is set): the packer replaces the folder's contents and would otherwise delete it
@@ -34,6 +35,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { notFoundPage } from './not-found.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -93,25 +95,8 @@ for (const [from, to] of modules) {
 }
 fs.copyFileSync(depixel, path.join(out, 'shell', 'depixel.js'));       // next to depixel-worker.js, which loads it
 
-// 404.html: index.html with the lines that find the site's root put first in its head.  They walk up from the address that was asked for until a folder that holds host.js answers (a
-// synchronous request on purpose: the <base> has to be there before the page's own addresses are read) and make that folder the base of every relative address.
-const indexHtml = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-const charset = '<meta charset="utf-8">';
-if (!indexHtml.includes(charset)) throw new Error('index.html has no <meta charset="utf-8"> to put the lines of 404.html after');
-const rootFinder = `<script>
-    // 404.html: the host serves this page at the address that was asked for, so find the folder of the site (the one with host.js) and start every relative address there
-    (function () {
-      var dir = location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
-      for (;;) {
-        var found = false;
-        try { var x = new XMLHttpRequest(); x.open('HEAD', dir + 'host.js', false); x.send(); found = x.status === 200; } catch (e) { /* not reachable: try the folder above */ }
-        if (found || dir.length <= 1) break;
-        dir = dir.slice(0, dir.lastIndexOf('/', dir.length - 2) + 1);
-      }
-      document.write('<base href="' + dir + '">');
-    })();
-  </script>`;
-fs.writeFileSync(path.join(out, '404.html'), indexHtml.replace(charset, `${charset}\n  ${rootFinder}`));
+// 404.html: index.html with the lines that find the site's root put first in its head (wasm/not-found.mjs), which walk up from the address that was asked for until a folder answers for host.js.
+fs.writeFileSync(path.join(out, '404.html'), notFoundPage(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), 'host.js'));
 
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, '.gitattributes'), [
