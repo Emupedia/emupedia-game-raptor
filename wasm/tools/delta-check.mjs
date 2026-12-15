@@ -4,7 +4,7 @@
 //
 //   node wasm/tools/delta-check.mjs [game-folder] [--reclawed=<checkout of raptor-reclawed>]
 //
-// The game folder defaults to wasm/gamedata (the registered v1.2 files), the checkout to ../raptor-reclawed.git next to this repository.  Without
+// The game folder defaults to wasm/gamedata (the registered v1.2 files), the checkout to ../raptor-reclawed next to this repository.  Without
 // the checkout only the checks on the archive itself are made.  Needs Python 3.10+ for the comparison.  Read-only: nothing of the game is changed.
 
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ const root = path.resolve(here, '..', '..');
 const args = process.argv.slice(2);
 const opt = (name) => { const a = args.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
 const folder = path.resolve(args.find((a) => !a.startsWith('--')) || path.join(root, 'wasm', 'gamedata'));
-const reclawed = path.resolve(opt('reclawed') || path.join(root, '..', 'raptor-reclawed.git'));
+const reclawed = path.resolve(opt('reclawed') || path.join(root, '..', 'raptor-reclawed'));
 
 const { buildDeltaArchive, deltaSignature, archiveSignature, ENDING } = await import(pathToFileURL(path.join(root, 'wasm', 'web', 'delta.js')).href);
 const { parseGlb } = await import(pathToFileURL(path.join(root, 'wasm', 'web', 'glb.js')).href);
