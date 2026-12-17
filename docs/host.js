@@ -450,6 +450,8 @@ function makeCaseInsensitive(FS, gameDir) {
 
 function showFailure(e) {
   shell.stop();
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (sound) sound.stop();
   log(String((e && e.stack) || e), true);
   shell.showEnd('The game stopped unexpectedly', String((e && e.message) || e));
 }
