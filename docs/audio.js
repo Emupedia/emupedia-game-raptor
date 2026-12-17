@@ -65,6 +65,7 @@ export class Sound {
     this.peakSeen = 0;
     this.renderMs = 0;                      // main-thread time spent rendering audio
     this.renderedFrames = 0;
+    this.stopped = false;
   }
 
   /** @param {Uint8Array|undefined} glb0 contents of FILE0000.GLB */
@@ -112,7 +113,7 @@ export class Sound {
 
   /** Browsers only let audio start after a click or key press. */
   unlock() {
-    if (this.ctx && this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {});
+    if (this.ctx && !this.stopped && this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {});
   }
 
   get running() { return !!this.ctx && this.ctx.state === 'running'; }
@@ -142,7 +143,7 @@ export class Sound {
   get soundFontLoaded() { return this.M._wasm_audio_soundfont_loaded() === 1; }
 
   visibility() {
-    if (!this.ctx) return;
+    if (!this.ctx || this.stopped) return;
     if (document.hidden) this.ctx.suspend().catch(() => {});
     else { this.lastTick = performance.now(); this.ctx.resume().catch(() => {}); }
   }
@@ -180,10 +181,13 @@ export class Sound {
     }
   }
 
-  /** The game has exited: stop producing audio. */
+  /** The game has exited: the sound ends for good.  A click, a key or the tab being shown again must not start the output (that is what unlock() and visibility() do): it would pull and render
+   *  from the game that has quit for as long as the page is open, so the output is closed, not only suspended. */
   stop() {
+    this.stopped = true;
     clearInterval(this.fallbackTimer);
-    if (this.ctx) this.ctx.suspend().catch(() => {});
+    if (this.node) { this.node.port.onmessage = null; try { this.node.disconnect(); } catch { /* not connected */ } }
+    if (this.ctx) this.ctx.close().catch(() => {});
   }
 
   info() {
