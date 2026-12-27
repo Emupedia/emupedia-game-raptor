@@ -47,10 +47,13 @@ export function pageSources(webDir, shellDir, depixel) {
   return new Map([...sources].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
 }
 
-/** The name of the page's folder: v- and a short hash of the names and the bytes of its files, which changes when any of them does. */
-export function pageFolder(sources) {
+/**
+ * The name of the page's folder: v- and a short hash of the names and the bytes of its files, which changes when any of them does.  A file that the packer writes itself (written: name ->
+ * text; engine-build.js, so that another engine is another folder) counts with what is written.
+ */
+export function pageFolder(sources, written = new Map()) {
   const hash = crypto.createHash('sha256');
-  for (const [name, file] of sources) hash.update(`${name}\0`).update(fs.readFileSync(file));
+  for (const [name, file] of sources) hash.update(`${name}\0`).update(written.get(name) ?? fs.readFileSync(file));
   return `v-${hash.digest('hex').slice(0, 12)}`;
 }
 

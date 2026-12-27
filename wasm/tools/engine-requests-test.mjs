@@ -1,6 +1,6 @@
-// What a real page asks for when a game starts: raptor/version.json past every cache, then the script and the .wasm of the engine, every one under that version (?v=), so that a deploy cannot give
-// a visitor the script of one build and the .wasm of another (wasm/web/engine-files.js); and that every script and style sheet of the page itself comes from the page's folder (wasm/page-version.mjs).  On the packed site (docs/) in a visible, muted Chromium (run on a desktop of its own, as the pointer
-// must stay free), with the shareware game.
+// What a real page asks for when a game starts: the script and the .wasm of the engine from the folder of the page's own build, raptor/e-<hash>/ (wasm/engine-version.mjs), with nothing asked
+// first and no ?v=; and every script and style sheet of the page itself from the page's folder (wasm/page-version.mjs).  On the packed site (docs/) in a visible, muted Chromium (run on a
+// desktop of its own, as the pointer must stay free), with the shareware game.
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -53,11 +53,11 @@ try {
   await page.waitForFunction(() => window.__raptor && window.__raptor.running, null, { timeout: 90000 });
   await page.waitForTimeout(1500);
 
-  const version = asked.filter((r) => r.path.endsWith('/raptor/version.json'));
-  say(version.length === 1, `raptor/version.json was asked for once (${version.length})`);
-  const engine = asked.filter((r) => !r.path.endsWith('/raptor/version.json'));
-  say(engine.some((r) => r.path.endsWith('/raptor.js')) && engine.some((r) => r.path.endsWith('/raptor.wasm')), `the script and the .wasm were asked for: ${engine.map((r) => path.posix.basename(r.path)).join(', ')}`);
-  say(engine.length > 0 && engine.every((r) => r.query === `?v=${published.engine}`), `every file of the engine was asked for under ?v=${published.engine}`, engine.filter((r) => r.query !== `?v=${published.engine}`).map((r) => r.path + r.query));
+  say(!asked.some((r) => r.path.endsWith('/raptor/version.json')), 'raptor/version.json is not asked for: the page knows its engine');
+  say(asked.some((r) => r.path.endsWith('/raptor.js')) && asked.some((r) => r.path.endsWith('/raptor.wasm')), `the script and the .wasm were asked for: ${asked.map((r) => path.posix.basename(r.path)).join(', ')}`);
+  const home = `${PREFIX}raptor/e-${published.engine}/`;
+  const elsewhere = asked.filter((r) => !r.path.startsWith(home) || r.query).map((r) => r.path + r.query);
+  say(asked.length > 0 && !elsewhere.length, `every file of the engine comes from raptor/e-${published.engine}/ and is asked for by its name${elsewhere.length ? `: ${elsewhere.slice(0, 3).join(' ')}` : ''}`);
   const prefix = published.page ? `${PREFIX}${published.page}/` : null;
   say(!!prefix && pageFiles.length > 5 && pageFiles.every((p) => p.startsWith(prefix)), `the ${pageFiles.length} scripts and style sheets of the page all come from ${published.page}`, pageFiles.filter((p) => !prefix || !p.startsWith(prefix)).slice(0, 4).join(' '));
   say(await page.evaluate(() => window.__raptor.running === true), 'the game is running on them');

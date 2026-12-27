@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const { keptFolder, rewriteIndex, readPrior, pageSources, pageFolder, filesBelow, MOVED, PAGE_FOLDER, ROOT_FILES, ROOT_FOLDERS } = await import(pathToFileURL(path.join(here, '..', 'page-version.mjs')).href);
+const { writeEngineBuild, ENGINE_BUILD_FILE } = await import(pathToFileURL(path.join(here, '..', 'engine-version.mjs')).href);
 
 let bad = 0;
 const check = (ok, text, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}${detail && !ok ? `  (${detail})` : ''}`); if (!ok) bad++; };
@@ -51,6 +52,8 @@ try {
   check(PAGE_FOLDER.test(one) && pageFolder(pageSources(web, shell, path.join(scratch, 'depixel.js'))) === one, `the folder's name is a hash of the files, the same every time (${one})`);
   fs.appendFileSync(path.join(shell, 'sub', 'b.js'), ' ');
   check(pageFolder(pageSources(web, shell, path.join(scratch, 'depixel.js'))) !== one, 'another byte in any file, the shell\'s too, is another name');
+  const now = pageSources(web, shell, path.join(scratch, 'depixel.js'));
+  check(pageFolder(now, new Map([['host.js', 'written by the packer']])) !== pageFolder(now), 'a file that the packer writes itself counts with what is written (another engine is another page folder)');
   fs.mkdirSync(path.join(web, 'unknown'));
   let threw = false;
   try { pageSources(web, shell, path.join(scratch, 'depixel.js')); } catch (e) { threw = /neither at the root/.test(e.message); }
@@ -79,7 +82,8 @@ if (published.page && fs.existsSync(path.join(docs, published.page))) {
   const web = path.join(root, 'wasm', 'web'), shell = path.join(root, 'wasm', 'shell', 'web'), depixel = path.join(root, 'wasm', 'build', 'depixel', 'depixel.js');
   if (fs.existsSync(shell) && fs.existsSync(depixel)) {
     const sources = pageSources(web, shell, depixel);
-    check(pageFolder(sources) === published.page, 'the folder is the one that the sources make (if not: node wasm/pack-web.mjs)', pageFolder(sources));
+    const written = new Map(sources.has(ENGINE_BUILD_FILE) ? [[ENGINE_BUILD_FILE, writeEngineBuild(fs.readFileSync(sources.get(ENGINE_BUILD_FILE), 'utf8'), `e-${published.engine}`)]] : []);
+    check(pageFolder(sources, written) === published.page, 'the folder is the one that the sources and the engine\'s name make (if not: node wasm/pack-web.mjs)', pageFolder(sources, written));
     check(JSON.stringify(files.map(([name]) => name)) === JSON.stringify([...sources.keys()]), 'and it holds the files of the sources and no other');
   }
 

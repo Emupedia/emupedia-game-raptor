@@ -56,7 +56,7 @@ const GAME_VERSIONS = ['1.0', '1.1', '1.2'];
 const askedVersion = new URLSearchParams(location.search).get('version');
 const gameVersion = GAME_VERSIONS.includes(askedVersion) ? askedVersion : (() => { try { const v = localStorage.getItem('raptor.version'); return GAME_VERSIONS.includes(v) ? v : '1.2'; } catch { return '1.2'; } })();
 let dataLayout = 'full';              // 'full' (the archives of 1.2), 'older' (those of 1.0 and 1.1, which got the four items they lack), or 'unknown'
-const moduleDir = () => `raptor/${edition}/${gameVersion}/${VARIANT}/`;
+const moduleDir = () => `${edition}/${gameVersion}/${VARIANT}/`;
 
 // Same defaults the retail SETUP program writes (Control=1 is the mouse; 0 would be the keyboard, 2 a joystick); the game
 // refuses to start without a SETUP.INI.
@@ -363,7 +363,7 @@ async function boot(files, which = 'registered') {
   el.loader.hidden = true;
   shell.show();
   try {
-    // the engine is asked for now, when the game starts and not when the page loads, and every one of its files under the version of the build (engine-files.js)
+    // the engine is asked for now, when the game starts and not when the page loads, from the folder of the build that this page was published with (engine-files.js)
     const locateFile = await loadEngine(moduleDir());
     M = await createRaptor({
       print: (t) => { noteOutput(t); log(t); },

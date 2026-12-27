@@ -85,33 +85,36 @@ of the repository, so a new fork has to set it again): a push deploys the site w
 `Last-Modified` and `ETag`, so a visitor who came back after ten minutes downloaded again files that had not changed. A push that changes only the workflow does not deploy (run it by hand: Actions, Pages, Run
 workflow), `[skip ci]` must never be on a commit that changes `docs/`, and after a very large push (a rebase, a rewritten history) look that the run happened, because GitHub's path filter can skip it in silence. It holds the page, the shareware package and the builds of
 both games in the three versions (12 modules of about 0.9 to 1 MB, of which a visitor loads one; 18 MiB in all), but no registered data: each visitor drops their own folder on the page and it stays in their browser.
-`--versions=1.2` packs only that version, `--out=<folder>` writes somewhere else. The modules are at `raptor/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
+`--versions=1.2` packs only that version, `--out=<folder>` writes somewhere else. The modules are at `raptor/e-<hash>/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
 
 * Run it after the builds (`build.mjs`, see Quick start) and commit what changed in `docs/`: the folder is replaced as a whole, so a file that is no longer part of the page disappears. It refuses to empty
   the repository or `wasm/`, checks that every module is there before it deletes anything, and keeps a `CNAME` if the folder has one (Pages writes it when a custom domain is set).
 * It also writes `docs/.nojekyll` (without it Pages runs Jekyll over the folder) and `docs/.gitattributes`: the shareware package is copied byte for byte and git must not convert its line endings
   (`VENDOR.DOC` allows passing it around only unchanged), and the generated modules are not worth diffing.
-* **`docs/raptor/version.json`** (`{"engine": ..., "site": ...}`, short hashes; `wasm/engine-version.mjs`) stops a deploy from giving a visitor the engine of two builds. The site is behind a CDN that keeps
-  a `.js` file for ten minutes and a `.wasm` file not at all (`cf-cache-status` `EXPIRED`/`HIT` against `DYNAMIC`), and the browser keeps both for ten minutes (`Cache-Control: max-age=600`), so after a deploy that
-  changes a module the script of the build before could come with the `.wasm` of the new one, and that pair does not start. `web/engine-files.js` reads the version when a game **starts** (not when the page
-  loads, so a tab that stays open across a deploy is covered), with `cache: 'no-store'`, loads `raptor.js?v=<engine>` and gives the module a `locateFile` that adds `?v=<engine>` to every file it asks for (the
-  `.wasm`; the modules have no other file). The server ignores the query; it only stops the CDN and the browser from handing out an old copy. Where the version cannot be read the files are asked for by their
-  names. `wasm/tools/engine-version-test.mjs` checks the module and that the published version is that of the published files (run `pack-web.mjs` after a build or the test says so), and
-  `wasm/tools/engine-requests-test.mjs` the requests of a real page. The page's own scripts are in a folder of their own for the same reason (the next point).
+* **`docs/raptor/e-<hash>/`** (`wasm/engine-version.mjs`) holds the engine, in a folder named after the script and the `.wasm` of the twelve modules. The site is behind a CDN that keeps
+  a `.js` file for ten minutes and a `.wasm` file not at all (`cf-cache-status` `EXPIRED`/`HIT` against `DYNAMIC`), and the browser keeps both for ten minutes (`Cache-Control: max-age=600`). Asked for by
+  names that stay, the script of one build could come with the `.wasm` of another, a pair that does not start; and a page that a browser kept, or a tab that is open, would run its old scripts with the new
+  engine. So **the page's folder names the engine that it was published with**: the packer writes it into `engine-build.js` there (`web/engine-build.js` is empty in the sources, for the dev server), and
+  `web/engine-files.js` loads `raptor/e-<hash>/<edition>/<version>/<flavour>/raptor.js` and gives the module a `locateFile` for the `.wasm` beside it. Nothing is asked first and there is no `?v=`. Another
+  engine is therefore also another page folder, even when no script changed. **A publish keeps the engine that the kept page folder names**, and no older one (about 12 MB more while the two differ; a
+  publish that leaves the engine alone adds nothing). A page folder from before the engine had a folder names none: while it is the kept one, the packer also keeps `raptor/registered/` and
+  `raptor/shareware/` as they were, and they go with it. `docs/raptor/version.json` (`{"engine", "site", "page", "kept"}`) is the packer's record of what is published, and a way to check the live site;
+  the page does not ask for it. `wasm/tools/engine-version-test.mjs` checks the loader, the packer's rules and the published folders (run `pack-web.mjs` after a build or the test says so), and
+  `wasm/tools/engine-requests-test.mjs` the requests of a real page. The page's own scripts are in a folder of their own too (the next point).
 * **`docs/v-<hash>/`** (`wasm/page-version.mjs`, the plan is `wasm/docs/plan-versioned-page.md`) holds everything the page runs: its own scripts, `raptor.css`, and the shell with the depixelizer. The name is a hash of the files
   in it, and `index.html` and `404.html` are the only files that name it (`host.js`, `shell/style.css` and `raptor.css` become `v-<hash>/host.js` and so on). The scripts import each other by relative paths (and
   `audio.js` finds `audio-worklet.js` next to itself), so inside the folder they cannot be of two builds, which the `?v=` of the entry script alone could not give: an import is resolved against the address of the
-  module that holds it, and the browser does not carry the query over. What stays at the root is data and what never changes its address: `shareware/`, `soundfonts/`, `raptor/` (the engine, under `?v=`), the icons.
+  module that holds it, and the browser does not carry the query over. What stays at the root is data and what never changes its address: `shareware/`, `soundfonts/`, `raptor/` (the engine, in its own folder: the point above), the icons.
   **The folder of the publish before is kept, and nothing older** (`raptor/version.json` has `page` and `kept`), so that an `index.html` that a browser kept for ten minutes, or a tab that is still open after one
-  deploy, finds its scripts; a tab that stays open across two deploys and then uses a setting that is loaded late (a scaler, an effect, the depixelizer) fails to load it until it is reloaded. The 404 page finds the
+  deploy, finds its scripts; a tab that stays open across two deploys and then uses a setting that is loaded late (a scaler, an effect, the depixelizer) fails to load it until it is reloaded (after two publishes of the engine, starting a game says to reload). The 404 page finds the
   site's root through `favicon.ico`, which stays there. **The publish that introduced the folders was made with `node wasm/pack-web.mjs --keep-root-pages`**, which keeps the scripts, `raptor.css` and `shell/` at the
   root as they were (an `index.html` of the layout before names them there); **the next publish is made without the flag and they go.** `wasm/tools/page-version-test.mjs` checks the rules and the published folder;
-  `wasm/tools/mixed-deploy-test.mjs` publishes three times into a temporary folder and starts a real page from the first `index.html` against the second publish; `engine-requests-test.mjs` shows that every script of a real
+  `wasm/tools/mixed-deploy-test.mjs` publishes three times into a temporary folder (with another engine, then with another script) and starts a real page from the first `index.html` against the second publish; `engine-requests-test.mjs` shows that every script of a real
   page comes from the folder.
 * **`docs/404.html`** is what Pages sends for an address that does not exist, so a wrong or old link opens the game instead of an error page (the HTTP status stays 404). It is a copy of `index.html`
   and not a symbolic link (a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it), with a few lines first in its head:
   Pages serves it at the address that was asked for, whatever the depth (`/repo/a/b/c/`), so the page's relative addresses would start in the wrong folder. The lines walk up from that address until a
-  folder answers for `host.js`, make it the `<base>`, and put the site's own address in the address bar (the query and the hash stay), so that a reload starts at the site. They are `wasm/not-found.mjs`,
+  folder answers for `favicon.ico`, make it the `<base>`, and put the site's own address in the address bar (the query and the hash stay), so that a reload starts at the site. They are `wasm/not-found.mjs`,
   which `pack-web.mjs` runs over `index.html` and which the other Emupedia games have a copy of (`wasm/tools/not-found-test.mjs` runs the lines against made-up addresses, and checks that `docs/404.html` is
   what the packer writes). Checked at one, three and "page.html" levels below the site, in the static server of the next point (made to send `404.html` with a 404 for a missing
   address, as Pages does): the base came out as the site's root each time, the game loaded and played from the shareware button. The browser's console shows a few 404s there (its look-ahead asks for
