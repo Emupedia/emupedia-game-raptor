@@ -1,1 +1,0 @@
-A throwaway file that shows that a push to docs/ deploys the site. It is removed again.
