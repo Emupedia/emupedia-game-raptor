@@ -13,6 +13,7 @@ import { createGamepad } from './gamepad.js';
 import { Sound } from './audio.js';
 import { buildDeltaArchive, deltaSignature, archiveSignature } from './delta.js';
 import { adaptLayout } from './glb.js';
+import { loadEngine } from './engine-files.js';
 
 const GAME_FILE = /^(FILE\d{4}\.GLB|SETUP\.INI|FILE_ID\.DIZ|CHAR\d{4}\.FIL)$/i;
 const SAVE_FILE = /^(SETUP\.INI|CHAR\d{4}\.FIL)$/;
@@ -290,16 +291,6 @@ async function loadFromDevServer(names) {
 let sound = null;             // audio output (audio.js)
 let textPtr = 0;
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`could not load ${src} (has the web target been built?)`));
-    document.head.append(s);
-  });
-}
-
 // Does this page come with the shareware package?  Not every host has it (a build made without it, a
 // server that does not serve it); then the loader just keeps its other options.
 async function hasShareware() {
@@ -372,12 +363,12 @@ async function boot(files, which = 'registered') {
   el.loader.hidden = true;
   shell.show();
   try {
-    const dir = moduleDir();
-    if (typeof createRaptor === 'undefined') await loadScript(`${dir}raptor.js`);
+    // the engine is asked for now, when the game starts and not when the page loads, and every one of its files under the version of the build (engine-files.js)
+    const locateFile = await loadEngine(moduleDir());
     M = await createRaptor({
       print: (t) => { noteOutput(t); log(t); },
       printErr: (t) => { noteOutput(t); log(t, true); },
-      locateFile: (p) => `${dir}${p}`,
+      locateFile,
       onExit: (code) => onGameExit(code),
     });
   } catch (e) {

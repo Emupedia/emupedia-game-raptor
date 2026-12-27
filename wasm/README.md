@@ -88,6 +88,13 @@ both games in the three versions (12 modules of about 0.9 to 1 MB, of which a vi
   the repository or `wasm/`, checks that every module is there before it deletes anything, and keeps a `CNAME` if the folder has one (Pages writes it when a custom domain is set).
 * It also writes `docs/.nojekyll` (without it Pages runs Jekyll over the folder) and `docs/.gitattributes`: the shareware package is copied byte for byte and git must not convert its line endings
   (`VENDOR.DOC` allows passing it around only unchanged), and the generated modules are not worth diffing.
+* **`docs/raptor/version.json`** (`{"engine": ..., "site": ...}`, short hashes; `wasm/engine-version.mjs`) stops a deploy from giving a visitor the engine of two builds. The site is behind a CDN that keeps
+  a `.js` file for ten minutes and a `.wasm` file not at all (`cf-cache-status` `EXPIRED`/`HIT` against `DYNAMIC`), and the browser keeps both for ten minutes (`Cache-Control: max-age=600`), so after a deploy that
+  changes a module the script of the build before could come with the `.wasm` of the new one, and that pair does not start. `web/engine-files.js` reads the version when a game **starts** (not when the page
+  loads, so a tab that stays open across a deploy is covered), with `cache: 'no-store'`, loads `raptor.js?v=<engine>` and gives the module a `locateFile` that adds `?v=<engine>` to every file it asks for (the
+  `.wasm`; the modules have no other file). The server ignores the query; it only stops the CDN and the browser from handing out an old copy. Where the version cannot be read the files are asked for by their
+  names. `wasm/tools/engine-version-test.mjs` checks the module and that the published version is that of the published files (run `pack-web.mjs` after a build or the test says so), and
+  `wasm/tools/engine-requests-test.mjs` the requests of a real page. The page's own scripts (`host.js`, the shell's) are still asked for by their names.
 * **`docs/404.html`** is what Pages sends for an address that does not exist, so a wrong or old link opens the game instead of an error page (the HTTP status stays 404). It is a copy of `index.html`
   and not a symbolic link (a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it), with a few lines first in its head:
   Pages serves it at the address that was asked for, whatever the depth (`/repo/a/b/c/`), so the page's relative addresses would start in the wrong folder. The lines walk up from that address until a

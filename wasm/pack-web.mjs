@@ -26,6 +26,8 @@
 //   .nojekyll       GitHub Pages runs Jekyll on a folder unless this is there, which would ignore names that start with an underscore and rewrite nothing else we need
 //   .gitattributes  the shareware package must stay byte for byte (see below): no line-ending conversion or diffing; and no diffing of the generated modules
 //   CNAME           only kept if the folder had one (Pages writes it when a custom domain is set): the packer replaces the folder's contents and would otherwise delete it
+// and raptor/version.json, {"engine": ..., "site": ...}: short hashes of the engine (raptor/) and of everything published.  The page asks for the script and the .wasm of the engine under the
+// engine's version (?v=), because the CDN keeps a .js file for ten minutes and a .wasm file not at all: after a deploy a visitor could get the old script with the new .wasm (wasm/engine-version.mjs).
 //
 // Game data: shareware/ is Apogee's shareware package, unmodified, which its VENDOR.DOC allows to be
 // passed around online as long as every file of it is included and unchanged (it is copied byte for
@@ -36,6 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { notFoundPage } from './not-found.mjs';
+import { versions, VERSION_FILE } from './engine-version.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -108,6 +111,10 @@ fs.writeFileSync(path.join(out, '.gitattributes'), [
   '',
 ].join('\n'));
 if (keepCname) fs.writeFileSync(cname, keepCname);
+
+// raptor/version.json: the version of the engine (the page asks for every file of it under that version, web/engine-files.js) and of the whole site (see wasm/engine-version.mjs).  Written last:
+// the site's version is that of everything else.
+fs.writeFileSync(path.join(out, VERSION_FILE), `${JSON.stringify(versions(out))}\n`);
 
 let files = 0, bytes = 0;
 const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { files++; bytes += fs.statSync(p).size; } } };
