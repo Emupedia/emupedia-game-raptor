@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { notFoundPage } from '../not-found.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const MARKER = 'host.js';
+const MARKER = 'favicon.ico';          // (a file that stays at the root of the site: the page's scripts are in a folder of their own)
 const PAGE = '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>A game</title>\n  <link rel="stylesheet" href="shell/style.css">\n</head>\n<body></body>\n</html>\n';
 const SCRIPT = (html) => /<script>([\s\S]*?)<\/script>/.exec(html)[1];
 
@@ -41,7 +41,7 @@ check('at the site\'s own folder, one level, three levels and a file name below 
 });
 check('a site at the root of a host is found too, and the walk goes up one folder at a time', () => {
   assert.equal(baseAt(page, '/a/b/', '/').base, '/');
-  assert.deepEqual(baseAt(page, '/g/a/b/', '/g/').asked, ['HEAD /g/a/b/host.js', 'HEAD /g/a/host.js', 'HEAD /g/host.js']);
+  assert.deepEqual(baseAt(page, '/g/a/b/', '/g/').asked, ['HEAD /g/a/b/favicon.ico', 'HEAD /g/a/favicon.ico', 'HEAD /g/favicon.ico']);
 });
 check('a site that nobody answers for ends at the root of the host and does not walk for ever', () => {
   assert.equal(baseAt(page, '/a/b/c/', '/nowhere/').base, '/');

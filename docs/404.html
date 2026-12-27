@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <script>
-    // 404.html: the host serves this page at the address that was asked for, so find the folder of the site (the one with host.js) and start every relative address there
+    // 404.html: the host serves this page at the address that was asked for, so find the folder of the site (the one with favicon.ico) and start every relative address there
     (function () {
       var dir = location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
       for (;;) {
         var found = false;
-        try { var x = new XMLHttpRequest(); x.open('HEAD', dir + 'host.js', false); x.send(); found = x.status === 200; } catch (e) { /* not reachable: try the folder above */ }
+        try { var x = new XMLHttpRequest(); x.open('HEAD', dir + 'favicon.ico', false); x.send(); found = x.status === 200; } catch (e) { /* not reachable: try the folder above */ }
         if (found || dir.length <= 1) break;
         dir = dir.slice(0, dir.lastIndexOf('/', dir.length - 2) + 1);
       }
@@ -20,8 +20,8 @@
   <meta name="color-scheme" content="dark">
   <title>Raptor: Call of the Shadows</title>
   <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" href="shell/style.css">
-  <link rel="stylesheet" href="raptor.css">
+  <link rel="stylesheet" href="v-fe0d11f27e5a/shell/style.css">
+  <link rel="stylesheet" href="v-fe0d11f27e5a/raptor.css">
 </head>
 <body>
   <main>
@@ -45,6 +45,6 @@
 
     <!-- The shell (shell/, host.js) appends the stage here: the picture, the game bar and the settings. -->
   </main>
-  <script type="module" src="host.js"></script>
+  <script type="module" src="v-fe0d11f27e5a/host.js"></script>
 </body>
 </html>

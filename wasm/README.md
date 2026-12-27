@@ -94,7 +94,17 @@ both games in the three versions (12 modules of about 0.9 to 1 MB, of which a vi
   loads, so a tab that stays open across a deploy is covered), with `cache: 'no-store'`, loads `raptor.js?v=<engine>` and gives the module a `locateFile` that adds `?v=<engine>` to every file it asks for (the
   `.wasm`; the modules have no other file). The server ignores the query; it only stops the CDN and the browser from handing out an old copy. Where the version cannot be read the files are asked for by their
   names. `wasm/tools/engine-version-test.mjs` checks the module and that the published version is that of the published files (run `pack-web.mjs` after a build or the test says so), and
-  `wasm/tools/engine-requests-test.mjs` the requests of a real page. The page's own scripts (`host.js`, the shell's) are still asked for by their names.
+  `wasm/tools/engine-requests-test.mjs` the requests of a real page. The page's own scripts are in a folder of their own for the same reason (the next point).
+* **`docs/v-<hash>/`** (`wasm/page-version.mjs`, the plan is `wasm/docs/plan-versioned-page.md`) holds everything the page runs: its own scripts, `raptor.css`, and the shell with the depixelizer. The name is a hash of the files
+  in it, and `index.html` and `404.html` are the only files that name it (`host.js`, `shell/style.css` and `raptor.css` become `v-<hash>/host.js` and so on). The scripts import each other by relative paths (and
+  `audio.js` finds `audio-worklet.js` next to itself), so inside the folder they cannot be of two builds, which the `?v=` of the entry script alone could not give: an import is resolved against the address of the
+  module that holds it, and the browser does not carry the query over. What stays at the root is data and what never changes its address: `shareware/`, `soundfonts/`, `raptor/` (the engine, under `?v=`), the icons.
+  **The folder of the publish before is kept, and nothing older** (`raptor/version.json` has `page` and `kept`), so that an `index.html` that a browser kept for ten minutes, or a tab that is still open after one
+  deploy, finds its scripts; a tab that stays open across two deploys and then uses a setting that is loaded late (a scaler, an effect, the depixelizer) fails to load it until it is reloaded. The 404 page finds the
+  site's root through `favicon.ico`, which stays there. **The publish that introduced the folders was made with `node wasm/pack-web.mjs --keep-root-pages`**, which keeps the scripts, `raptor.css` and `shell/` at the
+  root as they were (an `index.html` of the layout before names them there); **the next publish is made without the flag and they go.** `wasm/tools/page-version-test.mjs` checks the rules and the published folder;
+  `wasm/tools/mixed-deploy-test.mjs` publishes three times into a temporary folder and starts a real page from the first `index.html` against the second publish; `engine-requests-test.mjs` shows that every script of a real
+  page comes from the folder.
 * **`docs/404.html`** is what Pages sends for an address that does not exist, so a wrong or old link opens the game instead of an error page (the HTTP status stays 404). It is a copy of `index.html`
   and not a symbolic link (a link needs a privilege on Windows, git on Windows may check it out as a text file, and Pages' packaging of the folder may not follow it), with a few lines first in its head:
   Pages serves it at the address that was asked for, whatever the depth (`/repo/a/b/c/`), so the page's relative addresses would start in the wrong folder. The lines walk up from that address until a

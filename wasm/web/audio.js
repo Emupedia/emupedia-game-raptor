@@ -91,7 +91,7 @@ export class Sound {
       try { this.ctx = new AC({ sampleRate: 44100, latencyHint: 'interactive' }); } catch { this.ctx = new AC(); }
       this.rate = this.ctx.sampleRate;
       M._wasm_audio_set_rate(this.rate);
-      await this.ctx.audioWorklet.addModule('audio-worklet.js');
+      await this.ctx.audioWorklet.addModule(new URL('audio-worklet.js', import.meta.url).href);       // (next to this script, not next to the page: the scripts are in a folder of their own, see wasm/page-version.mjs)
       this.node = new AudioWorkletNode(this.ctx, 'raptor-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
       // ?latency=<ms> pins the worklet's buffer (for comparing); otherwise it adapts, see audio-worklet.js
       const pinned = Number(new URLSearchParams(location.search).get('latency'));
