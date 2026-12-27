@@ -79,8 +79,11 @@ GitHub Pages fetches the submodules when it builds the site, and fails when it c
 
 ### The site: `docs/` and GitHub Pages
 
-`node wasm/pack-web.mjs` writes the static site into **`docs/` at the root of the repository**, which is committed: it is the folder GitHub Pages serves (Settings, Pages, Deploy
-from a branch, choose the branch and the `/docs` folder), so the page at `https://<owner>.github.io/<repository>/` is exactly what is in that folder. It holds the page, the shareware package and the builds of
+`node wasm/pack-web.mjs` writes the static site into **`docs/` at the root of the repository**, which is committed: it is the folder GitHub Pages serves, so the page at
+`https://<owner>.github.io/<repository>/` is exactly what is in that folder. **It is deployed by `.github/workflows/pages.yml`, not from the branch** (Settings, Pages, Source: GitHub Actions; a setting, not part
+of the repository, so a new fork has to set it again): a push deploys the site when it changes `docs/`, and not otherwise. Publishing from a branch deployed on every push, and a deployment gives every file a new
+`Last-Modified` and `ETag`, so a visitor who came back after ten minutes downloaded again files that had not changed. A push that changes only the workflow does not deploy (run it by hand: Actions, Pages, Run
+workflow), `[skip ci]` must never be on a commit that changes `docs/`, and after a very large push (a rebase, a rewritten history) look that the run happened, because GitHub's path filter can skip it in silence. It holds the page, the shareware package and the builds of
 both games in the three versions (12 modules of about 0.9 to 1 MB, of which a visitor loads one; 18 MiB in all), but no registered data: each visitor drops their own folder on the page and it stays in their browser.
 `--versions=1.2` packs only that version, `--out=<folder>` writes somewhere else. The modules are at `raptor/<registered|shareware>/<1.0|1.1|1.2>/<jspi|asyncify>/`.
 
