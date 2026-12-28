@@ -2,6 +2,7 @@
 // with the engine of another publish, and a deploy cannot pair an old script with a new .wasm (the site's CDN keeps a .js file for ten minutes and a .wasm file not at all).
 // This test looks at the module that loads it (with a made-up script tag), at the rules of the packer (with made-up folders), at the page (no script of the engine in its head) and at the
 // published site (docs/).   node wasm/tools/engine-version-test.mjs      (the requests of a real page: wasm/tools/engine-requests-test.mjs; old page against new publish: mixed-deploy-test.mjs)
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -95,6 +96,10 @@ try {
   if (fs.existsSync(dir)) {
     check(engineVersion(dir) === published.engine, 'the folder is named after its files', engineVersion(dir));
     check(filesUnder(dir).length === 24, 'and holds the script and the .wasm of the twelve modules', `${filesUnder(dir).length} files`);
+    // the name must still be that of the files after git has stored and checked them out: what git would store is what is on disk (the build writes a few CRLF line ends)
+    const git = (...args) => spawnSync('git', ['-C', root, 'hash-object', ...args], { encoding: 'utf8' }).stdout.trim();
+    const converted = filesUnder(dir).filter((name) => git(`--path=docs/raptor/${current}/${name}`, path.join(dir, name)) !== git('--no-filters', path.join(dir, name)));
+    check(!converted.length, 'git keeps the files of the engine byte for byte', `it would change ${converted.length}: ${converted.slice(0, 2).join(' ')}`);
     check(engineFolder(filesUnder(dir).reverse().map((name) => [name, path.join(dir, name)])) === current, 'the packer names a build the same way, in whatever order it finds the files');
     const copy = path.join(scratch, 'engine');
     fs.cpSync(dir, copy, { recursive: true });

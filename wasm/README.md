@@ -90,7 +90,7 @@ both games in the three versions (12 modules of about 0.9 to 1 MB, of which a vi
 * Run it after the builds (`build.mjs`, see Quick start) and commit what changed in `docs/`: the folder is replaced as a whole, so a file that is no longer part of the page disappears. It refuses to empty
   the repository or `wasm/`, checks that every module is there before it deletes anything, and keeps a `CNAME` if the folder has one (Pages writes it when a custom domain is set).
 * It also writes `docs/.nojekyll` (without it Pages runs Jekyll over the folder) and `docs/.gitattributes`: the shareware package is copied byte for byte and git must not convert its line endings
-  (`VENDOR.DOC` allows passing it around only unchanged), and the generated modules are not worth diffing.
+  (`VENDOR.DOC` allows passing it around only unchanged); the engine's files are kept byte for byte too, as their folder is named after a hash of them, and the generated modules are not worth diffing.
 * **`docs/raptor/e-<hash>/`** (`wasm/engine-version.mjs`) holds the engine, in a folder named after the script and the `.wasm` of the twelve modules. The site is behind a CDN that keeps
   a `.js` file for ten minutes and a `.wasm` file not at all (`cf-cache-status` `EXPIRED`/`HIT` against `DYNAMIC`), and the browser keeps both for ten minutes (`Cache-Control: max-age=600`). Asked for by
   names that stay, the script of one build could come with the `.wasm` of another, a pair that does not start; and a page that a browser kept, or a tab that is open, would run its old scripts with the new
