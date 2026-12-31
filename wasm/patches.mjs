@@ -843,6 +843,24 @@ export const patches = [
     replace: '$1 || dlg.field == OPTS_EXIT$2',
     why: 'menus follow the pointer: Enter with the pointer on Exit leaves the Options window, wherever the arrow is.',
   },
+
+  // --- faults found with a memory-checking build --------------------------------------------------
+  {
+    // The test before it lets one tile through that is no longer in the list of shown tiles (the first of the row just below the
+    // screen).  In the published build the entry past the list reads as 0, so map tile number 0 (top left, at the far end of the
+    // level) got the destroyed picture.  The list's entry names the same tile as the delay does, so the delay's own number is
+    // used.  The test itself stays: that tile still damages its neighbours and draws its random number, as in the original.
+    file: 'SOURCE/TILE.C',
+    find: /ts = tspots \+ \( td->mapspot - tilepos \);[ \t]*\n[ \t]*titems \[ ts->mapspot \] = td->item;[ \t]*\n([ \t]*)eitems \[ ts->mapspot \] = td->item;/g,
+    replace: 'titems [ td->mapspot ] = td->item;\n$1eitems [ td->mapspot ] = td->item;',
+    why: 'memory check: a tile still exploding as its row leaves the screen wrote its destroyed picture over map tile 0, at the far end of the level.',
+  },
+  {
+    file: 'GFX/swdapi.c',
+    find: 'memcpy ( text, in_text, curfld->maxchars - 1 );',
+    replace: 'strncpy ( (char *) text, (const char *) in_text, curfld->maxchars - 1 );',
+    why: 'memory check: the text of a field is often shorter than the field, and copying the length of the field read past the end of the string.',
+  },
 ];
 
 // A test-only hook, in no normal build: with RAPTOR_TEST_BOMB=1 the page can set off the mega bomb's flash and shake in a
