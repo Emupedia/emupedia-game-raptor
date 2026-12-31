@@ -48,14 +48,21 @@ void main() {
 }
 
 /** Makes the renderer for `canvas`, or returns null when the browser has no such context.  version: 1 (WebGL) or 2 (WebGL2). */
-export function createGLRenderer(canvas, version, { onLost } = {}) {
+export function createGLRenderer(canvas, version, { onLost, onRestored } = {}) {
   const es3 = version === 2;
   const gl = canvas.getContext(es3 ? 'webgl2' : 'webgl', {
     alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance',
   });
   if (!gl) return null;
   let lost = false;
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; if (onLost) onLost(); });
+  // (once each: after a context comes back a new renderer is made on the same canvas, with listeners of its own)
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();                                            // (the browser may give the context back then)
+    lost = true;
+    canvas.dataset.lost = '1';                                     // (until it does, this canvas is of no use: video.js)
+    canvas.addEventListener('webglcontextrestored', () => { delete canvas.dataset.lost; onRestored?.(); }, { once: true });
+    if (onLost) onLost();
+  }, { once: true });
 
   const runner = createScalerRunner(gl, es3);
   const { program, makeTex, makeFloatTex, setLinear, upload, runScaler, fbo, floatTargets } = runner;
@@ -119,11 +126,17 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tex.w, tex.h, gl.RGBA, gl.FLOAT, data);
     }
   }
+  // A compile fails on a context that is going, which the card's side may know before the page does (isContextLost() still says no, the event comes some milliseconds later): what failed is
+  // left out, and thrown only when the context is still there a second later, as on a card that cannot do it.  Answers whether it was done.
+  function unlessLost(run) {
+    if (lost || gl.isContextLost()) return false;
+    try { run(); return true; } catch (error) { setTimeout(() => { if (!lost && !gl.isContextLost()) throw error; }, 1000); return false; }
+  }
   /** Draws the depixelized picture (k times as large) into the external picture.  graph: { sim: Uint8Array, nodeA: Float32Array, nodeB: Float32Array } as
    * depixel-graph.js packs them from the C code; picture: the 320x200 pixels the graph was made from.  slot: 'ext' (the picture, the default) or
    * 'extHud' (the information bar). */
-  function depixelRender(picture, graph, k, slot = 'ext') {
-    if (!floatTextures) return false;
+  const depixelRender = (picture, graph, k, slot = 'ext') => floatTextures && unlessLost(() => depixelNow(picture, graph, k, slot));
+  function depixelNow(picture, graph, k, slot = 'ext') {
     if (!dpProgram) {
       dpProgram = program(glslDepixel(es3));
       dpTex = {
@@ -153,7 +166,6 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     gl.uniform1f(dpProgram.u.uScale, k);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return true;
   }
 
   // ---- the effects (effect-shaders.js): SameBoy's CRT, Flat CRT, LCD and Monochrome LCD.  The frame is drawn into a texture of its own (the draws below, as
@@ -195,8 +207,8 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
 
   // ---- the frame ----
   const topLayer = { pic: null, bar: null };
-  function draw(frame) {
-    if (lost) return;
+  const draw = (frame) => { unlessLost(() => drawNow(frame)); };
+  function drawNow(frame) {
     const { cw, ch } = frame;
     let ep = null;                                                                   // the effect program, when the frame has an effect this renderer can run
     if (frame.effect && effectList.includes(frame.effect.name)) ep = effectProgram(frame.effect.name);
@@ -280,7 +292,7 @@ export function createGLRenderer(canvas, version, { onLost } = {}) {
     depixelRender,
     /** Depixelizing as depixelRender does it, and the result as 0xAABBGGRR pixels (for tests). */
     async depixelOnly(picture, graph, k) {
-      depixelRender(picture, graph, k);
+      depixelNow(picture, graph, k);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ext.t, 0);
       const raw = new Uint8Array(ext.w * ext.h * 4);

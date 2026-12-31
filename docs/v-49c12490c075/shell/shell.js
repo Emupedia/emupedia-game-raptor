@@ -62,7 +62,10 @@ export function createShell(options) {
       video.start();
       core.el.canvas.focus();
     },
-    /** The game does not run any more (it exited or failed): the picture stays, the input stops. */
-    stop() { core.running = false; },
+    /** The game does not run any more (it exited or failed): the picture stays, the input stops, and no frame rate is left standing over it. */
+    stop() {
+      core.running = false;
+      core.el.stats.textContent = core.el.fps.textContent = '';
+    },
   };
 }

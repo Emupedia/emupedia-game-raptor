@@ -651,7 +651,7 @@ function frameLoop(t) {
     // frame that was not skipped above counts, a still menu too (the screen is shown again each time), so it is the display's rate when the page keeps
     // up, the limit of the Frame rate dropdown when that is lower, and less when the scaler or the renderer takes too long.  The depixelizer's worker
     // makes the pictures itself, a few a second whatever the page's frames are: there it is the pictures that came back.
-    if (statT) el.stats.textContent = el.fps.textContent = `${Math.round((viaWorker() ? drawn : frames) / dt)} fps`;
+    if (statT && core.running) el.stats.textContent = el.fps.textContent = `${Math.round((viaWorker() ? drawn : frames) / dt)} fps`;   // (a frame asked for before a stop still comes)
     if (statT) judgeSpeed(dt);
     frames = 0;
     drawn = 0;
@@ -909,18 +909,41 @@ async function makeRenderer(name) {
   let r = null;
   if (name === 'webgpu') {
     const mod = await import('./gpu-renderer.js');
-    r = await mod.createGPURenderer(glCanvasFor(name), { onLost: () => rendererLost(name) });
+    r = await mod.createGPURenderer(glCanvasFor(name), { onLost: () => { rendererLost(name); askAgain(); } });
   } else {
-    r = createGLRenderer(glCanvasFor(name), GL_VERSION[name], { onLost: () => rendererLost(name) });
+    let canvas = glCanvasFor(name);
+    if (canvas.dataset.lost) { canvas.remove(); canvas = glCanvasFor(name); }      // (a context that has not come back stays lost: a new canvas has a new one)
+    r = createGLRenderer(canvas, GL_VERSION[name], { onLost: () => rendererLost(name), onRestored: contextBack });
   }
   if (r) renderers.set(name, r);
   return r;
 }
+// Graphics that are lost (a driver reset, sleep, too many contexts) are left for the next renderer of the chain, which draws from the same picture; the one that was in use
+// is taken up again when the browser gives a context back ('' = none to take up), unless the player picks one meanwhile.  The player's saved choice stays as it is.
+let home = '';
+const labelOf = (name) => [...el.renderer.options].find((o) => o.value === name).textContent;
 function rendererLost(name) {
+  renderers.delete(name);
+  if (rendName !== name) { core.log(`the ${name} renderer lost its device`, true); return; }
   const next = RENDER_CHAIN[RENDER_CHAIN.indexOf(name) + 1] || 'canvas2d';
   core.log(`the ${name} renderer lost its device: using ${next}`, true);
-  renderers.delete(name);
-  if (rendName === name) { rendName = next; applyRenderer(); }
+  home ||= name;                                                    // (a reset takes the one that stood in as well: the first is the one to go back to)
+  core.toast(`${labelOf(name)} was lost: using ${labelOf(next)}`, 3000);
+  rendName = next;
+  applyRenderer();
+}
+function contextBack() {
+  const name = home;
+  if (!name) return;
+  home = '';
+  rendName = name;
+  applyRenderer().then(() => { if (rendName === name) core.toast(`${labelOf(name)} is back`, 3000); });
+}
+// WebGPU says nothing when a device can be had again, so it is asked for a little later.  One that is lost again within half a minute of that is left alone.
+let askedAt = -Infinity;
+function askAgain() {
+  if (home !== 'webgpu' || performance.now() - askedAt < 30000) return;
+  setTimeout(() => { if (home === 'webgpu') { askedAt = performance.now(); contextBack(); } }, 2000);
 }
 let rendToken = 0;
 // Starts the renderer in rendName, or the next best that the browser has (WebGPU, WebGL 2, WebGL, the 2D canvas).  `explicit`: the player chose it
@@ -929,7 +952,7 @@ async function applyRenderer(explicit = false) {
   const token = ++rendToken;
   const want = rendName;
   let next = null, used = 'canvas2d';
-  if (explicit) { rendPick = want; prefs.set('renderer.pick', want); }
+  if (explicit) { home = ''; rendPick = want; prefs.set('renderer.pick', want); }
   for (const name of RENDER_CHAIN.slice(RENDER_CHAIN.indexOf(want))) {
     if (name === 'canvas2d') break;
     try {
@@ -1041,6 +1064,18 @@ const boxChanged = () => {
 };
 new ResizeObserver(boxChanged).observe(el.canvas);
 addEventListener('resize', boxChanged);
+// The 2D canvases lose their pictures too when the graphics process dies, and say when they can be drawn on again, empty: what is drawn only when something has
+// changed is drawn once more.
+function canvasesBack() {
+  hudKey = barKey = maskDrawn = '';
+  scanPatterns.clear();
+  maskPatterns.clear();
+  dpHave = false;                                        // (the depixelizer's last picture is gone with them: the plain one shows until the next)
+  lastHash = -1;
+  updateScanMask();
+  if (M && fbPtr) drawFrame(true);
+}
+for (const canvas of [el.canvas, el.scanmask, hudCanvas, barCanvas]) canvas.addEventListener('contextrestored', canvasesBack);
 
 return {
   /** The game's module, once loaded: the picture is read from it. */
