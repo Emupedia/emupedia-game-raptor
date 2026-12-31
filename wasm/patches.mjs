@@ -861,6 +861,15 @@ export const patches = [
     replace: 'strncpy ( (char *) text, (const char *) in_text, curfld->maxchars - 1 );',
     why: 'memory check: the text of a field is often shorter than the field, and copying the length of the field read past the end of the string.',
   },
+  {
+    // A window opened with none open has no window to go back to (-1), and the entry before the list is whatever lies there: in the
+    // published build, the key that the last dialog read.  Nothing was seen to go wrong: both numbers are -1, so the swap changes
+    // no window, only the number of the selected field, which the next window sets anew.
+    file: 'GFX/swdapi.c',
+    find: 'if ( g_wins[ prev_window ].flag )',
+    replace: 'if ( prev_window != EMPTY && g_wins[ prev_window ].flag )',
+    why: 'memory check: closing the only open window asked for window number -1, and read the last key pressed as "that window is in use".',
+  },
 ];
 
 // A test-only hook, in no normal build: with RAPTOR_TEST_BOMB=1 the page can set off the mega bomb's flash and shake in a
